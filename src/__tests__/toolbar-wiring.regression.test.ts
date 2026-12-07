@@ -2054,6 +2054,10 @@ const createWrapper = (options?: {
         "el-select": true,
         "el-option": true,
         "el-empty": true,
+        // Toolbar command wiring does not depend on the closed template
+        // workspace. Stubbing it keeps this focused test from mounting an
+        // additional render-only LogicFlow preview for every toolbar instance.
+        TeamTemplateDialogs: true,
       },
     },
   });

@@ -4,6 +4,8 @@
     :class="{ 'toolbar--embed': props.isEmbed }"
   >
     <div class="toolbar-actions">
+      <el-button @click="teamTemplates.openCapture">保存为模板</el-button>
+      <el-button @click="teamTemplates.openManager">阵容模板</el-button>
       <el-dropdown popper-class="onmyoji-flow-popper" trigger="click">
         <el-button type="primary" icon="FolderOpened">
           {{ t("toolbar.menu.file") }}
@@ -615,6 +617,24 @@
             {{ t("importDialog.formationValidation") }}
           </el-checkbox>
         </el-form-item>
+        <el-form-item v-if="importSource === 'teamCode'" label="阵容模板">
+          <el-select
+            popper-class="onmyoji-flow-popper"
+            :model-value="teamTemplates.selectedId.value"
+            @change="teamTemplates.chooseForImport"
+          >
+            <el-option label="不使用模板" value="" />
+            <el-option
+              v-for="item in teamTemplates.templates.value"
+              :key="item.id"
+              :label="item.name"
+              :value="item.id"
+            />
+          </el-select>
+          <el-button text @click="teamTemplates.openManager"
+            >管理模板</el-button
+          >
+        </el-form-item>
         <el-form-item
           v-if="importSource === 'teamCode'"
           :label="t('importDialog.qr')"
@@ -1029,6 +1049,12 @@
       </template>
     </el-dialog>
   </div>
+  <TeamTemplateDialogs
+    v-if="
+      teamTemplates.managerVisible.value || teamTemplates.captureVisible.value
+    "
+    :controller="teamTemplates"
+  />
 </template>
 
 <script setup lang="ts">
@@ -1059,6 +1085,8 @@ import { useToolbarRuleManagement } from "@/components/composables/useToolbarRul
 import { useToolbarWorkspaceCommands } from "@/components/composables/useToolbarWorkspaceCommands";
 import { useToolbarDialogState } from "@/components/composables/useToolbarDialogState";
 import { useToolbarCanvasRefresh } from "@/components/composables/useToolbarCanvasRefresh";
+import { useTeamTemplates } from "@/components/composables/useTeamTemplates";
+import TeamTemplateDialogs from "@/components/templates/TeamTemplateDialogs.vue";
 
 const props = withDefaults(
   defineProps<{
@@ -1196,6 +1224,13 @@ const {
 const { refreshLogicFlowCanvas } = useToolbarCanvasRefresh({
   filesStore,
   logicFlowScope,
+});
+const teamTemplates = useTeamTemplates({
+  filesStore,
+  logicFlowScope,
+  showMessage,
+  refreshLogicFlowCanvas,
+  formationValidation: () => teamCodeValidationEnabled.value,
 });
 
 const { loadExample, handleResetWorkspace, handleClearCanvas } =
@@ -1344,6 +1379,7 @@ const {
   downloadImage,
   handleClose,
 } = useToolbarImportExportCommands({
+  prepareTeamCodeImport: teamTemplates.prepareTeamCodeImport,
   state,
   filesStore,
   logicFlowScope,

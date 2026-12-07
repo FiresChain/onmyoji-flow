@@ -72,6 +72,8 @@ export interface NodeMeta {
 }
 
 export interface NodeProperties {
+  templateBinding?: import("@/types/teamTemplate").TemplateBinding;
+  templateScope?: import("@/types/teamTemplate").TemplateElementScope;
   style: NodeStyle;
   meta?: NodeMeta;
   children?: string[];

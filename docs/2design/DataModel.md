@@ -1,5 +1,34 @@
 # 数据模型（v1）
 
+## 阵容模板扩展（2026-09）
+
+RootDocument 保持 `schemaVersion: "1.0.0"`。可选 `NodeProperties.templateBinding` 保存显示字段的角色，旧文档继续兼容：
+
+- `asset`：`slot` 为 0（阴阳师）或 1–5（式神），`role` 为 `main/yuhun/skill`，`index` 为该角色内的资源序号。
+- `text`：`field` 为 `teamName/teamDescription`。
+- `assetName`：`ownerId` 指向资源节点，和 `meta.assetNameOwnerId`、资源的 `assetName.labelNodeId` 保持一致。
+- `member/team`：成员分组或队伍分组；`member` 带 `slot`。
+- `hidden`：明确不绑定任何阵容码字段；导入时不生成该节点，并保留此状态供之后重新绑定。
+- `fixed`：固定设计内容，不替换为新阵容数据。
+
+节点坐标继续使用 LogicFlow 的画布绝对 `x/y`。首版不提供相对成员或资源的定位设置；边框、图片和注释等额外节点以固定内容保留。旧模板中的 `templateScope` 可继续读取，以保持已保存模板兼容，但保存窗口不再将它作为用户设置。
+
+模板文件使用独立格式 `kind: "onmyoji-flow-team-template"`、`version: 1`，包含 `id/name/graph/repeatRules`；
+模板包使用 `kind: "onmyoji-flow-team-template-bundle"`、`version: 1`、`templates`。
+重复排列规则记录 `slot/role/prototypeNodeId/stepX/stepY`。模型类型在 `src/types/teamTemplate.ts`。
+本地库使用 `onmyoji-flow.team-templates.v1`，保存自定义模板和默认模板 ID；空默认 ID 表示不使用模板。
+
+可选 `memberLayout` 描述式神成员排版：`expanded` 保留式神 1–5 的独立节点；`repeat` 保存一个成员分组原型、`horizontal/vertical` 方向和 `gap`。重复模板写入时只保留原型，导入时复制整组并将成员、资源、名称标签和成员／资源归属的固定装饰重映射到槽位 1–5。技能和御魂不预分配 1–10；实际存在的节点构成资源集合，最后一个绑定节点和其排列规则充当追加原型。
+
+模板保存完整图设计，但清除源阵容码。实例化重新生成节点及连线 ID，重映射标签、分组、连线端点，
+替换动态资源及文本，隐藏空成员和缺省字段，按重复排列规则补充资源。图中实体按槽位绑定，重复式神不按资源 ID 合并。
+固定装饰保持原内容；`hidden` 节点不输出到生成的阵容文档。
+生成文档直接携带样式、坐标和绑定，不需要模板库即可打开。校验失败不替换工作区，`importData` 返回布尔结果。
+内置模板包含经典、紧凑横排、纵向卡片，以及参考图风格的“攻略卡片”；内置模板只能另存为自定义模板后编辑。
+
+从已有画布提取模板优先复用有效绑定；手工画布按资源类型及成员分组提出建议。
+字段可以显式不绑定，保存为 `hidden`，表示导入时不绘制该字段；它不会阻止保存，也不会在下次编辑时被自动重新绑定。额外成员不分配越界槽位。模板导入校验格式版本、绑定、分组循环和节点引用，整包校验通过后才写入。
+
 目标：在保持 LogicFlow 原生 GraphData 结构不改造的前提下，只定义顶层导出结构（Root Document）和节点业务字段，并通过 `schemaVersion` 管理导入导出与迁移，让精力集中在阴阳师业务数据上。
 
 ## 顶层导出结构（Root Document）

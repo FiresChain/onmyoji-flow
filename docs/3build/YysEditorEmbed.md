@@ -1,5 +1,13 @@
 # YysEditorEmbed 使用文档
 
+## 阵容模板使用补充
+
+edit 模式且显示工具栏时，可使用“保存为模板”“阵容模板”，并在阵容码导入窗口选择模板。
+该能力不需要新增组件 props；`config.theme` 不是阵容模板配置项。模板库按浏览器 origin 本地保存，支持 JSON 分享。
+保存/导出的 GraphData 已包含最终布局与资源，preview 模式及其他浏览器不需要安装对应模板。
+阵容码服务沿用构建时的 `VITE_TEAM_CODE_SERVICE_URL`（完整 decode 地址）；默认是本地 8787。
+联调启动命令及线上配置见仓库 README 的“阵容码 API 地址”。
+
 ## 简介
 
 YysEditorEmbed 是 onmyoji-flow 的可嵌入式组件版本，可以作为 Vue 组件集成到其他项目中。

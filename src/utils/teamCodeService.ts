@@ -23,19 +23,20 @@ const readErrorMessageFromPayload = (payload: unknown): string => {
   return normalizeText(record.error) || normalizeText(record.message);
 };
 
-const pickRootDocument = (payload: unknown): UnknownRecord | null => {
+const pickImportSource = (payload: unknown): UnknownRecord | null => {
   if (!payload || typeof payload !== "object") return null;
   const root = payload as UnknownRecord;
-  if (Array.isArray(root.fileList)) return root;
-
-  const candidates = [root.data, root.root, root.payload];
-  for (const candidate of candidates) {
-    if (!candidate || typeof candidate !== "object") continue;
-    if (Array.isArray((candidate as UnknownRecord).fileList)) {
-      return candidate as UnknownRecord;
-    }
-  }
-  return null;
+  const candidates = [root, root.data, root.root, root.payload].filter(
+    (candidate): candidate is UnknownRecord =>
+      candidate !== null && typeof candidate === "object",
+  );
+  return (
+    candidates.find(
+      ({ formation }) => formation && typeof formation === "object",
+    ) ??
+    candidates.find(({ fileList }) => Array.isArray(fileList)) ??
+    null
+  );
 };
 
 const createImageElementFromFile = (file: File): Promise<HTMLImageElement> => {
@@ -91,8 +92,7 @@ export const decodeTeamCodeFromQrImage = async (
   throw new Error("未识别到有效二维码，请确认图片清晰且仅包含一个阵容码二维码");
 };
 
-// Worker 解码阵容码；Flow 使用 R2 素材目录生成 RootDocument。
-export const convertTeamCodeToRootDocument = async (
+export const fetchTeamCodeImportSource = async (
   teamCode: string,
   options?: TeamCodeConvertOptions,
 ): Promise<UnknownRecord> => {
@@ -129,17 +129,27 @@ export const convertTeamCodeToRootDocument = async (
     throw new Error(errorMessage || "阵容码解析失败");
   }
 
-  const decoded = (payload as UnknownRecord | null)?.data;
-  if (decoded && typeof decoded === "object" && "formation" in decoded) {
-    return projectTeamCodeFormation(
-      decoded,
-      options,
-    ) as unknown as UnknownRecord;
+  const source = pickImportSource(payload);
+  if (!source) {
+    throw new Error("阵容码解析成功，但响应不包含成员数据或可导入画布");
   }
-
-  const root = pickRootDocument(payload);
-  if (!root) {
-    throw new Error("阵容码解析成功，但响应不包含可导入的 fileList");
-  }
-  return root;
+  return source;
 };
+
+export const projectTeamCodeImportSource = (
+  source: UnknownRecord,
+  options?: TeamCodeConvertOptions,
+) =>
+  source.formation
+    ? (projectTeamCodeFormation(source, options) as unknown as UnknownRecord)
+    : source;
+
+// Worker 解码阵容码；Flow 使用 R2 素材目录生成 RootDocument。
+export const convertTeamCodeToRootDocument = async (
+  teamCode: string,
+  options?: TeamCodeConvertOptions,
+): Promise<UnknownRecord> =>
+  projectTeamCodeImportSource(
+    await fetchTeamCodeImportSource(teamCode, options),
+    options,
+  );

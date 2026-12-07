@@ -2,6 +2,7 @@ import { getLogicFlowInstance, type LogicFlowScope } from "@/ts/useLogicFlow";
 import {
   convertTeamCodeToRootDocument,
   decodeTeamCodeFromQrImage,
+  fetchTeamCodeImportSource,
 } from "@/utils/teamCodeService";
 import type { Ref } from "vue";
 
@@ -18,7 +19,7 @@ interface ToolbarFileItem {
 interface ToolbarFilesStoreLike {
   updateTab: (id?: string) => void;
   exportData: () => void;
-  importData: (data: unknown) => void;
+  importData: (data: unknown) => boolean | void;
   fileList: ToolbarFileItem[];
   activeFileId: string;
 }
@@ -43,6 +44,10 @@ interface WatermarkSettings {
 }
 
 interface UseToolbarImportExportCommandsOptions {
+  prepareTeamCodeImport?: (
+    source: Record<string, unknown>,
+    code: string,
+  ) => { rootDocument: unknown; warnings: string[] };
   state: ToolbarImportExportState;
   filesStore: ToolbarFilesStoreLike;
   logicFlowScope: LogicFlowScope;
@@ -323,14 +328,21 @@ export function useToolbarImportExportCommands(
       const requestOptions = teamCodeValidationEnabled?.value
         ? { formationValidation: true }
         : undefined;
-      const rootDocument = requestOptions
-        ? await convertTeamCodeToRootDocument(rawTeamCode, requestOptions)
-        : await convertTeamCodeToRootDocument(rawTeamCode);
-      filesStore.importData(rootDocument);
+      const load = options.prepareTeamCodeImport
+        ? fetchTeamCodeImportSource
+        : convertTeamCodeToRootDocument;
+      const source = requestOptions
+        ? await load(rawTeamCode, requestOptions)
+        : await load(rawTeamCode);
+      const prepared = options.prepareTeamCodeImport?.(source, rawTeamCode);
+      if (filesStore.importData(prepared?.rootDocument ?? source) === false) {
+        throw new Error("阵容数据校验失败，原画布已保留");
+      }
       refreshLogicFlowCanvas("LogicFlow 画布已重新渲染（阵容码导入）");
       state.showImportDialog = false;
       teamCodeInput.value = "";
       showMessage("success", "阵容码导入成功");
+      prepared?.warnings.forEach((warning) => showMessage("warning", warning));
     } catch (error) {
       console.error("阵容码导入失败:", error);
       const message = error instanceof Error ? error.message : "阵容码导入失败";

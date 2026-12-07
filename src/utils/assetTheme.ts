@@ -1,5 +1,6 @@
 import type LogicFlow from "@logicflow/core";
 import { normalizeNodeStyle } from "@/ts/nodeStyle";
+import { replaceTemplateText } from "@/utils/teamTemplate";
 import { ASSET_LIBRARY_IDS, type AssetLibraryId } from "@/types/assets";
 import type {
   AssetThemeConfig,
@@ -326,7 +327,6 @@ export const syncAssetNameLabelForNode = (
     forceSyncText?: boolean;
   },
 ) => {
-  if (!resolveAssetThemeEnabled({ config: options?.config })) return;
   const assetModel = lf.getNodeModelById(assetNodeId) as any;
   if (!assetModel || !isAssetSelectorNode(assetModel)) return;
 
@@ -334,6 +334,43 @@ export const syncAssetNameLabelForNode = (
     (assetModel.getProperties?.() as Record<string, any>) ||
     assetModel.properties ||
     {};
+  // A captured design owns its label style and explicit visibility. Global
+  // creation defaults must not change it on render, undo, or resource edits.
+  if (props.templateBinding?.kind === "asset" && !options?.applyThemeStyle) {
+    const label = props.assetName?.labelNodeId
+      ? (lf.getNodeModelById(props.assetName.labelNodeId) as any)
+      : findLabelNodeByOwner(lf, assetNodeId);
+    if (label) {
+      const labelProps = JSON.parse(JSON.stringify(label.properties || {}));
+      const nextName = props.selectedAsset?.name || "";
+      if (
+        labelProps.templateBinding?.kind !== "fixed" &&
+        (options?.forceSyncText ||
+          props.assetName?.lastSyncedAssetName !== nextName)
+      ) {
+        replaceTemplateText({ properties: labelProps } as any, nextName);
+      }
+      labelProps.meta = {
+        ...labelProps.meta,
+        visible:
+          props.meta?.visible !== false && props.assetName?.visible !== false,
+      };
+      const position = buildLabelPosition(assetModel, props.assetName);
+      if (label.x !== position.x || label.y !== position.y)
+        label.moveTo?.(position.x, position.y);
+      if (stringify(labelProps) !== stringify(label.properties))
+        lf.setProperties(label.id, labelProps);
+      if (props.assetName?.lastSyncedAssetName !== nextName)
+        lf.setProperties(assetNodeId, {
+          ...props,
+          assetName: { ...props.assetName, lastSyncedAssetName: nextName },
+        });
+      return;
+    }
+    if (props.meta?.visible === false || props.assetName?.visible === false)
+      return;
+  }
+  if (!resolveAssetThemeEnabled({ config: options?.config })) return;
   const assetLibrary = resolveAssetLibrary(
     props.assetLibrary,
     props.selectedAsset?.library,

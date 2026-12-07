@@ -76,7 +76,11 @@ const normalizedAvatar = computed(
       draggable="false"
     />
     <div v-else class="placeholder-text" :style="placeholderTextStyle">
-      点击选择资产
+      {{
+        currentAsset.name && currentAsset.name !== "未选择资产"
+          ? currentAsset.name
+          : "点击选择资产"
+      }}
     </div>
   </div>
 </template>

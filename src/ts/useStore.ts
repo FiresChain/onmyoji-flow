@@ -219,9 +219,11 @@ export const useFilesStore = defineStore("files", () => {
       setActiveFileForBootstrap(resolvedActiveId);
 
       showMessage("success", "数据导入成功");
+      return true;
     } catch (error) {
       console.error("Failed to import file", error);
       showMessage("error", "数据导入失败");
+      return false;
     }
   };
 
@@ -423,6 +425,33 @@ export const useFilesStore = defineStore("files", () => {
     });
   };
 
+  // Open a template design as a new file without replacing the workspace.
+  const addGraphTab = (graphRawData: object, name: string): string => {
+    const id = genId();
+    const file: FlowFile = {
+      id,
+      name,
+      label: name,
+      type: "FLOW",
+      visible: true,
+      graphRawData: normalizeGraphRawDataSchema(graphRawData),
+      transform: { SCALE_X: 1, SCALE_Y: 1, TRANSLATE_X: 0, TRANSLATE_Y: 0 },
+    };
+    validateRootDocumentOrThrow(
+      {
+        schemaVersion: CURRENT_SCHEMA_VERSION,
+        fileList: [file] as any,
+        activeFile: name,
+        activeFileId: id,
+      },
+      "template",
+    );
+    updateTab();
+    fileList.value.push(file);
+    switchActiveFile(id, { persistAfterSwitch: true });
+    return id;
+  };
+
   // 关闭文件标签
   const removeTab = (fileId: string | undefined) => {
     if (!fileId) return;
@@ -563,6 +592,7 @@ export const useFilesStore = defineStore("files", () => {
     setupAutoSave,
 
     addTab,
+    addGraphTab,
     removeTab,
     updateTab,
     getTab,

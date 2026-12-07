@@ -330,11 +330,8 @@ const secondaryPosition = (
   };
 };
 
-/** Build the Flow document from decoded IDs and the catalog already loaded from R2. */
-export const projectTeamCodeFormation = (
-  input: unknown,
-  options: { formationValidation?: boolean } = {},
-): RootDocument => {
+/** Resolve decoded IDs using the catalog already loaded from R2. */
+export const resolveTeamCodeFormation = (input: unknown) => {
   const source = input as DecodedResponse;
   const members = source?.formation?.members;
   if (
@@ -373,22 +370,49 @@ export const projectTeamCodeFormation = (
     typeof source.formation.teamDescription === "string"
       ? source.formation.teamDescription
       : "";
+  return {
+    teamName,
+    teamDescription: description,
+    members: members.map((member, index) => {
+      const isOnmyoji = index === 0;
+      return {
+        occupied: member.occupied,
+        main: member.occupied
+          ? makeMainAsset(
+              member,
+              isOnmyoji ? "onmyoji" : "shikigami",
+              isOnmyoji ? catalog.onmyoji : catalog.shikigami,
+            )
+          : null,
+        skill:
+          member.occupied && isOnmyoji
+            ? onmyojiSkills(member, catalog.onmyojiSkill)
+            : [],
+        yuhun:
+          member.occupied && !isOnmyoji
+            ? shikigamiYuhun(member, catalog.yuhun)
+            : [],
+      };
+    }),
+  };
+};
+
+/** Build the default Flow document from decoded IDs. */
+export const projectTeamCodeFormation = (
+  input: unknown,
+  options: { formationValidation?: boolean } = {},
+): RootDocument => {
+  const { teamName, teamDescription, members } =
+    resolveTeamCodeFormation(input);
   const nodes: GraphNode[] = [textNode(teamName, 644, 352, 32)];
-  if (description) nodes.push(textNode(description, 644, 680, 24));
+  if (teamDescription) nodes.push(textNode(teamDescription, 644, 680, 24));
   const memberGroups: GraphNode[] = [];
-  members.forEach((member, index) => {
-    if (!member.occupied) return;
+  members.forEach(({ main, skill, yuhun }, index) => {
+    if (!main) return;
     const x = 320 + index * 260;
     const y = 520;
     const isOnmyoji = index === 0;
-    const main = makeMainAsset(
-      member,
-      isOnmyoji ? "onmyoji" : "shikigami",
-      isOnmyoji ? catalog.onmyoji : catalog.shikigami,
-    );
-    const secondary = isOnmyoji
-      ? onmyojiSkills(member, catalog.onmyojiSkill)
-      : shikigamiYuhun(member, catalog.yuhun);
+    const secondary = isOnmyoji ? skill : yuhun;
     const mainNode = assetNode(
       isOnmyoji ? "onmyoji" : "shikigami",
       main,
