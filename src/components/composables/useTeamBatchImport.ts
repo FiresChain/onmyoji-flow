@@ -139,20 +139,15 @@ export function useTeamBatchImport(options: Options) {
     }
   };
 
-  const selectFiles = (event: Event) => {
-    const target = event.target as HTMLInputElement | null;
-    const files = Array.from(target?.files ?? []);
+  const selectFiles = (files: File[]) => {
     if (
       !options.isActive() ||
       options.isImporting() ||
       options.isDecodingSingleQr() ||
       rows.value.length > 0
-    ) {
-      if (target) target.value = "";
+    )
       return true;
-    }
     if (files.length < 2) return false;
-    if (target) target.value = "";
     rows.value = files.map((file) =>
       shallowReactive<TeamBatchRow>({
         id: nextId++,

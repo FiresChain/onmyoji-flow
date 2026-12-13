@@ -13,6 +13,10 @@ import {
   watch,
   type Ref,
 } from "vue";
+import {
+  pastedTeamImages,
+  readTeamCodeClipboard,
+} from "@/utils/teamCodeClipboard";
 import { cloneTemplateValue } from "@/utils/teamTemplate";
 import {
   setCardTitle,
@@ -68,7 +72,7 @@ type PreparedImport = {
 };
 
 interface UseToolbarImportExportCommandsOptions {
-  handleMultipleTeamCodeQrFiles?: (event: Event) => boolean;
+  handleMultipleTeamCodeQrFiles?: (files: File[]) => boolean;
   openTeamInNewTab?: Ref<boolean>;
   preferNewTeamTab?: () => boolean;
   prepareTeamCodeImport?: (
@@ -230,6 +234,7 @@ export function useToolbarImportExportCommands(
   const teamCodePreview = shallowRef<GraphDocument | null>(null);
   const teamCodePreviewLoading = ref(false);
   const comparisonData = shallowRef<TeamTemplateData | null>(null);
+  const readingClipboard = ref(false);
   let importRevision = 0;
   let previewRevision = 0;
   let previewRequested = false;
@@ -251,6 +256,7 @@ export function useToolbarImportExportCommands(
 
   const resetTeamImport = () => {
     importRevision += 1;
+    readingClipboard.value = false;
     cachedSource = undefined;
     clearTeamCodePreview();
     state.importingTeamCode = false;
@@ -606,35 +612,71 @@ export function useToolbarImportExportCommands(
     await runImport(async () => [{ code, source: await loadTeamCode(code) }]);
   };
 
-  const handleTeamCodeQrImport = async (event: Event) => {
-    if (options.handleMultipleTeamCodeQrFiles?.(event)) return;
-    const target = event.target as HTMLInputElement | null;
-    const file = target?.files?.[0];
-    if (!file) {
-      if (target) target.value = "";
-      return;
-    }
+  const canPaste = () =>
+    state.showImportDialog &&
+    importSource.value === "teamCode" &&
+    !state.importingTeamCode &&
+    !state.decodingTeamCodeQr;
 
+  const fillTeamCode = async (source: File[] | "clipboard") => {
+    if (state.importingTeamCode || state.decodingTeamCodeQr) return;
     const revision = importRevision;
-    const isActive = () =>
-      revision === importRevision &&
-      (!options.handleMultipleTeamCodeQrFiles ||
-        (state.showImportDialog && importSource.value === "teamCode"));
-    state.decodingTeamCodeQr = true;
+    const previous = teamCodeInput.value;
+    const isCurrent = () =>
+      revision === importRevision && teamCodeInput.value === previous;
     try {
-      const decodedTeamCode = await decodeTeamCodeFromQrImage(file);
-      if (!isActive()) return;
+      if (source === "clipboard") {
+        state.decodingTeamCodeQr = true;
+        readingClipboard.value = true;
+        const input = await readTeamCodeClipboard();
+        if (!isCurrent()) return;
+        if (typeof input === "string") {
+          teamCodeInput.value = input;
+          showMessage("success", "已从剪贴板填入阵容码");
+          return;
+        }
+        // Hand multiple images to the same batch preview as the file picker.
+        state.decodingTeamCodeQr = false;
+        source = input;
+      }
+      if (!source.length || options.handleMultipleTeamCodeQrFiles?.(source))
+        return;
+      state.decodingTeamCodeQr = true;
+      const decodedTeamCode = await decodeTeamCodeFromQrImage(source[0]);
+      if (!isCurrent()) return;
       teamCodeInput.value = decodedTeamCode;
       showMessage("success", "二维码识别成功，已填入阵容码");
     } catch (error) {
-      if (!isActive()) return;
-      console.error("二维码识别失败:", error);
-      const message = error instanceof Error ? error.message : "二维码识别失败";
-      showMessage("error", message);
+      if (!isCurrent()) return;
+      showMessage(
+        "error",
+        error instanceof Error ? error.message : "二维码识别失败",
+      );
     } finally {
-      if (revision === importRevision) state.decodingTeamCodeQr = false;
-      if (target) target.value = "";
+      if (revision === importRevision) {
+        state.decodingTeamCodeQr = false;
+        readingClipboard.value = false;
+      }
     }
+  };
+
+  const handleTeamCodeQrImport = async (event: Event) => {
+    const input = event.target as HTMLInputElement | null;
+    const files = Array.from(input?.files ?? []);
+    if (input) input.value = "";
+    await fillTeamCode(files);
+  };
+
+  const handleTeamCodePaste = async (event: ClipboardEvent) => {
+    if (!canPaste() || event.defaultPrevented || !event.clipboardData) return;
+    const images = pastedTeamImages(event.clipboardData);
+    if (!images.length) return;
+    event.preventDefault();
+    await fillTeamCode(images);
+  };
+
+  const pasteTeamCodeFromClipboard = async () => {
+    if (canPaste()) await fillTeamCode("clipboard");
   };
 
   return {
@@ -652,6 +694,9 @@ export function useToolbarImportExportCommands(
     teamCodePreviewLoading,
     handleTeamBatchImport,
     handleTeamCodeQrImport,
+    handleTeamCodePaste,
+    pasteTeamCodeFromClipboard,
+    readingClipboard,
     prepareCapture,
     downloadImage,
     handleClose,

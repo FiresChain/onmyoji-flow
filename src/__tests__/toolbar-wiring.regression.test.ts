@@ -2037,6 +2037,7 @@ const createWrapper = (options?: {
       stubs: {
         "el-button": ElButtonStub,
         "el-switch": true,
+        "el-slider": true,
         "el-dialog": dialogStub,
         "el-form": ElFormStub,
         "el-form-item": ElFormItemStub,
@@ -2070,16 +2071,6 @@ const findButtonByText = (
   return wrapper
     .findAll("button")
     .find((item) => item.text().trim() === buttonText);
-};
-
-const clickButtonByText = async (buttonText: string) => {
-  const wrapper = createWrapper();
-  const button =
-    findButtonByText(wrapper, buttonText) ??
-    wrapper.findAll("button").find((item) => item.text().includes(buttonText));
-  expect(button).toBeTruthy();
-  await button!.trigger("click");
-  wrapper.unmount();
 };
 
 const getImportDialogScope = (
@@ -2274,41 +2265,59 @@ describe("toolbar wiring regression", () => {
   });
 
   it("keeps toolbar action buttons bound to composable commands", async () => {
-    await clickButtonByText("导入");
-    expect(wiringSpies.openImportDialog).toHaveBeenCalledTimes(1);
+    // Exercise a single mounted toolbar, as in the editor. Rebuilding all
+    // six template graphs for every click can obscure actual wiring failures.
+    const wrapper = createWrapper();
+    const clickButtonByText = async (label: string) => {
+      const button = findButtonByText(wrapper, label);
+      expect(button, label).toBeDefined();
+      await button!.trigger("click");
+    };
+    try {
+      const topLevel = wrapper
+        .findAll(".toolbar-actions > button")
+        .map((b) => b.text().trim());
+      expect(topLevel).toContain("阵容码出图");
+      expect(topLevel).not.toContain("保存为模板");
+      expect(topLevel).not.toContain("阵容模板");
+      await clickButtonByText("导入");
+      expect(wiringSpies.openImportDialog).toHaveBeenCalledTimes(1);
 
-    await clickButtonByText("导出");
-    expect(wiringSpies.handleExport).toHaveBeenCalledTimes(1);
+      await clickButtonByText("导出");
+      expect(wiringSpies.handleExport).toHaveBeenCalledTimes(1);
 
-    await clickButtonByText("数据预览");
-    expect(wiringSpies.handlePreviewData).toHaveBeenCalledTimes(1);
+      await clickButtonByText("数据预览");
+      expect(wiringSpies.handlePreviewData).toHaveBeenCalledTimes(1);
 
-    await clickButtonByText("准备截图");
-    expect(wiringSpies.prepareCapture).toHaveBeenCalledTimes(1);
+      await clickButtonByText("准备截图");
+      expect(wiringSpies.prepareCapture).toHaveBeenCalledTimes(1);
 
-    await clickButtonByText("设置水印");
-    expect(wiringSpies.openWatermarkDialog).toHaveBeenCalledTimes(1);
+      await clickButtonByText("设置水印");
+      expect(wiringSpies.openWatermarkDialog).toHaveBeenCalledTimes(1);
 
-    await clickButtonByText("素材管理");
-    expect(wiringSpies.openAssetManager).toHaveBeenCalledTimes(1);
+      await clickButtonByText("素材管理");
+      expect(wiringSpies.openAssetManager).toHaveBeenCalledTimes(1);
 
-    await clickButtonByText("规则管理");
-    expect(wiringSpies.openRuleManager).toHaveBeenCalledTimes(1);
+      await clickButtonByText("规则管理");
+      expect(wiringSpies.openRuleManager).toHaveBeenCalledTimes(1);
 
-    await clickButtonByText("加载样例");
-    expect(wiringSpies.loadExample).toHaveBeenCalledTimes(1);
+      await clickButtonByText("加载样例");
+      expect(wiringSpies.loadExample).toHaveBeenCalledTimes(1);
 
-    await clickButtonByText("更新日志");
-    expect(wiringSpies.showUpdateLog).toHaveBeenCalledTimes(1);
+      await clickButtonByText("更新日志");
+      expect(wiringSpies.showUpdateLog).toHaveBeenCalledTimes(1);
 
-    await clickButtonByText("问题反馈");
-    expect(wiringSpies.showFeedbackForm).toHaveBeenCalledTimes(1);
+      await clickButtonByText("问题反馈");
+      expect(wiringSpies.showFeedbackForm).toHaveBeenCalledTimes(1);
 
-    await clickButtonByText("重置工作区");
-    expect(wiringSpies.handleResetWorkspace).toHaveBeenCalledTimes(1);
+      await clickButtonByText("重置工作区");
+      expect(wiringSpies.handleResetWorkspace).toHaveBeenCalledTimes(1);
 
-    await clickButtonByText("清空画布");
-    expect(wiringSpies.handleClearCanvas).toHaveBeenCalledTimes(1);
+      await clickButtonByText("清空画布");
+      expect(wiringSpies.handleClearCanvas).toHaveBeenCalledTimes(1);
+    } finally {
+      wrapper.unmount();
+    }
   }, 10_000);
 
   it("applies theme to current canvas and syncs refreshed graph data", async () => {

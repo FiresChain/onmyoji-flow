@@ -139,6 +139,27 @@ const createDeferred = <T>() => {
   return { promise, resolve, reject };
 };
 
+const createPasteEvent = ({
+  items = [],
+  files = [],
+  text = "",
+}: {
+  items?: (Pick<DataTransferItem, "kind" | "type"> &
+    Partial<Pick<DataTransferItem, "getAsFile">>)[];
+  files?: File[];
+  text?: string;
+} = {}): ClipboardEvent => {
+  const event = new Event("paste", { cancelable: true });
+  Object.defineProperty(event, "clipboardData", {
+    value: {
+      items,
+      files,
+      getData: (type: string) => (type === "text/plain" ? text : ""),
+    },
+  });
+  return event as ClipboardEvent;
+};
+
 interface MockFileInput {
   type: string;
   accept: string;
@@ -1441,6 +1462,188 @@ describe("useToolbarImportExportCommands", () => {
     expect(context.state.decodingTeamCodeQr).toBe(false);
     expect(context.showMessage).toHaveBeenCalledWith("error", "二维码识别失败");
     expect(target.value).toBe("");
+  });
+
+  it("reads clipboard data only on request and prefers a code over a secondary image", async () => {
+    const read = vi.fn().mockResolvedValue([
+      {
+        types: ["image/png", "text/plain"],
+        getType: async (type: string) =>
+          type === "text/plain"
+            ? { text: async () => "  #TA#TEXT  " }
+            : new Blob(["image"], { type }),
+      },
+    ]);
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { read },
+    });
+    const context = createContext();
+    await context.commands.pasteTeamCodeFromClipboard();
+    expect(read).not.toHaveBeenCalled();
+    context.state.showImportDialog = true;
+    await context.commands.pasteTeamCodeFromClipboard();
+    expect(read).toHaveBeenCalledOnce();
+    expect(context.teamCodeInput.value).toBe("#TA#TEXT");
+    expect(decodeTeamCodeFromQrImage).not.toHaveBeenCalled();
+    expect(fetchTeamCodeImportSource).not.toHaveBeenCalled();
+  });
+
+  it("recovers from denied clipboard access and reads the next image with accompanying text", async () => {
+    const read = vi
+      .fn()
+      .mockRejectedValueOnce(new DOMException("denied", "NotAllowedError"))
+      .mockResolvedValueOnce([
+        {
+          types: ["text/plain", "image/png"],
+          getType: async (type: string) =>
+            type === "text/plain"
+              ? { text: async () => "screenshot" }
+              : new Blob(["QR"], { type }),
+        },
+      ]);
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { read },
+    });
+    const context = createContext();
+    context.state.showImportDialog = true;
+    context.teamCodeInput.value = "#TA#EXISTING";
+    await context.commands.pasteTeamCodeFromClipboard();
+    expect(context.teamCodeInput.value).toBe("#TA#EXISTING");
+    expect(context.showMessage).toHaveBeenCalledWith(
+      "error",
+      expect.stringContaining("直接粘贴"),
+    );
+    expect(context.state.decodingTeamCodeQr).toBe(false);
+    vi.mocked(decodeTeamCodeFromQrImage).mockResolvedValueOnce("#TA#NEW");
+    await context.commands.pasteTeamCodeFromClipboard();
+    expect(decodeTeamCodeFromQrImage).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "image/png" }),
+    );
+    expect(context.teamCodeInput.value).toBe("#TA#NEW");
+    expect(context.commands.readingClipboard.value).toBe(false);
+  });
+
+  it.each(["items", "files"] as const)(
+    "decodes a clipboard screenshot from %s and fills the team code",
+    async (source) => {
+      const context = createContext();
+      context.state.showImportDialog = true;
+      const image = new File(["qr"], "screenshot.png", { type: "image/png" });
+      const event =
+        source === "items"
+          ? createPasteEvent({
+              items: [
+                { kind: "string", type: "text/html" },
+                { kind: "file", type: image.type, getAsFile: () => image },
+              ],
+            })
+          : createPasteEvent({ files: [image] });
+      vi.mocked(decodeTeamCodeFromQrImage).mockResolvedValueOnce("#TA#PASTED");
+
+      await context.commands.handleTeamCodePaste(event);
+
+      expect(event.defaultPrevented).toBe(true);
+      expect(decodeTeamCodeFromQrImage).toHaveBeenCalledExactlyOnceWith(image);
+      expect(context.teamCodeInput.value).toBe("#TA#PASTED");
+      expect(context.state.decodingTeamCodeQr).toBe(false);
+      expect(context.showMessage).toHaveBeenCalledWith(
+        "success",
+        "二维码识别成功，已填入阵容码",
+      );
+    },
+  );
+
+  it.each([
+    { name: "plain text", dialogOpen: true, mode: "teamCode", image: false },
+    {
+      name: "a closed dialog",
+      dialogOpen: false,
+      mode: "teamCode",
+      image: true,
+    },
+    { name: "the JSON dialog", dialogOpen: true, mode: "json", image: true },
+  ] as const)(
+    "leaves paste unhandled for $name",
+    async ({ dialogOpen, mode, image }) => {
+      const context = createContext();
+      context.state.showImportDialog = dialogOpen;
+      context.importSource.value = mode;
+      const event = image
+        ? createPasteEvent({
+            files: [new File(["qr"], "screenshot.png", { type: "image/png" })],
+          })
+        : createPasteEvent({
+            items: [{ kind: "string", type: "text/plain" }],
+            text: "#TA#PLAIN_TEXT",
+          });
+      if (!image) document.createElement("textarea").dispatchEvent(event);
+
+      await context.commands.handleTeamCodePaste(event);
+
+      expect(event.defaultPrevented).toBe(false);
+      expect(decodeTeamCodeFromQrImage).not.toHaveBeenCalled();
+      expect(context.teamCodeInput.value).toBe("");
+      expect(context.showMessage).not.toHaveBeenCalled();
+    },
+  );
+
+  it("preserves the current team code when a pasted image cannot be decoded", async () => {
+    const context = createContext();
+    context.state.showImportDialog = true;
+    context.teamCodeInput.value = "#TA#EXISTING";
+    const event = createPasteEvent({
+      files: [new File(["image"], "screenshot.png", { type: "image/png" })],
+    });
+    vi.mocked(decodeTeamCodeFromQrImage).mockRejectedValueOnce(
+      new Error("图片中没有阵容二维码"),
+    );
+
+    await context.commands.handleTeamCodePaste(event);
+
+    expect(event.defaultPrevented).toBe(true);
+    expect(context.teamCodeInput.value).toBe("#TA#EXISTING");
+    expect(context.state.decodingTeamCodeQr).toBe(false);
+    expect(context.showMessage).toHaveBeenCalledWith(
+      "error",
+      "图片中没有阵容二维码",
+    );
+  });
+
+  it.each([
+    "editing the input",
+    "closing and reopening the dialog",
+    "switching away from and back to team codes",
+  ] as const)("discards a pending QR result after %s", async (action) => {
+    const context = createContext();
+    context.state.showImportDialog = true;
+    const event = createPasteEvent({
+      files: [new File(["qr"], "screenshot.png", { type: "image/png" })],
+    });
+    const deferred = createDeferred<string>();
+    vi.mocked(decodeTeamCodeFromQrImage).mockReturnValueOnce(deferred.promise);
+
+    const decoding = context.commands.handleTeamCodePaste(event);
+    expect(context.state.decodingTeamCodeQr).toBe(true);
+
+    if (action === "closing and reopening the dialog") {
+      context.state.showImportDialog = false;
+      context.state.showImportDialog = true;
+    } else if (action === "switching away from and back to team codes") {
+      context.importSource.value = "json";
+      context.importSource.value = "teamCode";
+    }
+    if (action === "editing the input") context.teamCodeInput.value = "#TA#NEW";
+
+    deferred.resolve("#TA#OLD");
+    await decoding;
+
+    expect(context.teamCodeInput.value).toBe(
+      action === "editing the input" ? "#TA#NEW" : "",
+    );
+    expect(context.state.decodingTeamCodeQr).toBe(false);
+    expect(context.showMessage).not.toHaveBeenCalled();
   });
 
   it("prepareCapture keeps missing-instance error behavior", async () => {

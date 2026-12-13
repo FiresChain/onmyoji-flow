@@ -13,13 +13,6 @@ vi.mock("@/utils/teamCodeService", () => ({
 }));
 
 const qrFile = (name: string) => new File([], name, { type: "image/png" });
-const pickerEvent = (...files: File[]) => {
-  const target = { files, value: "previous selection" };
-  const event = new Event("change");
-  Object.defineProperty(event, "target", { value: target });
-  return { event, target };
-};
-
 const sourceFor = (name: string) => ({ fileList: [{ name }] });
 
 const scopes: ReturnType<typeof effectScope>[] = [];
@@ -63,13 +56,8 @@ describe("batch team-code QR preview", () => {
     const { batch, apply } = setup();
     const first = qrFile("first.png");
     const second = qrFile("second.png");
-    const single = pickerEvent(first);
-    const multiple = pickerEvent(first, second);
-
-    expect(batch.selectFiles(single.event)).toBe(false);
-    expect(single.target.value).toBe("previous selection");
-    expect(batch.selectFiles(multiple.event)).toBe(true);
-    expect(multiple.target.value).toBe("");
+    expect(batch.selectFiles([first])).toBe(false);
+    expect(batch.selectFiles([first, second])).toBe(true);
     expect(batch.pending.value).toBe(true);
     await flushPromises();
     const [firstRow, secondRow] = batch.rows.value;
@@ -95,9 +83,7 @@ describe("batch team-code QR preview", () => {
 
   it("requires explicit skip, and replacing a failure keeps prior edits", async () => {
     const { batch, apply } = setup();
-    batch.selectFiles(
-      pickerEvent(qrFile("first.png"), qrFile("bad.png")).event,
-    );
+    batch.selectFiles([qrFile("first.png"), qrFile("bad.png")]);
     await flushPromises();
     const [first, failed] = batch.rows.value;
     expect(failed.error).toBe("No QR");
@@ -124,7 +110,7 @@ describe("batch team-code QR preview", () => {
   it("deduplicates service requests per mode and protects edited titles when validation changes", async () => {
     const { batch, formationValidation } = setup();
     vi.mocked(decodeTeamCodeFromQrImage).mockResolvedValue("same code");
-    batch.selectFiles(pickerEvent(qrFile("a.png"), qrFile("b.png")).event);
+    batch.selectFiles([qrFile("a.png"), qrFile("b.png")]);
     await flushPromises();
     batch.updateTitle(batch.rows.value[1].id, "Keep this title");
     expect(fetchTeamCodeImportSource).toHaveBeenCalledTimes(1);
@@ -144,9 +130,9 @@ describe("batch team-code QR preview", () => {
 
   it("drops stale decodes after closing and guards against overlapping with single QR scanning", async () => {
     const { batch, active, decodingSingleQr } = setup();
-    const { event } = pickerEvent(qrFile("a.png"), qrFile("b.png"));
+    const files = [qrFile("a.png"), qrFile("b.png")];
     decodingSingleQr.value = true;
-    expect(batch.selectFiles(event)).toBe(true);
+    expect(batch.selectFiles(files)).toBe(true);
     expect(batch.rows.value).toHaveLength(0);
     decodingSingleQr.value = false;
     let finishOldDecode!: (code: string) => void;
@@ -156,12 +142,10 @@ describe("batch team-code QR preview", () => {
           finishOldDecode = resolve;
         }),
     );
-    batch.selectFiles(event);
+    batch.selectFiles(files);
     active.value = false;
     active.value = true;
-    batch.selectFiles(
-      pickerEvent(qrFile("new-a.png"), qrFile("new-b.png")).event,
-    );
+    batch.selectFiles([qrFile("new-a.png"), qrFile("new-b.png")]);
     finishOldDecode("stale code");
     await flushPromises();
     expect(batch.rows.value.map((row) => row.filename)).toEqual([

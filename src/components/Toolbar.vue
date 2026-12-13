@@ -7,8 +7,6 @@
       <el-button type="primary" plain @click="startTeamImport">{{
         t("importDialog.createCard")
       }}</el-button>
-      <el-button @click="teamTemplates.openCapture">保存为模板</el-button>
-      <el-button @click="teamTemplates.openManager">阵容模板</el-button>
       <el-dropdown popper-class="onmyoji-flow-popper" trigger="click">
         <el-button type="primary" icon="FolderOpened">
           {{ t("toolbar.menu.file") }}
@@ -27,9 +25,18 @@
             <el-dropdown-item @click="prepareCapture">{{
               t("prepareCapture")
             }}</el-dropdown-item>
-            <el-dropdown-item v-if="!props.isEmbed" @click="loadExample">{{
-              t("loadExample")
+            <el-dropdown-item divided @click="teamTemplates.openCapture">{{
+              t("toolbar.menu.file.saveTemplate")
             }}</el-dropdown-item>
+            <el-dropdown-item @click="teamTemplates.openManager">{{
+              t("toolbar.menu.file.templates")
+            }}</el-dropdown-item>
+            <el-dropdown-item
+              v-if="!props.isEmbed"
+              divided
+              @click="loadExample"
+              >{{ t("loadExample") }}</el-dropdown-item
+            >
           </el-dropdown-menu>
         </template>
       </el-dropdown>
@@ -589,6 +596,7 @@
       :class="{ 'team-import-dialog--preview': hasTeamCodePreview }"
       v-model="state.showImportDialog"
       title="导入数据"
+      @paste="!batchRows.length && handleTeamCodePaste($event)"
       :width="
         hasTeamCodePreview
           ? 'min(980px, 94vw)'
@@ -641,11 +649,18 @@
             <el-button
               type="primary"
               plain
-              :loading="state.decodingTeamCodeQr"
-              :disabled="state.importingTeamCode"
+              :loading="state.decodingTeamCodeQr && !readingClipboard"
+              :disabled="state.importingTeamCode || state.decodingTeamCodeQr"
               @click="triggerTeamCodeQrImport"
             >
               {{ t("importDialog.qrChoose") }}
+            </el-button>
+            <el-button
+              :loading="readingClipboard"
+              :disabled="state.importingTeamCode || state.decodingTeamCodeQr"
+              @click="pasteTeamCodeFromClipboard"
+            >
+              {{ t("importDialog.pasteClipboard") }}
             </el-button>
             <span class="team-code-qr-tip">{{ t("importDialog.qrTip") }}</span>
           </div>
@@ -1639,6 +1654,9 @@ const {
   comparisonData,
   teamCodePreviewLoading,
   handleTeamCodeQrImport,
+  handleTeamCodePaste,
+  pasteTeamCodeFromClipboard,
+  readingClipboard,
   handleTeamBatchImport,
   prepareCapture,
   downloadImage,
@@ -1649,8 +1667,8 @@ const {
     teamTemplateGraph.value,
     guidePresentation.value,
   ],
-  handleMultipleTeamCodeQrFiles: (event): boolean =>
-    selectTeamBatchFiles(event),
+  handleMultipleTeamCodeQrFiles: (files): boolean =>
+    selectTeamBatchFiles(files),
   openTeamInNewTab,
   preferNewTeamTab: () => !props.isEmbed && teamTemplates.isDesignTab(),
   state,
@@ -1825,7 +1843,6 @@ watch(
     line-height: 1.55;
   }
   .team-code-qr-actions {
-    flex-wrap: wrap;
     gap: 5px;
   }
   .team-code-qr-actions .el-button {
@@ -1950,10 +1967,16 @@ watch(
   width: 100%;
   display: flex;
   align-items: center;
-  gap: 10px;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+}
+
+.team-code-qr-actions :deep(.el-button + .el-button) {
+  margin-left: 0;
 }
 
 .team-code-qr-tip {
+  width: 100%;
   line-height: 1.5;
   font-size: 12px;
   color: #606266;
