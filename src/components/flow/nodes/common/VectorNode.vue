@@ -2,6 +2,7 @@
 import { ref, computed, onBeforeUnmount } from "vue";
 import { useNodeAppearance } from "@/ts/useNodeAppearance";
 
+const frameOnly = ref(false);
 const vectorConfig = ref({
   kind: "rect",
   svgContent: "",
@@ -43,6 +44,7 @@ const scheduleSync = () => {
 
 const { containerStyle } = useNodeAppearance({
   onPropsChange(props, node) {
+    frameOnly.value = props.vector?.frameOnly === true;
     if (props.vector) {
       pendingVectorConfig = { ...props.vector };
     }
@@ -215,20 +217,25 @@ const svgContent = computed(() => {
           ${shapeElement}
         </pattern>
       </defs>
-      <rect width="100%" height="100%" fill="url(#${patternId})" />
+      <rect width="100%" height="100%" fill="url(#${patternId})" stroke="none" />
     </svg>
   `;
 });
 </script>
 
 <template>
-  <div class="vector-node" :style="containerStyle">
+  <div
+    class="vector-node"
+    :class="{ 'frame-only': frameOnly }"
+    :style="containerStyle"
+  >
     <div class="vector-content" v-html="svgContent"></div>
   </div>
 </template>
 
 <style scoped>
 .vector-node {
+  box-sizing: border-box;
   width: 100%;
   height: 100%;
   overflow: hidden;
@@ -236,6 +243,33 @@ const svgContent = computed(() => {
   border-radius: 4px;
 }
 
+/* An SVG pattern paints a rectangular hit target even inside a hollow
+   frame. Leave its artwork intact and restrict picking to an 8px rim. */
+:global(.lf-canvas-overlay foreignObject:has(.vector-node.frame-only)) {
+  pointer-events: none;
+}
+.vector-node.frame-only {
+  position: relative;
+}
+.frame-only::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: auto;
+  clip-path: polygon(
+    evenodd,
+    0 0,
+    100% 0,
+    100% 100%,
+    0 100%,
+    0 0,
+    8px 8px,
+    8px calc(100% - 8px),
+    calc(100% - 8px) calc(100% - 8px),
+    calc(100% - 8px) 8px,
+    8px 8px
+  );
+}
 .vector-content {
   width: 100%;
   height: 100%;

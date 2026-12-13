@@ -25,7 +25,9 @@ const normalizeTextHtml = (rawText: any): string => {
   if (rawText && typeof rawText === "object") {
     const content = typeof rawText.content === "string" ? rawText.content : "";
     if (!content.trim()) return DEFAULT_HTML;
-    return rawText.rich === false ? `<p>${escapeHtml(content)}</p>` : content;
+    return rawText.rich === false
+      ? `<p>${escapeHtml(content).replace(/\r?\n/g, "<br>")}</p>`
+      : content;
   }
 
   return DEFAULT_HTML;
@@ -71,7 +73,11 @@ const displayContainerStyle = computed(() => {
 </script>
 
 <template>
-  <div class="text-node" :style="displayContainerStyle">
+  <div
+    class="text-node"
+    :class="{ 'align-box': !!textStyle.alignContent }"
+    :style="displayContainerStyle"
+  >
     <div
       class="text-content ql-editor"
       :style="textStyle"
@@ -81,6 +87,11 @@ const displayContainerStyle = computed(() => {
 </template>
 
 <style scoped>
+/* The registry inserts a content-height wrapper between foreignObject and
+   our node. Opt in only for fields with an explicit vertical alignment. */
+:global(.custom-vue-node-content:has(> .text-node.align-box)) {
+  height: 100%;
+}
 .text-node {
   width: 100%;
   height: 100%;

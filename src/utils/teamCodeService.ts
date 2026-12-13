@@ -69,6 +69,76 @@ const extractImageData = (image: HTMLImageElement, scale = 1): ImageData => {
   return context.getImageData(0, 0, width, height);
 };
 
+const decodeQrPixels = (pixels: ImageData): string =>
+  normalizeText(
+    jsQR(pixels.data, pixels.width, pixels.height, {
+      inversionAttempts: "attemptBoth",
+    })?.data,
+  );
+
+const cropQrPixels = (
+  pixels: ImageData,
+  left: number,
+  top: number,
+  size: number,
+  scale: number,
+): ImageData => {
+  const width = size * scale;
+  const data = new Uint8ClampedArray(width * width * 4);
+  for (let y = 0; y < width; y++) {
+    const sourceY = top + Math.floor(y / scale);
+    for (let x = 0; x < width; x++) {
+      const sourceX = left + Math.floor(x / scale);
+      const sourceOffset = (sourceY * pixels.width + sourceX) * 4;
+      const targetOffset = (y * width + x) * 4;
+      data[targetOffset] = pixels.data[sourceOffset];
+      data[targetOffset + 1] = pixels.data[sourceOffset + 1];
+      data[targetOffset + 2] = pixels.data[sourceOffset + 2];
+      data[targetOffset + 3] = pixels.data[sourceOffset + 3];
+    }
+  }
+  return { data, width, height: width, colorSpace: "srgb" } as ImageData;
+};
+
+// Retry the footer QR of a card without enlarging the entire exported image.
+// For a stacked export, compare its last card with a card near the middle.
+export const decodeTeamCodeFromQrPixels = (
+  pixels: ImageData,
+  wholeImageCode = "",
+): string => {
+  const size = Math.min(640, pixels.width, pixels.height);
+  if (size < 240) return wholeImageCode;
+  const codes = new Set<string>(wholeImageCode ? [wholeImageCode] : []);
+  const tops = [pixels.height - size];
+  if (pixels.height > pixels.width * 2) {
+    tops.push(Math.max(0, Math.floor(pixels.height / 2) - size));
+  }
+  for (const top of tops) {
+    for (const scale of [1, 2]) {
+      const crop = cropQrPixels(pixels, pixels.width - size, top, size, scale);
+      let decoded = decodeQrPixels(crop);
+      // Downsampling a dense QR can leave gray edges. Retry only the local
+      // copy at native resolution, keeping the source intact for enlargement.
+      if (!decoded && scale === 1) {
+        const { data } = crop;
+        for (let i = 0; i < data.length; i += 4) {
+          const gray = (data[i] + 2 * data[i + 1] + data[i + 2]) / 4;
+          data[i] = data[i + 1] = data[i + 2] = gray < 128 ? 0 : 255;
+        }
+        decoded = decodeQrPixels(crop);
+      }
+      if (decoded) {
+        codes.add(decoded);
+        break;
+      }
+    }
+    if (codes.size > 1) {
+      throw new Error("图片包含多个不同二维码，请裁剪至单个阵容码二维码后导入");
+    }
+  }
+  return codes.values().next().value ?? "";
+};
+
 // 前端仅负责二维码图片识别为字符串，不做阵容码协议解析
 export const decodeTeamCodeFromQrImage = async (
   file: File,
@@ -78,14 +148,27 @@ export const decodeTeamCodeFromQrImage = async (
   }
 
   const image = await createImageElementFromFile(file);
-  const scales = [1, 0.75, 0.5, 1.5, 2];
+  const baseScale = Math.min(
+    1,
+    Math.sqrt(6_000_000 / (image.naturalWidth * image.naturalHeight)),
+  );
+  const scales = [baseScale, baseScale * 0.75, baseScale * 0.5];
+  let original: ImageData | null = null;
+  let wholeImageCode = "";
 
   for (const scale of scales) {
     const imageData = extractImageData(image, scale);
-    const result = jsQR(imageData.data, imageData.width, imageData.height, {
-      inversionAttempts: "attemptBoth",
-    });
-    const rawValue = normalizeText(result?.data);
+    if (!original) original = imageData;
+    const rawValue = decodeQrPixels(imageData);
+    if (rawValue) {
+      wholeImageCode = rawValue;
+      if (image.naturalHeight <= image.naturalWidth * 2) return rawValue;
+      break;
+    }
+  }
+
+  if (original) {
+    const rawValue = decodeTeamCodeFromQrPixels(original, wholeImageCode);
     if (rawValue) return rawValue;
   }
 

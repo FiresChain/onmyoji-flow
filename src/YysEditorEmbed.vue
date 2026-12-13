@@ -14,6 +14,7 @@
         <!-- 工具栏 -->
         <div v-if="showToolbar" ref="toolbarHostRef" class="toolbar-host">
           <Toolbar
+            ref="toolbar"
             :is-embed="true"
             :pinia-instance="localPinia"
             @save="handleSave"
@@ -24,10 +25,15 @@
         <!-- 主内容区 -->
         <div class="editor-content" :style="editorContentStyle">
           <!-- 左侧组件库 -->
-          <ComponentsPanel v-if="showComponentPanel" />
+          <ComponentsPanel
+            v-if="showComponentPanel"
+            :preview-team-template="toolbar?.previewTeamTemplate"
+            @located="flowEditorRef?.inspectNode($event)"
+          />
 
           <!-- 中间画布 + 右侧属性面板 -->
           <FlowEditor
+            :preview-team-template="toolbar?.previewTeamTemplate"
             class="flow-editor-pane"
             ref="flowEditorRef"
             :height="editorContentHeight"
@@ -373,6 +379,7 @@ const flowEditorRef = ref<InstanceType<typeof FlowEditor>>();
 const previewContainerRef = ref<HTMLElement | null>(null);
 const previewLf = ref<LogicFlow | null>(null);
 const embedRootRef = ref<HTMLElement | null>(null);
+const toolbar = ref<InstanceType<typeof Toolbar>>();
 const toolbarHostRef = ref<HTMLElement | null>(null);
 const previewTransformVersion = ref(0);
 const isTouchPreviewSurface = ref(false);

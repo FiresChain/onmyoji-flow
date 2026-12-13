@@ -16,7 +16,10 @@ import {
   resolveCreateNodeSize,
 } from "@/utils/nodeCreateSizeConfig";
 import { buildAssetNodeCreateProperties } from "@/utils/assetTheme";
+import TemplateFieldShelf from "./TemplateFieldShelf.vue";
 
+defineProps<{ previewTeamTemplate?: () => void }>();
+const emit = defineEmits<{ located: [nodeId: string] }>();
 const logicFlowScope = useLogicFlowScope();
 const { t } = useSafeI18n();
 const MIN_PANEL_WIDTH = 220;
@@ -24,6 +27,7 @@ const MAX_PANEL_WIDTH = 420;
 const DEFAULT_PANEL_WIDTH = 260;
 const panelWidth = ref(DEFAULT_PANEL_WIDTH);
 const isResizing = ref(false);
+const activeShelf = ref<"components" | "templateFields">("components");
 const panelStyle = computed(() => ({
   width: `${panelWidth.value}px`,
 }));
@@ -327,40 +331,72 @@ onBeforeUnmount(() => {
     :style="panelStyle"
   >
     <h3>{{ t("flow.components.title") }}</h3>
-    <!-- 使用两层遍历生成界面元素 -->
     <div
-      v-for="group in componentGroups"
-      :key="group.id"
-      class="components-group"
+      class="shelf-switch"
+      role="group"
+      :aria-label="t('flow.components.title')"
     >
-      <div class="group-title">{{ group.title }}</div>
-      <div class="components-list">
-        <div
-          v-for="component in group.components"
-          :key="component.id"
-          class="component-item"
-          :title="component.description"
-          :aria-label="component.description"
-          @click="handleComponentClick(component)"
-          @mousedown="(e) => handleMouseDown(e, component)"
-        >
-          <div class="component-icon">
-            <img
-              v-if="component.icon"
-              class="component-icon-image"
-              crossorigin="anonymous"
-              :src="component.icon"
-              :alt="component.name"
-              loading="lazy"
-            />
-            <i v-else class="el-icon-plus"></i>
-          </div>
-          <div class="component-info">
-            <div class="component-name">{{ component.name }}</div>
+      <button
+        type="button"
+        :aria-pressed="activeShelf === 'components'"
+        @click="activeShelf = 'components'"
+      >
+        常规组件
+      </button>
+      <button
+        type="button"
+        :aria-pressed="activeShelf === 'templateFields'"
+        @click="activeShelf = 'templateFields'"
+      >
+        阵容字段
+      </button>
+    </div>
+    <template v-if="activeShelf === 'templateFields'">
+      <button
+        v-if="previewTeamTemplate"
+        class="preview-design"
+        type="button"
+        @click="previewTeamTemplate()"
+      >
+        试套当前画布
+      </button>
+      <TemplateFieldShelf @located="emit('located', $event)" />
+    </template>
+    <template v-else>
+      <div
+        v-for="group in componentGroups"
+        :key="group.id"
+        class="components-group"
+      >
+        <div class="group-title">{{ group.title }}</div>
+        <div class="components-list">
+          <div
+            v-for="component in group.components"
+            :key="component.id"
+            class="component-item"
+            :title="component.description"
+            :aria-label="component.description"
+            @click="handleComponentClick(component)"
+            @mousedown="(e) => handleMouseDown(e, component)"
+          >
+            <div class="component-icon">
+              <img
+                v-if="component.icon"
+                class="component-icon-image"
+                crossorigin="anonymous"
+                :src="component.icon"
+                :alt="component.name"
+                loading="lazy"
+              />
+              <i v-else class="el-icon-plus"></i>
+            </div>
+            <div class="component-info">
+              <div class="component-name">{{ component.name }}</div>
+            </div>
           </div>
         </div>
       </div>
-    </div>
+    </template>
     <div
       class="resize-handle"
       role="separator"
@@ -374,6 +410,22 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.preview-design {
+  width: 100%;
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  cursor: pointer;
+  min-height: 36px;
+  border-radius: 4px;
+  color: var(--el-color-primary, #409eff);
+  font-size: 14px;
+  font-weight: 600;
+  background: var(--el-color-primary-light-9, #ecf5ff);
+  border: 1px solid var(--el-color-primary-light-5, #a0cfff);
+}
+.preview-design:hover {
+  background: var(--el-color-primary-light-8, #d9ecff);
+}
 .components-panel {
   padding: 10px;
   background-color: #f5f7fa;
@@ -387,6 +439,43 @@ onBeforeUnmount(() => {
   overflow-y: auto;
   overflow-x: hidden;
   position: relative;
+}
+
+.shelf-switch {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  margin: 0 0 10px;
+}
+
+.shelf-switch button {
+  min-height: 34px;
+  padding: 4px;
+  border: 1px solid #dcdfe6;
+  border-radius: 4px;
+  background: #fff;
+  color: #303133;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.shelf-switch button:hover,
+.shelf-switch button[aria-pressed="true"] {
+  border-color: #a0cfff;
+  background: #ecf5ff;
+  color: #17579a;
+}
+
+.shelf-switch button:focus-visible {
+  outline: 2px solid #409eff;
+  outline-offset: -2px;
+}
+
+@media (pointer: coarse) {
+  .shelf-switch button {
+    min-height: 44px;
+  }
 }
 
 .components-list {

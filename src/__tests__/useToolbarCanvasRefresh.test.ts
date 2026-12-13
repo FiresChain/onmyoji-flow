@@ -28,6 +28,8 @@ describe("useToolbarCanvasRefresh", () => {
         return null;
       }),
       zoom: vi.fn(),
+      getTransform: vi.fn(() => ({ TRANSLATE_X: -7, TRANSLATE_Y: 10 })),
+      translate: vi.fn(),
     };
 
     vi.mocked(getLogicFlowInstance).mockReturnValue(logicFlowInstance as never);
@@ -64,7 +66,8 @@ describe("useToolbarCanvasRefresh", () => {
     expect(logicFlowInstance.render).toHaveBeenCalledTimes(1);
     expect(nodeModelA.setZIndex).toHaveBeenCalledWith(12);
     expect(nodeModelB.setZIndex).toHaveBeenCalledWith(3);
-    expect(logicFlowInstance.zoom).toHaveBeenCalledWith(1.5, [40, -16]);
+    expect(logicFlowInstance.zoom).toHaveBeenCalledWith(1.5);
+    expect(logicFlowInstance.translate).toHaveBeenCalledWith(47, -26);
   });
 
   it("refreshLogicFlowCanvas 在非法 zIndex 与缺失 transform 时应安全跳过", () => {
@@ -74,6 +77,8 @@ describe("useToolbarCanvasRefresh", () => {
       render: vi.fn(),
       getNodeModelById: vi.fn(() => nodeModel),
       zoom: vi.fn(),
+      getTransform: vi.fn(() => ({ TRANSLATE_X: -7, TRANSLATE_Y: 10 })),
+      translate: vi.fn(),
     };
 
     vi.mocked(getLogicFlowInstance).mockReturnValue(logicFlowInstance as never);
@@ -100,5 +105,22 @@ describe("useToolbarCanvasRefresh", () => {
     expect(logicFlowInstance.render).toHaveBeenCalledTimes(1);
     expect(nodeModel.setZIndex).not.toHaveBeenCalled();
     expect(logicFlowInstance.zoom).not.toHaveBeenCalled();
+  });
+  it("never clears a different tab when a scheduled refresh runs late", () => {
+    const lf = { clearData: vi.fn(), render: vi.fn() };
+    vi.mocked(getLogicFlowInstance).mockReturnValue(lf as never);
+    const filesStore = {
+      activeFileId: "a",
+      getTab: vi.fn(() => ({ graphRawData: { nodes: [], edges: [] } })),
+    };
+    const { refreshLogicFlowCanvas } = useToolbarCanvasRefresh({
+      filesStore,
+      logicFlowScope: Symbol(),
+    });
+    refreshLogicFlowCanvas();
+    filesStore.activeFileId = "b";
+    vi.runAllTimers();
+    expect(lf.clearData).not.toHaveBeenCalled();
+    expect(lf.render).not.toHaveBeenCalled();
   });
 });

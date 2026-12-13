@@ -1,6 +1,11 @@
 import { getAssetDataSource } from "@/configs/assetCatalog";
 import type { AssetLibraryId } from "@/types/assets";
+import type { TeamTemplateData } from "@/types/teamTemplate";
 import type { GraphNode, RootDocument } from "@/ts/schema";
+import {
+  formatShikigamiConstraints,
+  type DecodedTarget,
+} from "@/utils/teamCodeConstraints";
 
 type SelectedAsset = NonNullable<GraphNode["properties"]["selectedAsset"]>;
 type CatalogAsset = {
@@ -21,6 +26,14 @@ type DecodedMember = {
 type DecodedResponse = {
   slotCount: number;
   teamName: string | null;
+  entities?: {
+    index: number;
+    kind: "onmyoji" | "shikigami";
+    occupied: boolean;
+    shikigamiId: number | null;
+    yuhunConfigEnabled: boolean | null;
+  }[];
+  editableTargets?: DecodedTarget[];
   formation: {
     version: number;
     teamDescription: string;
@@ -81,6 +94,20 @@ const makeMainAsset = (
     `${library === "onmyoji" ? "阴阳师" : "式神"}#${member.id}`,
   );
 
+const yuhunSetIds = (group: unknown) =>
+  Array.isArray(group)
+    ? [...new Set(group)]
+        .filter(validId)
+        .map((value) =>
+          value < 1000 ? `300${String(value).padStart(3, "0")}` : String(value),
+        )
+    : [];
+
+const knownName = (catalog: Map<string, CatalogAsset>, id: string) => {
+  const name = catalog.get(id)?.name.trim();
+  return name && name !== id ? name : undefined;
+};
+
 const onmyojiSkills = (
   member: DecodedMember,
   catalog: Map<string, CatalogAsset>,
@@ -122,12 +149,7 @@ const shikigamiYuhun = (
     ? member.yuhunSetGroups
     : [];
   const assets = groups.flatMap((group, index) => {
-    if (!Array.isArray(group)) return [];
-    const ids = [...new Set(group)]
-      .filter(validId)
-      .map((value) =>
-        value < 1000 ? `300${String(value).padStart(3, "0")}` : String(value),
-      );
+    const ids = yuhunSetIds(group);
     if (!ids.length) return [];
     const choices = ids.map((setId) =>
       catalogAsset("yuhun", setId, catalog, `御魂#${setId}`),
@@ -169,6 +191,101 @@ const shikigamiYuhun = (
     });
   }
   return assets;
+};
+
+const memberDetails = (
+  member: DecodedMember,
+  source: DecodedResponse,
+  skills: SelectedAsset[],
+  catalog: {
+    onmyojiSkill: Map<string, CatalogAsset>;
+    yuhun: Map<string, CatalogAsset>;
+  },
+): Pick<TeamTemplateData["members"][number], "fields" | "suitCounts"> => {
+  if (!member.occupied) return {};
+  if (member.kind === "onmyoji") {
+    const names = skills.flatMap((skill) =>
+      knownName(catalog.onmyojiSkill, skill.id) && skill.name
+        ? [skill.name]
+        : [],
+    );
+    return names.length ? { fields: { skills: names.join("\n") } } : {};
+  }
+
+  const entity = Array.isArray(source.entities)
+    ? source.entities.find((item) => item?.index === member.index)
+    : undefined;
+  const targets = Array.isArray(source.editableTargets)
+    ? source.editableTargets.filter(
+        (item) =>
+          item?.entityIndex === member.index && item.shikigamiId === member.id,
+      )
+    : [];
+  const [target] = targets;
+  if (
+    entity &&
+    (entity.kind !== "shikigami" ||
+      !entity.occupied ||
+      entity.shikigamiId !== member.id ||
+      entity.yuhunConfigEnabled !== true)
+  )
+    return {};
+  if (target ? target.yuhunConfigEnabled !== true : !entity) return {};
+
+  const fields = target ? formatShikigamiConstraints(target) : {};
+  const requirements = Array.isArray(target?.suitRequirements)
+    ? target.suitRequirements
+    : [];
+  const groups = Array.isArray(member.yuhunSetGroups)
+    ? member.yuhunSetGroups.map(yuhunSetIds)
+    : [];
+  const sets = groups.flatMap((ids) => {
+    const names = ids.map((id) => {
+      const requirement = requirements.find(
+        (item) => item?.suitId === Number(id),
+      );
+      return (
+        knownName(catalog.yuhun, id) ||
+        (typeof requirement?.name === "string" ? requirement.name.trim() : "")
+      );
+    });
+    // A partially named group could incorrectly narrow the allowed alternatives.
+    return names.length && names.every(Boolean) ? [names.join("/")] : [];
+  });
+  const effects = Array.isArray(member.twoPieceEffectIds)
+    ? member.twoPieceEffectIds
+    : [];
+  for (const effectId of new Set(effects)) {
+    const name = TWO_PIECE_NAMES[effectId];
+    if (typeof name === "string") sets.push(`${name}两件套`);
+  }
+  if (sets.length) fields.sets = sets.join("\n");
+
+  // The editable target reports the first named candidate of an alternative
+  // group as if it were a single suit. Require a unique, concrete formation ID.
+  const suitCounts =
+    targets.length === 1
+      ? groups.flatMap((ids) => {
+          if (ids.length !== 1) return [];
+          const [id] = ids;
+          if (groups.filter((group) => group.includes(id)).length !== 1)
+            return [];
+          const matches = requirements.filter(
+            (item) =>
+              item?.suitId === Number(id) && item.effectId === undefined,
+          );
+          const count = matches[0]?.count;
+          return matches.length === 1 && (count === 2 || count === 4)
+            ? [[`yuhun:${id}`, count] as const]
+            : [];
+        })
+      : [];
+  return {
+    ...(Object.keys(fields).length ? { fields } : {}),
+    ...(suitCounts.length
+      ? { suitCounts: Object.fromEntries(suitCounts) }
+      : {}),
+  };
 };
 
 const nodeStyle = (width: number, height: number, radius = 4) => ({
@@ -330,21 +447,28 @@ const secondaryPosition = (
   };
 };
 
+// Game descriptions can end in U+0016. XML-backed PNG snapshots cannot
+// serialize that control character; only sanitize display values, never the QR.
+export const cleanTeamText = (value: unknown) =>
+  typeof value === "string"
+    ? value
+        .replace(/[^\P{Cc}\t\n\r]/gu, "")
+        .replace(/\r\n?/g, "\n")
+        .trim()
+    : "";
+
 /** Resolve decoded IDs using the catalog already loaded from R2. */
 export const resolveTeamCodeFormation = (input: unknown) => {
   const source = input as DecodedResponse;
   const members = source?.formation?.members;
+  const slotCount = source?.slotCount;
   if (
-    source?.slotCount !== 6 ||
+    (slotCount !== 6 && slotCount !== 7) ||
     source?.formation?.version !== 1 ||
     !Array.isArray(members) ||
-    members.length !== 6
+    members.length !== slotCount
   )
-    throw new Error(
-      source?.slotCount === 7
-        ? "当前七槽位阵容暂不支持导入"
-        : "阵容码响应缺少完整的六槽位数据",
-    );
+    throw new Error("阵容码响应缺少完整的六槽位或七槽位数据");
   if (
     members.some(
       (member, index) =>
@@ -362,19 +486,31 @@ export const resolveTeamCodeFormation = (input: unknown) => {
     onmyojiSkill: catalogMap("onmyojiSkill"),
     yuhun: catalogMap("yuhun"),
   };
-  const teamName =
-    typeof source.teamName === "string" && source.teamName.trim()
-      ? source.teamName.trim()
-      : "官方阵容码";
-  const description =
-    typeof source.formation.teamDescription === "string"
-      ? source.formation.teamDescription
-      : "";
+  const teamName = cleanTeamText(source.teamName) || "官方阵容码";
+  const description = cleanTeamText(source.formation.teamDescription);
   return {
     teamName,
     teamDescription: description,
     members: members.map((member, index) => {
       const isOnmyoji = index === 0;
+      const skill =
+        member.occupied && isOnmyoji
+          ? onmyojiSkills(member, catalog.onmyojiSkill)
+          : [];
+      const details = memberDetails(member, source, skill, catalog);
+      // An absent target is unknown. Only show “无御魂” for an explicit opt-out.
+      const disabled =
+        !isOnmyoji &&
+        member.occupied &&
+        Array.isArray(source.entities) &&
+        source.entities.some(
+          (e) =>
+            e?.index === index &&
+            e.kind === "shikigami" &&
+            e.occupied &&
+            e.shikigamiId === member.id &&
+            e.yuhunConfigEnabled === false,
+        );
       return {
         occupied: member.occupied,
         main: member.occupied
@@ -384,10 +520,20 @@ export const resolveTeamCodeFormation = (input: unknown) => {
               isOnmyoji ? catalog.onmyoji : catalog.shikigami,
             )
           : null,
-        skill:
-          member.occupied && isOnmyoji
-            ? onmyojiSkills(member, catalog.onmyojiSkill)
-            : [],
+        skill,
+        ...(disabled ? { yuhunDisabled: true } : {}),
+        speedTargetEnabled:
+          !isOnmyoji &&
+          !disabled &&
+          member.occupied &&
+          Array.isArray(source.editableTargets) &&
+          source.editableTargets.some(
+            (target) =>
+              target?.entityIndex === index &&
+              target.shikigamiId === member.id &&
+              target.yuhunConfigEnabled === true,
+          ),
+        ...details,
         yuhun:
           member.occupied && !isOnmyoji
             ? shikigamiYuhun(member, catalog.yuhun)
@@ -404,8 +550,22 @@ export const projectTeamCodeFormation = (
 ): RootDocument => {
   const { teamName, teamDescription, members } =
     resolveTeamCodeFormation(input);
-  const nodes: GraphNode[] = [textNode(teamName, 644, 352, 32)];
-  if (teamDescription) nodes.push(textNode(teamDescription, 644, 680, 24));
+  const centerX = 320 + ((members.length - 1) * 260) / 2;
+  const secondaryRows = Math.max(
+    1,
+    ...members.map(({ main, skill, yuhun }, index) =>
+      main
+        ? Math.ceil(
+            (index === 0 ? skill : yuhun).length / (index === 0 ? 2 : 3),
+          )
+        : 0,
+    ),
+  );
+  const nodes: GraphNode[] = [textNode(teamName, centerX, 352, 32)];
+  if (teamDescription)
+    nodes.push(
+      textNode(teamDescription, centerX, 720 + (secondaryRows - 1) * 56, 24),
+    );
   const memberGroups: GraphNode[] = [];
   members.forEach(({ main, skill, yuhun }, index) => {
     if (!main) return;

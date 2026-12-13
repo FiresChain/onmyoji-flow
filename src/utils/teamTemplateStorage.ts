@@ -1,3 +1,4 @@
+import { createOriginalTemplates } from "@/configs/originals";
 import type { TeamTemplate, TeamTemplateBundle } from "@/types/teamTemplate";
 import {
   createTemplateId,
@@ -69,3 +70,13 @@ export const createTeamTemplateBundle = (
   version: 1,
   templates: templates.map(validateTeamTemplate),
 });
+
+// Export fresh editable copies, independent of the user’s library and samples.
+export function createOriginalBundle() {
+  return createTeamTemplateBundle(
+    createOriginalTemplates().map((template) => ({
+      ...template,
+      id: template.id.replace(/^builtin-/, "flow-original-"),
+    })),
+  );
+}

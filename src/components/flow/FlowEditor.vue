@@ -94,6 +94,12 @@
             {{ t("flowEditor.problems.tab") }}
             <span class="problems-badge">{{ groupRuleWarnings.length }}</span>
           </button>
+          <TeamCardActions
+            v-if="selectedNode?.properties?.meta?.teamCardId"
+            :key="selectedNode.properties.meta.teamCardId"
+            :card-id="selectedNode.properties.meta.teamCardId"
+            @change="onTeamCardChange"
+          />
         </div>
         <div v-if="problemsPanelOpen" class="problems-panel">
           <div class="problems-header">
@@ -137,6 +143,7 @@
       v-if="showPropertyPanel"
       :height="height"
       :node="selectedNode"
+      :preview-team-template="previewTeamTemplate"
       :lf="lf"
     />
   </div>
@@ -145,6 +152,7 @@
 <script setup lang="ts">
 import {
   ref,
+  shallowRef,
   watch,
   onMounted,
   onBeforeUnmount,
@@ -164,6 +172,7 @@ import "@logicflow/core/es/index.css";
 import "@logicflow/extension/es/index.css";
 
 import PropertyPanel from "./PropertyPanel.vue";
+import TeamCardActions from "../templates/TeamCardActions.vue";
 import { useFlowArrangeCommands } from "./composables/useFlowArrangeCommands";
 import { useFlowCanvasInteraction } from "./composables/useFlowCanvasInteraction";
 import { useFlowEditorRuntime } from "./composables/useFlowEditorRuntime";
@@ -190,6 +199,7 @@ const props = withDefaults(
     height?: string;
     enableLabel?: boolean;
     showPropertyPanel?: boolean;
+    previewTeamTemplate?: (id: string) => void;
     configSnapGridEnabled?: boolean;
     configSnaplineEnabled?: boolean;
     configKeyboardEnabled?: boolean;
@@ -208,7 +218,9 @@ const emit = defineEmits<{
 
 const flowHostRef = ref<HTMLElement | null>(null);
 const containerRef = ref<HTMLElement | null>(null);
-const lf = ref<LogicFlow | null>(null);
+// LogicFlow owns its model's reactivity. A deep Vue proxy also proxies each
+// node and every SVG binding while importing or switching a long poster.
+const lf = shallowRef<LogicFlow | null>(null);
 const logicFlowScope = useLogicFlowScope();
 const selectedCount = ref(0);
 const { selectionEnabled, snapGridEnabled, snaplineEnabled } =
@@ -299,6 +311,13 @@ const emitGraphDataChange = () => {
   emit("graph-data-change", lfInstance.getGraphRawData() as GraphData);
 };
 
+function onTeamCardChange(removed: boolean) {
+  if (removed) selectedNode.value = null;
+  updateSelectedCount();
+  scheduleGroupRuleValidation();
+  emitGraphDataChange();
+}
+
 function ensureMeta(meta?: Record<string, any>) {
   const next: Record<string, any> = meta ? { ...meta } : {};
   if (next.visible == null) next.visible = true;
@@ -320,7 +339,8 @@ function applyMetaToModel(
   model.draggable = !meta.locked;
   model.setHittable?.(!meta.locked);
   model.setHitable?.(!meta.locked);
-  model.setIsShowAnchor?.(!meta.locked);
+  // 未锁定节点的锚点由 LogicFlow 在悬停或选中时显示。
+  if (meta.locked) model.setIsShowAnchor?.(false);
   model.setRotatable?.(!meta.locked);
   model.setResizable?.(!meta.locked);
 
@@ -824,7 +844,15 @@ watch(
   },
 );
 
+// A field located from the sidebar is already selected by LogicFlow.
+// Synchronize the inspector without synthesizing a canvas click.
+function inspectNode(id: string) {
+  selectedNode.value = lf.value?.getNodeModelById(id)?.getData() ?? null;
+  updateSelectedCount();
+}
+
 defineExpose({
+  inspectNode,
   resizeCanvas,
 });
 

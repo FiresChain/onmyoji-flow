@@ -47,16 +47,17 @@ export const adaptTeamCodeDocument = (
 ): TeamTemplateImport => {
   const source = cloneTemplateValue(input) as Record<string, any>;
   if (source?.formation) return adaptDecodedFormation(source, teamCode);
+  const slotCount = source?.slotCount;
   if (
     !source ||
     !Array.isArray(source.fileList) ||
     source.fileList.length !== 1 ||
     !Array.isArray(source.entities) ||
-    source.slotCount !== 6 ||
-    source.entities.length !== 6
+    (slotCount !== 6 && slotCount !== 7) ||
+    source.entities.length !== slotCount
   ) {
     throw new Error(
-      source?.slotCount === 7
+      slotCount === 7
         ? "当前 API 的七槽位阵容显示数据不完整，暂不支持导入"
         : "阵容码响应缺少完整的成员槽位数据，请检查 decode 接口版本",
     );
@@ -84,7 +85,10 @@ export const adaptTeamCodeDocument = (
     const library = p.assetLibrary;
     if (library === "onmyoji" || library === "shikigami") {
       slot++;
-      if (slot > 5 || library !== (slot === 0 ? "onmyoji" : "shikigami"))
+      if (
+        slot >= slotCount ||
+        library !== (slot === 0 ? "onmyoji" : "shikigami")
+      )
         throw new Error("阵容码画布成员结构不匹配");
       mainIds.set(node.id, slot);
       members.push({
@@ -119,7 +123,8 @@ export const adaptTeamCodeDocument = (
     p.meta = { ...p.meta, visible: source.entities[slot].occupied };
     if (!source.entities[slot].occupied) p.selectedAsset = null;
   }
-  if (members.length !== 6) throw new Error("阵容码画布缺少成员，已停止导入");
+  if (members.length !== slotCount)
+    throw new Error("阵容码画布缺少成员，已停止导入");
   const texts = graph.nodes.filter(
     (node) =>
       node.type === "textNode" && !node.properties.meta?.assetNameOwnerId,

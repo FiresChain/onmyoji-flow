@@ -1,24 +1,47 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { computed, ref } from "vue";
+import { IMAGE_EFFECTS, type ImageEffect } from "@/ts/schema";
 import { useNodeAppearance } from "@/ts/useNodeAppearance";
 import { useSafeI18n } from "@/ts/useSafeI18n";
+import ImageAtmosphere from "./ImageAtmosphere.vue";
 
 type FitMode = "contain" | "cover" | "fill";
 
+const isTeamQr = ref(false);
 const imageUrl = ref("");
 const fit = ref<FitMode>("contain");
+const effect = ref<ImageEffect>();
 const { t } = useSafeI18n();
 
 const { containerStyle } = useNodeAppearance({
   onPropsChange(props) {
+    isTeamQr.value = props.templateBinding?.kind === "teamQr";
     imageUrl.value = props.image?.url ?? props.url ?? "";
     fit.value = props.image?.fit ?? props.fit ?? "contain";
+    effect.value = isTeamQr.value
+      ? undefined
+      : IMAGE_EFFECTS.find((value) => value === props.image?.effect);
   },
 });
+
+const imageStyle = computed(() =>
+  effect.value
+    ? {
+        ...containerStyle.value,
+        background: "transparent",
+        borderWidth: 0,
+        boxShadow: "none",
+      }
+    : containerStyle.value,
+);
 </script>
 
 <template>
-  <div class="image-node" :style="containerStyle">
+  <div
+    class="image-node"
+    :class="{ 'team-qr': isTeamQr, 'illustrated-image': effect }"
+    :style="imageStyle"
+  >
     <div class="image-wrapper">
       <img
         v-if="imageUrl"
@@ -27,12 +50,18 @@ const { containerStyle } = useNodeAppearance({
         :style="{ objectFit: fit }"
         draggable="false"
       />
+      <div v-else-if="isTeamQr" class="placeholder">导入后生成阵容二维码</div>
       <div v-else class="placeholder">
         <div class="placeholder-text">
           {{ t("flow.imageNode.placeholder") }}
         </div>
         <div class="placeholder-hint">{{ t("flow.imageNode.hint") }}</div>
       </div>
+      <ImageAtmosphere
+        v-if="imageUrl && effect && effect !== 'still'"
+        :key="effect"
+        :effect="effect"
+      />
     </div>
   </div>
 </template>
@@ -51,12 +80,32 @@ const { containerStyle } = useNodeAppearance({
   display: flex;
 }
 
+.team-qr {
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 0;
+}
+.team-qr .image-wrapper {
+  min-width: 0;
+  min-height: 0;
+  background: white;
+}
 .image-wrapper {
   flex: 1;
   display: flex;
   align-items: center;
   justify-content: center;
   background: #f8fafc;
+}
+
+.illustrated-image,
+.illustrated-image .image-wrapper {
+  min-width: 0;
+  min-height: 0;
+}
+.illustrated-image .image-wrapper {
+  position: relative;
+  background: transparent;
 }
 
 .image-wrapper img {

@@ -1,26 +1,35 @@
 <script setup lang="ts">
 import Toolbar from "./components/Toolbar.vue";
-import ProjectExplorer from "./components/ProjectExplorer.vue";
 import ComponentsPanel from "./components/flow/ComponentsPanel.vue";
-import { computed, onMounted, watch } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { useFilesStore } from "@/ts/useStore";
-import Vue3DraggableResizable from "vue3-draggable-resizable";
-import { TabPaneName, TabsPaneContext } from "element-plus";
 import FlowEditor from "./components/flow/FlowEditor.vue";
-import PropertySelect from "./components/flow/nodes/yys/PropertySelect.vue";
 import DialogManager from "./components/DialogManager.vue";
 import {
   createLogicFlowScope,
   getLogicFlowInstance,
   provideLogicFlowScope,
 } from "@/ts/useLogicFlow";
-import { migrateGraphData, needsMigration } from "@/utils/nodeMigration";
+import { migrateGraphData } from "@/utils/nodeMigration";
+import { restoreCanvasTransform } from "@/components/composables/useToolbarCanvasRefresh";
+import { useSafeI18n } from "@/ts/useSafeI18n";
 import { useGlobalMessage } from "@/ts/useGlobalMessage";
 
 const logicFlowScope = provideLogicFlowScope(createLogicFlowScope());
 const filesStore = useFilesStore();
 filesStore.bindLogicFlowScope(logicFlowScope);
 const { showMessage } = useGlobalMessage();
+const { t } = useSafeI18n();
+const toolbar = ref<InstanceType<typeof Toolbar>>();
+const editor = ref<InstanceType<typeof FlowEditor>>();
+const panel = ref<"components" | "properties" | null>(null);
+const inspectField = (nodeId: string) => {
+  panel.value = null;
+  editor.value?.inspectNode(nodeId);
+};
+const togglePanel = (side: "components" | "properties") => {
+  panel.value = panel.value === side ? null : side;
+};
 const activeFileModel = computed({
   get: () => filesStore.activeFileId,
   set: (value: string) => filesStore.setActiveFile(value),
@@ -82,78 +91,26 @@ onMounted(() => {
   filesStore.setupAutoSave();
 });
 
-// 1) 切换激活文件：仅渲染新数据；保存旧文件职责由 store.setActiveFile 统一处理
+// Import may replace both the file list and active ID in one tick. Render
+// only once, after the tabs have switched, without writing into the old tab.
 watch(
-  () => filesStore.activeFileId,
-  (newId) => {
-    if (newId) {
-      const logicFlowInstance = getLogicFlowInstance(logicFlowScope);
-      const currentTab = filesStore.getTab(newId);
-
-      if (logicFlowInstance && currentTab?.graphRawData) {
-        try {
-          const graphData = normalizeGraphData(currentTab.graphRawData);
-          logicFlowInstance.render(graphData);
-
-          // 渲染后立即恢复 zIndex
-          if (graphData.nodes) {
-            graphData.nodes.forEach((nodeData: any) => {
-              if (nodeData.zIndex !== undefined) {
-                const model = logicFlowInstance.getNodeModelById(nodeData.id);
-                if (model) {
-                  model.setZIndex(nodeData.zIndex);
-                }
-              }
-            });
-          }
-
-          logicFlowInstance.zoom(currentTab.transform?.SCALE_X ?? 1, [
-            currentTab.transform?.TRANSLATE_X ?? 0,
-            currentTab.transform?.TRANSLATE_Y ?? 0,
-          ]);
-        } catch (error) {
-          console.warn("渲染画布数据失败:", error);
-        }
+  [() => filesStore.activeFileId, () => filesStore.fileList],
+  ([id]) => {
+    panel.value = null;
+    const lf = getLogicFlowInstance(logicFlowScope);
+    const tab = filesStore.getTab(id);
+    if (!lf || !tab?.graphRawData) return;
+    try {
+      const graph = normalizeGraphData(tab.graphRawData);
+      lf.render(graph);
+      for (const node of graph.nodes) {
+        if (node.zIndex !== undefined)
+          lf.getNodeModelById(node.id)?.setZIndex(node.zIndex);
       }
-    }
-  },
-  { flush: "post" },
-);
-
-// 2) 导入等替换 fileList 引用时，主动按当前 activeFileId 渲染一次，不保存旧数据
-watch(
-  () => filesStore.fileList,
-  () => {
-    const logicFlowInstance = getLogicFlowInstance(logicFlowScope);
-    const currentTab = filesStore.getTab(filesStore.activeFileId);
-
-    if (logicFlowInstance && currentTab?.graphRawData) {
-      try {
-        const graphData = normalizeGraphData(currentTab.graphRawData);
-        logicFlowInstance.render(graphData);
-
-        // 渲染后立即恢复 zIndex
-        if (graphData.nodes) {
-          graphData.nodes.forEach((nodeData: any) => {
-            if (nodeData.zIndex !== undefined) {
-              const model = logicFlowInstance.getNodeModelById(nodeData.id);
-              if (model) {
-                console.log(
-                  `[导入数据] 恢复节点 ${nodeData.id} 的 zIndex: ${nodeData.zIndex}`,
-                );
-                model.setZIndex(nodeData.zIndex);
-              }
-            }
-          });
-        }
-
-        logicFlowInstance.zoom(currentTab.transform?.SCALE_X ?? 1, [
-          currentTab.transform?.TRANSLATE_X ?? 0,
-          currentTab.transform?.TRANSLATE_Y ?? 0,
-        ]);
-      } catch (error) {
-        console.warn("渲染画布数据失败:", error);
-      }
+      restoreCanvasTransform(lf, tab.transform);
+    } catch (error) {
+      console.warn("渲染画布数据失败:", error);
+      showMessage("error", "画布渲染失败，请检查文件内容");
     }
   },
   { flush: "post" },
@@ -163,11 +120,14 @@ watch(
 <template>
   <div class="container onmyoji-flow-app">
     <!-- 工具栏 -->
-    <Toolbar title="onmyoji-flow" username="示例用户" />
+    <Toolbar ref="toolbar" title="onmyoji-flow" username="示例用户" />
     <!-- 侧边栏和工作区 -->
-    <div class="main-content">
+    <div class="main-content" :class="panel" @keydown.esc="panel = null">
       <!-- 侧边栏 -->
-      <ComponentsPanel />
+      <ComponentsPanel
+        :preview-team-template="toolbar?.previewTeamTemplate"
+        @located="inspectField"
+      />
       <!-- 工作区 -->
       <div class="workspace">
         <el-tabs
@@ -185,7 +145,28 @@ watch(
           />
         </el-tabs>
         <div id="main-container">
-          <FlowEditor height="100%" :enable-label="false" />
+          <FlowEditor
+            :preview-team-template="toolbar?.previewTeamTemplate"
+            ref="editor"
+            height="100%"
+            :enable-label="false"
+          />
+          <div class="panel-switches">
+            <el-button
+              size="small"
+              :aria-pressed="panel === 'components'"
+              :type="panel === 'components' ? 'primary' : 'default'"
+              @click="togglePanel('components')"
+              >{{ t("flow.components.title") }}</el-button
+            >
+            <el-button
+              size="small"
+              :aria-pressed="panel === 'properties'"
+              :type="panel === 'properties' ? 'primary' : 'default'"
+              @click="togglePanel('properties')"
+              >{{ t("flow.property.title") }}</el-button
+            >
+          </div>
         </div>
       </div>
     </div>
@@ -218,6 +199,8 @@ watch(
 }
 
 .main-content {
+  position: relative;
+  z-index: 0;
   display: flex;
   flex: 1;
   min-height: 0;
@@ -261,5 +244,45 @@ watch(
   height: 100% !important;
   min-height: 0;
   overflow-y: auto;
+}
+.panel-switches {
+  display: none;
+}
+@media (max-width: 1120px) {
+  .panel-switches {
+    display: flex;
+    position: absolute;
+    z-index: 105;
+    bottom: 4px;
+    right: 8px;
+  }
+  .panel-switches :deep(.el-button + .el-button) {
+    margin-left: 6px;
+  }
+  .main-content:not(.components) :deep(.components-panel),
+  .main-content:not(.properties) :deep(.property-panel) {
+    display: none;
+  }
+  .main-content :deep(.components-panel),
+  .main-content :deep(.property-panel) {
+    position: absolute;
+    z-index: 102;
+    bottom: 32px;
+    max-width: 85vw;
+    box-shadow: 0 4px 14px #1c31421f;
+  }
+  .main-content :deep(.components-panel) {
+    left: 0;
+    top: 103px;
+    height: auto;
+  }
+  .main-content :deep(.property-panel) {
+    right: 0;
+    top: 0;
+    height: auto !important;
+  }
+  .demo-tabs :deep(.el-tabs__item) {
+    padding-inline: 12px !important;
+  }
 }
 </style>

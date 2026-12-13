@@ -1,3 +1,4 @@
+import type LogicFlow from "@logicflow/core";
 import { getLogicFlowInstance, type LogicFlowScope } from "@/ts/useLogicFlow";
 
 interface ToolbarCanvasFileLike {
@@ -18,6 +19,28 @@ interface ToolbarCanvasStoreLike {
 interface UseToolbarCanvasRefreshOptions {
   filesStore: ToolbarCanvasStoreLike;
   logicFlowScope: LogicFlowScope;
+}
+
+// LogicFlow zoom's second argument is a pivot, not the saved translation.
+export function restoreCanvasTransform(
+  lf: LogicFlow,
+  transform?: ToolbarCanvasFileLike["transform"],
+) {
+  if (!transform || typeof lf.zoom !== "function") return;
+  const scale = Number(transform.SCALE_X);
+  const x = Number(transform.TRANSLATE_X),
+    y = Number(transform.TRANSLATE_Y);
+  lf.zoom(Number.isFinite(scale) && scale > 0 ? scale : 1);
+  if (
+    typeof lf.getTransform !== "function" ||
+    typeof lf.translate !== "function"
+  )
+    return;
+  const current = lf.getTransform();
+  lf.translate(
+    (Number.isFinite(x) ? x : 0) - current.TRANSLATE_X,
+    (Number.isFinite(y) ? y : 0) - current.TRANSLATE_Y,
+  );
 }
 
 export function useToolbarCanvasRefresh(
@@ -49,24 +72,10 @@ export function useToolbarCanvasRefresh(
     });
   };
 
-  const applyViewportTransform = (
-    logicFlowInstance: any,
-    transform?: ToolbarCanvasFileLike["transform"],
-  ) => {
-    if (!transform || typeof logicFlowInstance.zoom !== "function") {
-      return;
-    }
-    const scale = Number(transform.SCALE_X);
-    const translateX = Number(transform.TRANSLATE_X);
-    const translateY = Number(transform.TRANSLATE_Y);
-    logicFlowInstance.zoom(Number.isFinite(scale) ? scale : 1, [
-      Number.isFinite(translateX) ? translateX : 0,
-      Number.isFinite(translateY) ? translateY : 0,
-    ]);
-  };
-
   const refreshLogicFlowCanvas = (message?: string) => {
+    const target = filesStore.activeFileId;
     setTimeout(() => {
+      if (filesStore.activeFileId !== target) return;
       const logicFlowInstance = getLogicFlowInstance(logicFlowScope);
       if (!logicFlowInstance) return;
 
@@ -78,7 +87,7 @@ export function useToolbarCanvasRefresh(
       const graphData = normalizeGraphData(rawData);
       logicFlowInstance.render(graphData);
       applyNodeZIndex(logicFlowInstance, graphData);
-      applyViewportTransform(logicFlowInstance, currentFileData.transform);
+      restoreCanvasTransform(logicFlowInstance, currentFileData.transform);
       console.log(message || "LogicFlow 画布已重新渲染");
     }, 100);
   };

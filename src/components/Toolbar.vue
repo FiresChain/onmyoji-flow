@@ -4,6 +4,9 @@
     :class="{ 'toolbar--embed': props.isEmbed }"
   >
     <div class="toolbar-actions">
+      <el-button type="primary" plain @click="startTeamImport">{{
+        t("importDialog.createCard")
+      }}</el-button>
       <el-button @click="teamTemplates.openCapture">保存为模板</el-button>
       <el-button @click="teamTemplates.openManager">阵容模板</el-button>
       <el-dropdown popper-class="onmyoji-flow-popper" trigger="click">
@@ -582,14 +585,36 @@
     </el-dialog>
 
     <el-dialog
-      class="onmyoji-flow-dialog"
+      class="onmyoji-flow-dialog team-import-dialog"
+      :class="{ 'team-import-dialog--preview': hasTeamCodePreview }"
       v-model="state.showImportDialog"
       title="导入数据"
-      width="560px"
+      :width="
+        hasTeamCodePreview
+          ? 'min(980px, 94vw)'
+          : batchRows.length
+            ? 'min(680px, 94vw)'
+            : 'min(560px, 94vw)'
+      "
+      :top="batchRows.length ? '4vh' : '8vh'"
+      :close-on-click-modal="!batchRows.length && !state.importingTeamCode"
+      :close-on-press-escape="!state.importingTeamCode"
+      :show-close="!state.importingTeamCode"
     >
-      <el-form label-width="88px" class="import-form">
+      <el-form
+        label-width="88px"
+        class="import-form"
+        :class="{ 'batch-form': batchRows.length }"
+      >
         <el-form-item :label="t('importDialog.source')">
-          <el-radio-group v-model="importSource">
+          <el-radio-group
+            v-model="importSource"
+            :disabled="
+              !!batchRows.length ||
+              state.importingTeamCode ||
+              state.decodingTeamCodeQr
+            "
+          >
             <el-radio-button label="json">{{
               t("importDialog.source.json")
             }}</el-radio-button>
@@ -600,27 +625,76 @@
         </el-form-item>
         <el-form-item
           v-if="importSource === 'teamCode'"
+          v-show="!batchRows.length"
+          :label="t('importDialog.qr')"
+        >
+          <div class="team-code-qr-actions">
+            <input
+              ref="teamCodeQrInputRef"
+              type="file"
+              accept="image/*"
+              multiple
+              :disabled="state.importingTeamCode || state.decodingTeamCodeQr"
+              class="asset-upload-input"
+              @change="handleTeamCodeQrImport"
+            />
+            <el-button
+              type="primary"
+              plain
+              :loading="state.decodingTeamCodeQr"
+              :disabled="state.importingTeamCode"
+              @click="triggerTeamCodeQrImport"
+            >
+              {{ t("importDialog.qrChoose") }}
+            </el-button>
+            <span class="team-code-qr-tip">{{ t("importDialog.qrTip") }}</span>
+          </div>
+        </el-form-item>
+        <el-form-item
+          v-if="importSource === 'teamCode'"
+          v-show="!batchRows.length"
           :label="t('importDialog.teamCode')"
         >
           <el-input
             v-model="teamCodeInput"
             type="textarea"
-            :rows="7"
+            :rows="3"
             :placeholder="t('importDialog.teamCodePlaceholder')"
+            :disabled="state.importingTeamCode || state.decodingTeamCodeQr"
           />
         </el-form-item>
         <el-form-item
           v-if="importSource === 'teamCode'"
           :label="t('importDialog.validation')"
         >
-          <el-checkbox v-model="teamCodeValidationEnabled">
+          <el-checkbox
+            v-model="teamCodeValidationEnabled"
+            :disabled="state.importingTeamCode"
+          >
             {{ t("importDialog.formationValidation") }}
           </el-checkbox>
+          <el-checkbox
+            v-if="!props.isEmbed"
+            v-model="openTeamInNewTab"
+            :disabled="state.importingTeamCode"
+          >
+            {{ t("importDialog.teamNewTab") }}
+          </el-checkbox>
+          <span
+            v-if="!openTeamInNewTab"
+            class="team-template-tip team-placement-tip"
+            >{{ t("importDialog.teamAppend") }}</span
+          >
         </el-form-item>
-        <el-form-item v-if="importSource === 'teamCode'" label="阵容模板">
+        <el-form-item
+          v-if="importSource === 'teamCode'"
+          label="阵容模板"
+          class="formation-template-select"
+        >
           <el-select
             popper-class="onmyoji-flow-popper"
             :model-value="teamTemplates.selectedId.value"
+            :disabled="state.importingTeamCode"
             @change="teamTemplates.chooseForImport"
           >
             <el-option label="不使用模板" value="" />
@@ -631,46 +705,139 @@
               :value="item.id"
             />
           </el-select>
-          <el-button text @click="teamTemplates.openManager"
+          <el-button
+            text
+            :disabled="state.importingTeamCode"
+            @click="teamTemplates.openManager"
             >管理模板</el-button
           >
+          <p v-if="!batchRows.length && hasTeamQr" class="team-template-tip">
+            {{ t("importDialog.templateQrTip") }}
+          </p>
         </el-form-item>
         <el-form-item
-          v-if="importSource === 'teamCode'"
-          :label="t('importDialog.qr')"
+          v-if="
+            importSource === 'teamCode' &&
+            hasPresentationOptions &&
+            teamTemplateGraph
+          "
+          :label="t('importDialog.format')"
+          class="guide-mode"
         >
-          <div class="team-code-qr-actions">
-            <input
-              ref="teamCodeQrInputRef"
-              type="file"
-              accept="image/*"
-              class="asset-upload-input"
-              @change="handleTeamCodeQrImport"
+          <TeamPresentationOptions
+            :key="teamTemplates.selectedId.value"
+            v-model="guidePresentation"
+            :graph="teamTemplateGraph"
+            :data="comparisonData ?? undefined"
+            :disabled="state.importingTeamCode"
+          />
+          <p v-if="guideMode === 'suggested'" class="team-template-tip">
+            {{ t("importDialog.speedHint") }}
+          </p>
+          <el-button
+            v-if="!savingStyle"
+            link
+            type="primary"
+            class="save-display"
+            :disabled="state.importingTeamCode"
+            @click="startSaveStyle"
+            >存为新模板</el-button
+          >
+          <div v-else class="save-style">
+            <el-input
+              v-model="styleName"
+              aria-label="新模板名称"
+              maxlength="80"
+              :disabled="state.importingTeamCode"
+              @keyup.enter="saveStyle"
+              @keyup.esc.stop="savingStyle = false"
             />
             <el-button
-              type="primary"
-              plain
-              :loading="state.decodingTeamCodeQr"
-              @click="triggerTeamCodeQrImport"
+              size="small"
+              :disabled="!styleName.trim() || state.importingTeamCode"
+              @click="saveStyle"
+              >保存</el-button
             >
-              {{ t("importDialog.qrChoose") }}
-            </el-button>
-            <span class="team-code-qr-tip">{{ t("importDialog.qrTip") }}</span>
+            <el-button link @click="savingStyle = false">取消</el-button>
           </div>
         </el-form-item>
-        <el-alert
-          v-if="importSource === 'teamCode'"
-          type="info"
-          :closable="false"
-          show-icon
-          :title="t('importDialog.alert')"
-        />
       </el-form>
+      <section
+        v-if="hasTeamCodePreview"
+        ref="teamCodePreviewRegion"
+        class="team-code-preview-pane"
+        :aria-busy="teamCodePreviewLoading"
+      >
+        <div v-if="teamCodePreview">
+          <template v-if="comparisonData && resolvedGuide">
+            <div class="preview-choice" role="group" aria-label="预览内容">
+              <button
+                type="button"
+                :aria-pressed="!compareVisible"
+                @click="compareVisible = false"
+              >
+                成图预览
+              </button>
+              <button
+                type="button"
+                :aria-pressed="compareVisible"
+                @click="compareVisible = true"
+              >
+                原码对照
+              </button>
+            </div>
+            <TeamGuideComparison
+              v-if="compareVisible"
+              :data="comparisonData"
+              :presentation="resolvedGuide"
+              :graph="teamCodePreview"
+            />
+          </template>
+          <TeamTemplatePreview
+            v-if="!comparisonData || !compareVisible"
+            :graph="teamCodePreview"
+          />
+        </div>
+        <p v-else role="status">{{ t("importDialog.batchReading") }}</p>
+      </section>
+      <TeamBatchPreview
+        v-if="batchRows.length"
+        v-model:skip-failures="batchSkipFailures"
+        :rows="batchRows"
+        :default-title="getBatchDefaultTitle"
+        :ready-count="batchReadyCount"
+        :failed-count="batchFailedCount"
+        :pending="batchPending"
+        :can-confirm="canConfirmBatch"
+        :applying="state.importingTeamCode"
+        @title="updateBatchTitle"
+        @retry="retryBatchRow"
+        @remove="removeBatchRow"
+        @move="moveBatchRow"
+        @cancel="state.showImportDialog = false"
+        @confirm="confirmBatch"
+      />
       <template #footer>
-        <span class="dialog-footer">
-          <el-button @click="state.showImportDialog = false">{{
-            t("common.cancel")
-          }}</el-button>
+        <el-button
+          class="team-code-preview-button"
+          v-if="importSource === 'teamCode' && !batchRows.length"
+          :loading="teamCodePreviewLoading"
+          :disabled="
+            state.importingTeamCode ||
+            state.decodingTeamCodeQr ||
+            !teamCodeInput.trim()
+          "
+          @click="showImportPreview"
+        >
+          {{ hasTeamCodePreview ? "查看预览" : t("flow.image.preview") }}
+        </el-button>
+        <span v-show="!batchRows.length" class="dialog-footer">
+          <el-button
+            :disabled="state.importingTeamCode"
+            @click="state.showImportDialog = false"
+          >
+            {{ t("common.cancel") }}
+          </el-button>
           <el-button
             v-if="importSource === 'json'"
             type="primary"
@@ -680,8 +847,10 @@
           </el-button>
           <el-button
             v-else
+            v-show="!batchRows.length"
             type="primary"
             :loading="state.importingTeamCode"
+            :disabled="state.decodingTeamCodeQr"
             @click="handleTeamCodeImport"
           >
             {{ t("importDialog.importTeamCode") }}
@@ -1054,11 +1223,20 @@
       teamTemplates.managerVisible.value || teamTemplates.captureVisible.value
     "
     :controller="teamTemplates"
+    @use-template="startTeamImport"
   />
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from "vue";
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  reactive,
+  ref,
+  watch,
+} from "vue";
 import { ElDropdown, ElDropdownItem, ElDropdownMenu } from "element-plus";
 import updateLogs from "../data/updateLog.json";
 import { useFilesStore } from "@/ts/useStore";
@@ -1085,8 +1263,18 @@ import { useToolbarRuleManagement } from "@/components/composables/useToolbarRul
 import { useToolbarWorkspaceCommands } from "@/components/composables/useToolbarWorkspaceCommands";
 import { useToolbarDialogState } from "@/components/composables/useToolbarDialogState";
 import { useToolbarCanvasRefresh } from "@/components/composables/useToolbarCanvasRefresh";
+import type { GuidePresentation } from "@/types/teamTemplate";
+import {
+  guideCapabilities,
+  resolvePresentation,
+} from "@/utils/guidePresentation";
 import { useTeamTemplates } from "@/components/composables/useTeamTemplates";
+import { useTeamBatchImport } from "@/components/composables/useTeamBatchImport";
+import TeamBatchPreview from "@/components/templates/TeamBatchPreview.vue";
+import TeamPresentationOptions from "@/components/templates/TeamPresentationOptions.vue";
 import TeamTemplateDialogs from "@/components/templates/TeamTemplateDialogs.vue";
+import TeamTemplatePreview from "@/components/templates/TeamTemplatePreview.vue";
+import TeamGuideComparison from "@/components/templates/TeamGuideComparison.vue";
 
 const props = withDefaults(
   defineProps<{
@@ -1163,6 +1351,8 @@ const state = reactive({
 const importSource = ref<"json" | "teamCode">("json");
 const teamCodeInput = ref("");
 const teamCodeValidationEnabled = ref(false);
+const guidePresentation = ref<GuidePresentation>({});
+const openTeamInNewTab = ref(false);
 const teamCodeQrInputRef = ref<HTMLInputElement | null>(null);
 const {
   watermark,
@@ -1229,10 +1419,78 @@ const teamTemplates = useTeamTemplates({
   filesStore,
   logicFlowScope,
   showMessage,
-  refreshLogicFlowCanvas,
+  refreshLogicFlowCanvas: () => {
+    if (props.isEmbed) return refreshLogicFlowCanvas();
+    // The standalone tab watcher already renders the graph. Do not clear and
+    // render a second time after the user has started editing it.
+    const id = filesStore.activeFileId;
+    void nextTick(() => {
+      if (filesStore.activeFileId !== id) return;
+      const lf = getLogicFlowInstance(logicFlowScope);
+      if (lf?.graphModel?.nodes.length) {
+        lf.fitView(76, 30);
+        filesStore.updateTab(id);
+      }
+    });
+  },
   formationValidation: () => teamCodeValidationEnabled.value,
+  guideMode: () => guideMode.value,
+  presentation: () => guidePresentation.value,
 });
 
+defineExpose({ previewTeamTemplate: teamTemplates.openTrial });
+const savingStyle = ref(false);
+const styleName = ref("");
+function startSaveStyle() {
+  styleName.value =
+    (teamTemplates.selectedTemplate.value?.name || "阵容") + " · 自定义";
+  savingStyle.value = true;
+}
+function saveStyle() {
+  if (
+    !state.importingTeamCode &&
+    savingStyle.value &&
+    teamTemplates.saveImportStyle(styleName.value)
+  )
+    savingStyle.value = false;
+}
+const teamTemplateGraph = computed(
+  () => teamTemplates.selectedTemplate.value?.graph,
+);
+const resolvedGuide = computed(() =>
+  teamTemplateGraph.value
+    ? resolvePresentation(teamTemplateGraph.value, guidePresentation.value)
+    : undefined,
+);
+const guideMode = computed(() => resolvedGuide.value?.mode ?? "original");
+const compareVisible = ref(false);
+const hasPresentationOptions = computed(() => {
+  if (!teamTemplateGraph.value) return false;
+  const capabilities = guideCapabilities(teamTemplateGraph.value);
+  return (
+    capabilities.mode ||
+    capabilities.names ||
+    capabilities.suits ||
+    capabilities.details
+  );
+});
+const hasTeamQr = computed(
+  () =>
+    (guideMode.value === "original" ||
+      !resolvedGuide.value?.rules?.hidden?.includes("qr")) &&
+    teamTemplateGraph.value?.nodes.some(
+      (node) => node.properties.templateBinding?.kind === "teamQr",
+    ),
+);
+watch(
+  [teamTemplates.selectedTemplate, () => state.showImportDialog],
+  ([template]) => {
+    savingStyle.value = false;
+    compareVisible.value = false;
+    guidePresentation.value = { ...template?.presentation };
+  },
+  { immediate: true, flush: "sync" },
+);
 const { loadExample, handleResetWorkspace, handleClearCanvas } =
   useToolbarWorkspaceCommands({
     filesStore,
@@ -1364,6 +1622,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   disposeAssetManagement();
+  resetTeamBatch();
 });
 
 const {
@@ -1374,12 +1633,26 @@ const {
   triggerJsonFileImport,
   triggerTeamCodeQrImport,
   handleTeamCodeImport,
+  handleTeamCodePreview,
+  clearTeamCodePreview,
+  teamCodePreview,
+  comparisonData,
+  teamCodePreviewLoading,
   handleTeamCodeQrImport,
+  handleTeamBatchImport,
   prepareCapture,
   downloadImage,
   handleClose,
 } = useToolbarImportExportCommands({
   prepareTeamCodeImport: teamTemplates.prepareTeamCodeImport,
+  teamCodePreviewStyle: () => [
+    teamTemplateGraph.value,
+    guidePresentation.value,
+  ],
+  handleMultipleTeamCodeQrFiles: (event): boolean =>
+    selectTeamBatchFiles(event),
+  openTeamInNewTab,
+  preferNewTeamTab: () => !props.isEmbed && teamTemplates.isDesignTab(),
   state,
   filesStore,
   logicFlowScope,
@@ -1391,9 +1664,190 @@ const {
   showMessage,
   refreshLogicFlowCanvas,
 });
+
+function startTeamImport() {
+  // Choosing a template from a pending batch must retain its files, titles
+  // and order. The manager can also launch an import by itself.
+  if (!state.showImportDialog) openImportDialog();
+  importSource.value = "teamCode";
+}
+
+const {
+  rows: batchRows,
+  skipFailures: batchSkipFailures,
+  readyCount: batchReadyCount,
+  failedCount: batchFailedCount,
+  pending: batchPending,
+  canConfirm: canConfirmBatch,
+  getDefaultTitle: getBatchDefaultTitle,
+  selectFiles: selectTeamBatchFiles,
+  updateTitle: updateBatchTitle,
+  retry: retryBatchRow,
+  remove: removeBatchRow,
+  move: moveBatchRow,
+  confirm: confirmBatch,
+  reset: resetTeamBatch,
+} = useTeamBatchImport({
+  isActive: () => state.showImportDialog && importSource.value === "teamCode",
+  isImporting: () => state.importingTeamCode,
+  isDecodingSingleQr: () => state.decodingTeamCodeQr,
+  formationValidation: () => teamCodeValidationEnabled.value,
+  apply: handleTeamBatchImport,
+});
+const teamCodePreviewRegion = ref<HTMLElement | null>(null);
+const hasTeamCodePreview = computed(
+  () =>
+    !batchRows.value.length &&
+    !!(teamCodePreview?.value || teamCodePreviewLoading?.value),
+);
+const showImportPreview = async () => {
+  if (!hasTeamCodePreview.value) await handleTeamCodePreview();
+  await nextTick();
+  teamCodePreviewRegion.value?.scrollIntoView?.({ block: "start" });
+};
+watch(
+  () => batchRows.value.length,
+  (count) => {
+    if (count) clearTeamCodePreview();
+  },
+  { flush: "sync" },
+);
 </script>
 
 <style scoped>
+:global(.team-import-dialog.el-dialog) {
+  display: flex;
+  flex-direction: column;
+  max-height: 88vh;
+  max-height: 88dvh;
+  margin-bottom: 0;
+}
+:global(.team-import-dialog .el-dialog__body) {
+  min-height: 0;
+  overflow-y: auto;
+}
+.team-code-preview-button {
+  float: left;
+}
+.save-display {
+  margin-top: 6px;
+}
+.save-style {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  gap: 6px;
+  margin-top: 8px;
+}
+.save-style .el-button {
+  margin: 0;
+}
+.team-code-preview-pane {
+  min-width: 0;
+}
+.preview-choice {
+  display: flex;
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  background: var(--el-bg-color, #fff);
+  padding: 0 0 8px;
+}
+.preview-choice button {
+  flex: 1;
+  border: 1px solid var(--el-border-color);
+  background: var(--el-fill-color-blank);
+  color: var(--el-text-color-regular);
+  font: inherit;
+  font-size: 14px;
+  min-height: 38px;
+  cursor: pointer;
+}
+.preview-choice button:first-child {
+  border-radius: 6px 0 0 6px;
+}
+.preview-choice button:last-child {
+  border-radius: 0 6px 6px 0;
+}
+.preview-choice button[aria-pressed="true"] {
+  color: var(--el-color-primary);
+  background: var(--el-color-primary-light-9);
+  border-color: var(--el-color-primary);
+  font-weight: 600;
+}
+.team-code-preview-pane :deep(.template-preview-canvas) {
+  height: clamp(320px, 62vh, 650px);
+}
+.team-code-preview-pane > p {
+  display: grid;
+  place-content: center;
+  min-height: 180px;
+  margin: 0;
+  color: var(--el-text-color-regular);
+}
+@media (min-width: 800px) {
+  :global(.team-import-dialog--preview .el-dialog__body) {
+    display: grid;
+    grid-template-columns: minmax(330px, 2fr) minmax(0, 3fr);
+    align-items: start;
+    gap: 20px;
+  }
+  .import-form:has(+ .team-code-preview-pane) {
+    position: sticky;
+    top: 0;
+    max-height: calc(88dvh - 136px);
+    overflow-y: auto;
+  }
+}
+.team-template-tip {
+  margin: 4px 0 0;
+  color: var(--el-text-color-regular);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.team-placement-tip {
+  margin: 0 0 0 10px;
+}
+.formation-template-select :deep(.el-select) {
+  flex: 1;
+  min-width: 120px;
+}
+.guide-mode .team-template-tip,
+.guide-mode :deep(.presentation-options),
+.formation-template-select .team-template-tip {
+  width: 100%;
+}
+@media (max-width: 520px) {
+  .import-form :deep(.el-form-item) {
+    margin-bottom: 12px;
+  }
+  .import-form :deep(.el-form-item__content) {
+    line-height: 1.55;
+  }
+  .team-code-qr-actions {
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+  .team-code-qr-actions .el-button {
+    min-height: 38px;
+  }
+  .import-form :deep(.el-checkbox) {
+    margin-right: 10px;
+  }
+  .import-form :deep(.el-checkbox__label) {
+    font-size: 12px;
+  }
+  .import-form :deep(.el-form-item__label) {
+    width: 69px !important;
+    font-size: 12px;
+  }
+}
+.batch-form :deep(.el-form-item) {
+  margin-bottom: 9px;
+}
+.batch-form :deep(.el-form-item:first-child) {
+  display: none;
+}
 .toolbar {
   position: fixed;
   top: 0;
@@ -1426,6 +1880,19 @@ const {
   flex-shrink: 0;
 }
 
+@media (max-width: 760px) {
+  .toolbar:not(.toolbar--embed) {
+    overflow-x: auto;
+  }
+  .toolbar:not(.toolbar--embed) .toolbar-actions {
+    flex: none;
+    overflow: visible;
+  }
+  .toolbar:not(.toolbar--embed) .toolbar-actions :deep(.el-button) {
+    margin-left: 0;
+    padding-inline: 10px;
+  }
+}
 .toolbar-actions-legacy {
   display: none;
 }
@@ -1487,6 +1954,7 @@ const {
 }
 
 .team-code-qr-tip {
+  line-height: 1.5;
   font-size: 12px;
   color: #606266;
 }

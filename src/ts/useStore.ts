@@ -92,13 +92,11 @@ function saveStateToLocalStorage(state: any) {
       console.log("数据已防抖保存到 localStorage");
     } catch (error) {
       console.error("保存到 localStorage 失败:", error);
-      // 如果 localStorage 满了，仅清理 filesStore 命名空间，避免影响其他业务 key
-      try {
-        clearFilesStoreLocalStorage();
-        localStorage.setItem("filesStore", JSON.stringify(state));
-      } catch (clearError) {
-        console.error("清理 localStorage 后仍无法保存:", clearError);
-      }
+      // A long poster may exceed quota. Keep the last successful snapshot intact.
+      showMessage(
+        "warning",
+        "工作区未能自动保存，请通过文件菜单导出 JSON 备份",
+      );
     }
   }, LOCALSTORAGE_DEBOUNCE_DELAY);
 }

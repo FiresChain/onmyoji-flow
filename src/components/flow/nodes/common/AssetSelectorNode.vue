@@ -4,12 +4,14 @@ import type { CSSProperties } from "vue";
 import { toTextStyle } from "@/ts/nodeStyle";
 import { useNodeAppearance } from "@/ts/useNodeAppearance";
 import { resolveAssetUrl } from "@/utils/assetUrl";
+import { templateAssetPlaceholder } from "@/utils/templateFieldNodes";
 
 const currentAsset = ref({
   name: "未选择资产",
   avatar: "",
   library: "shikigami",
 });
+const boundPlaceholder = ref("");
 const getNode = inject("getNode") as (() => any) | undefined;
 const zIndex = ref(1);
 let intervalId: number | null = null;
@@ -36,8 +38,9 @@ onBeforeUnmount(() => {
   }
 });
 
-const { containerStyle, textStyle } = useNodeAppearance({
+const { containerStyle, textStyle, style } = useNodeAppearance({
   onPropsChange(props) {
+    boundPlaceholder.value = templateAssetPlaceholder(props.templateBinding);
     if (props.selectedAsset) {
       currentAsset.value = props.selectedAsset;
     }
@@ -55,6 +58,8 @@ const { containerStyle, textStyle } = useNodeAppearance({
 const mergedContainerStyle = computed<CSSProperties>(() => ({
   ...containerStyle.value,
   boxSizing: "border-box",
+  // The Vue host can have auto height until the portrait finishes loading.
+  aspectRatio: `${style.value.width} / ${style.value.height}`,
 }));
 const placeholderTextStyle = computed<CSSProperties>(() => {
   const { color, ...rest } = textStyle.value;
@@ -79,7 +84,7 @@ const normalizedAvatar = computed(
       {{
         currentAsset.name && currentAsset.name !== "未选择资产"
           ? currentAsset.name
-          : "点击选择资产"
+          : boundPlaceholder || "点击选择资产"
       }}
     </div>
   </div>
@@ -87,7 +92,9 @@ const normalizedAvatar = computed(
 
 <style scoped>
 .node-content {
+  width: 100%;
   display: flex;
+  overflow: hidden;
   flex-direction: column;
   align-items: center;
   justify-content: center;

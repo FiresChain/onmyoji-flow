@@ -632,6 +632,28 @@ describe("useFilesStore 数据操作测试", () => {
     ]);
   });
 
+  it("keeps the last saved workspace when a large poster exceeds quota", () => {
+    vi.useFakeTimers();
+    const saved = JSON.stringify(createSampleRootDocument());
+    localStorageMock.setItem("filesStore", saved);
+    const write = vi
+      .spyOn(localStorageMock, "setItem")
+      .mockImplementation(() => {
+        throw new DOMException("quota", "QuotaExceededError");
+      });
+    try {
+      const store = useFilesStore();
+      store.initializeWithPrompt();
+      store.updateTab();
+      vi.advanceTimersByTime(1100);
+      expect(write).toHaveBeenCalledOnce();
+      expect(localStorageMock.getItem("filesStore")).toBe(saved);
+    } finally {
+      write.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
   it("localStorage 异常分支不应调用全局 clear（结构性防回归）", () => {
     const sourceFile = parseUseStoreSource();
     const namespaceClearCallers = collectCallers(
@@ -640,7 +662,7 @@ describe("useFilesStore 数据操作测试", () => {
     );
 
     expect(hasGlobalLocalStorageClearCall(sourceFile)).toBe(false);
-    expect(namespaceClearCallers.has("saveStateToLocalStorage")).toBe(true);
+    expect(namespaceClearCallers.has("saveStateToLocalStorage")).toBe(false);
   });
 
   it("运行时切换入口应通过统一入口 switchActiveFile（结构性防回归）", () => {

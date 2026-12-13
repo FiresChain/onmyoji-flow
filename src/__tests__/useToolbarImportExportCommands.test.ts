@@ -1,10 +1,11 @@
 ﻿import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ref } from "vue";
+import { reactive, ref } from "vue";
 import { useToolbarImportExportCommands } from "@/components/composables/useToolbarImportExportCommands";
 import { getLogicFlowInstance } from "@/ts/useLogicFlow";
 import {
   convertTeamCodeToRootDocument,
   decodeTeamCodeFromQrImage,
+  fetchTeamCodeImportSource,
 } from "@/utils/teamCodeService";
 
 const OriginalFileReader = globalThis.FileReader;
@@ -14,6 +15,7 @@ const OriginalClipboard = globalThis.navigator.clipboard;
 vi.mock("@/utils/teamCodeService", () => ({
   convertTeamCodeToRootDocument: vi.fn(),
   decodeTeamCodeFromQrImage: vi.fn(),
+  fetchTeamCodeImportSource: vi.fn(),
 }));
 
 vi.mock("@/ts/useLogicFlow", async () => {
@@ -41,6 +43,7 @@ interface ToolbarTestContext {
     updateTab: ReturnType<typeof vi.fn>;
     exportData: ReturnType<typeof vi.fn>;
     importData: ReturnType<typeof vi.fn>;
+    addGraphTab: ReturnType<typeof vi.fn>;
     fileList: Array<{ id: string; name: string }>;
     activeFileId: string;
   };
@@ -53,8 +56,16 @@ interface ToolbarTestContext {
   commands: ReturnType<typeof useToolbarImportExportCommands>;
 }
 
-const createContext = (): ToolbarTestContext => {
-  const state = {
+type PreviewOptions = Pick<
+  Parameters<typeof useToolbarImportExportCommands>[0],
+  "prepareTeamCodeImport" | "teamCodePreviewStyle"
+>;
+
+const createContext = (
+  newTab = false,
+  previewOptions?: PreviewOptions,
+): ToolbarTestContext => {
+  const state = reactive({
     previewImage: null,
     previewVisible: false,
     showDataPreviewDialog: false,
@@ -62,12 +73,13 @@ const createContext = (): ToolbarTestContext => {
     showImportDialog: false,
     importingTeamCode: false,
     decodingTeamCodeQr: false,
-  };
+  });
 
   const filesStore = {
     updateTab: vi.fn(),
     exportData: vi.fn(),
     importData: vi.fn(),
+    addGraphTab: vi.fn(),
     fileList: [
       { id: "file-a", name: "alpha" },
       { id: "file-b", name: "beta" },
@@ -83,6 +95,8 @@ const createContext = (): ToolbarTestContext => {
   const refreshLogicFlowCanvas = vi.fn();
 
   const commands = useToolbarImportExportCommands({
+    ...previewOptions,
+    openTeamInNewTab: ref(newTab),
     state,
     filesStore,
     logicFlowScope: Symbol("test-scope"),
@@ -944,23 +958,61 @@ describe("useToolbarImportExportCommands", () => {
     expect(context.state.importingTeamCode).toBe(false);
   });
 
-  it("handleTeamCodeImport keeps success import flow and state reset", async () => {
+  const card = (name: string) => ({
+    fileList: [
+      {
+        name,
+        graphRawData: {
+          nodes: [
+            {
+              id: "heading",
+              type: "textNode",
+              x: 100,
+              y: 50,
+              properties: {
+                templateBinding: { kind: "text", field: "teamName" },
+                style: { width: 200, height: 100 },
+                text: { rich: false, content: name },
+              },
+            },
+          ],
+          edges: [],
+        },
+      },
+    ],
+  });
+  const activeCanvas = () => {
+    const live = {
+      id: "author-note",
+      type: "textNode",
+      x: 100,
+      y: 75,
+      properties: {
+        style: { width: 200, height: 150 },
+        text: { content: "仅本卡借用", rich: false },
+      },
+    };
+    const lf = {
+      getGraphRawData: () => ({ nodes: [live], edges: [] }),
+      getNodeModelById: () => ({ zIndex: 7 }),
+      render: vi.fn(),
+    };
+    vi.mocked(getLogicFlowInstance).mockReturnValue(lf as never);
+    return { live, lf };
+  };
+  it("appends below unsaved edits without replacing tabs or their contents", async () => {
+    const { live, lf } = activeCanvas();
     const context = createContext();
-    const rootDocument = { fileList: [], activeFileId: "" };
-
-    vi.mocked(convertTeamCodeToRootDocument).mockResolvedValue(
-      rootDocument as never,
-    );
+    vi.mocked(convertTeamCodeToRootDocument).mockResolvedValue(card("8s"));
     context.teamCodeInput.value = " #TA#CODE ";
     context.state.showImportDialog = true;
-
     await context.commands.handleTeamCodeImport();
-
     expect(convertTeamCodeToRootDocument).toHaveBeenCalledWith("#TA#CODE");
-    expect(context.filesStore.importData).toHaveBeenCalledWith(rootDocument);
-    expect(context.refreshLogicFlowCanvas).toHaveBeenCalledWith(
-      "LogicFlow 画布已重新渲染（阵容码导入）",
-    );
+    expect(context.filesStore.importData).not.toHaveBeenCalled();
+    expect(context.filesStore.updateTab).toHaveBeenCalledOnce();
+    const nodes = lf.render.mock.calls[0][0].nodes;
+    expect(nodes[0]).toEqual({ ...live, zIndex: 7 });
+    expect(nodes[1].y - 50).toBeGreaterThan(150);
     expect(context.teamCodeInput.value).toBe("");
     expect(context.state.showImportDialog).toBe(false);
     expect(context.state.importingTeamCode).toBe(false);
@@ -970,23 +1022,257 @@ describe("useToolbarImportExportCommands", () => {
     );
   });
 
-  it("handleTeamCodeImport passes formationValidation option when enabled", async () => {
-    const context = createContext();
-    const rootDocument = { fileList: [], activeFileId: "" };
-
-    vi.mocked(convertTeamCodeToRootDocument).mockResolvedValue(
-      rootDocument as never,
+  it("opens the incoming formation in a new tab without replacing existing designs", async () => {
+    const context = createContext(true);
+    const doc = card("第二套");
+    vi.mocked(convertTeamCodeToRootDocument).mockResolvedValue(doc);
+    context.teamCodeInput.value = "#TA#NEXT";
+    await context.commands.handleTeamCodeImport();
+    expect(context.filesStore.addGraphTab).toHaveBeenCalledWith(
+      {
+        ...doc.fileList[0].graphRawData,
+        nodes: doc.fileList[0].graphRawData.nodes.map((node) => ({
+          ...node,
+          properties: {
+            ...node.properties,
+            meta: { teamCardId: expect.any(String) },
+          },
+        })),
+      },
+      "第二套",
     );
+    expect(context.filesStore.importData).not.toHaveBeenCalled();
+  });
+
+  it("passes validation through to the decoder", async () => {
+    activeCanvas();
+    const context = createContext();
+    vi.mocked(convertTeamCodeToRootDocument).mockResolvedValue(card("测试"));
     context.teamCodeInput.value = "#TA#WITH_VALIDATION";
     context.teamCodeValidationEnabled.value = true;
-
     await context.commands.handleTeamCodeImport();
-
     expect(convertTeamCodeToRootDocument).toHaveBeenCalledWith(
       "#TA#WITH_VALIDATION",
       { formationValidation: true },
     );
-    expect(context.filesStore.importData).toHaveBeenCalledWith(rootDocument);
+    expect(context.filesStore.updateTab).toHaveBeenCalledOnce();
+  });
+
+  it("previews, restyles and confirms a single card from one decode", async () => {
+    const style = ref("按码简写");
+    const prepare = vi.fn(() => ({
+      rootDocument: card(style.value),
+      warnings: [],
+      comparisonData: {
+        teamName: "对照-" + style.value,
+        teamCode: "",
+        teamDescription: "",
+        members: [],
+      },
+    }));
+    const context = createContext(true, {
+      prepareTeamCodeImport: prepare,
+      teamCodePreviewStyle: () => style.value,
+    });
+    const source = { formation: { members: [] } };
+    vi.mocked(fetchTeamCodeImportSource).mockResolvedValue(source);
+    context.state.showImportDialog = true;
+    context.teamCodeInput.value = " #TA#PREVIEW ";
+    await context.commands.handleTeamCodePreview();
+    expect(
+      context.commands.teamCodePreview.value?.nodes[0].properties.text,
+    ).toMatchObject({
+      content: "按码简写",
+    });
+    expect(context.filesStore.addGraphTab).not.toHaveBeenCalled();
+    expect(context.filesStore.updateTab).not.toHaveBeenCalled();
+
+    style.value = "原始明细";
+    await vi.advanceTimersByTimeAsync(0);
+    expect(
+      context.commands.teamCodePreview.value?.nodes[0].properties.text,
+    ).toMatchObject({
+      content: "原始明细",
+    });
+    expect(context.commands.comparisonData.value?.teamName).toBe(
+      "对照-原始明细",
+    );
+    expect(prepare).toHaveBeenLastCalledWith(source, "#TA#PREVIEW");
+    await context.commands.handleTeamCodeImport();
+    expect(fetchTeamCodeImportSource).toHaveBeenCalledExactlyOnceWith(
+      "#TA#PREVIEW",
+    );
+    expect(context.filesStore.addGraphTab).toHaveBeenCalledWith(
+      expect.objectContaining({
+        nodes: [
+          expect.objectContaining({
+            properties: expect.objectContaining({
+              text: { content: "原始明细", rich: false },
+            }),
+          }),
+        ],
+      }),
+      "原始明细",
+    );
+    expect(context.commands.teamCodePreview.value).toBeNull();
+    expect(context.commands.comparisonData.value).toBeNull();
+  });
+
+  it("discards outdated previews and decoded data when the import dialog closes", async () => {
+    const firstDecode = createDeferred<Record<string, unknown>>();
+    const secondDecode = createDeferred<Record<string, unknown>>();
+    vi.mocked(fetchTeamCodeImportSource)
+      .mockReturnValueOnce(firstDecode.promise)
+      .mockReturnValueOnce(secondDecode.promise);
+    const prepare = vi.fn((source: Record<string, unknown>) => ({
+      rootDocument: source,
+      warnings: [],
+    }));
+    const context = createContext(true, { prepareTeamCodeImport: prepare });
+    context.state.showImportDialog = true;
+    context.teamCodeInput.value = "#TA#REOPEN";
+    const firstPreview = context.commands.handleTeamCodePreview();
+    context.state.showImportDialog = false;
+    expect(context.teamCodeInput.value).toBe("");
+    context.state.showImportDialog = true;
+    context.teamCodeInput.value = "#TA#REOPEN";
+    const secondPreview = context.commands.handleTeamCodePreview();
+
+    firstDecode.resolve(card("旧预览"));
+    await firstPreview;
+    expect(prepare).not.toHaveBeenCalled();
+    expect(context.commands.teamCodePreview.value).toBeNull();
+    expect(context.commands.teamCodePreviewLoading.value).toBe(true);
+
+    secondDecode.resolve(card("新预览"));
+    await secondPreview;
+    expect(fetchTeamCodeImportSource).toHaveBeenCalledTimes(2);
+    expect(
+      context.commands.teamCodePreview.value?.nodes[0].properties.text,
+    ).toMatchObject({
+      content: "新预览",
+    });
+    expect(context.filesStore.updateTab).not.toHaveBeenCalled();
+  });
+
+  it("keeps the newer style when an older preview finishes preparing last", async () => {
+    const style = ref("最初");
+    const older = createDeferred<{
+      rootDocument: unknown;
+      warnings: string[];
+    }>();
+    const prepare = vi.fn(() =>
+      style.value === "最初"
+        ? older.promise
+        : Promise.resolve({ rootDocument: card(style.value), warnings: [] }),
+    );
+    const context = createContext(true, {
+      prepareTeamCodeImport: prepare,
+      teamCodePreviewStyle: () => style.value,
+    });
+    vi.mocked(fetchTeamCodeImportSource).mockResolvedValue({ formation: {} });
+    context.state.showImportDialog = true;
+    context.teamCodeInput.value = "#TA#STYLE";
+    const olderPreview = context.commands.handleTeamCodePreview();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(prepare).toHaveBeenCalledOnce();
+
+    style.value = "更新";
+    await vi.advanceTimersByTimeAsync(0);
+    expect(
+      context.commands.teamCodePreview.value?.nodes[0].properties.text,
+    ).toMatchObject({ content: "更新" });
+    older.resolve({ rootDocument: card("最初"), warnings: [] });
+    await olderPreview;
+    expect(
+      context.commands.teamCodePreview.value?.nodes[0].properties.text,
+    ).toMatchObject({ content: "更新" });
+    expect(fetchTeamCodeImportSource).toHaveBeenCalledOnce();
+  });
+
+  it("lets a direct import retry a failed preview without leaving stale error or decode state", async () => {
+    vi.mocked(fetchTeamCodeImportSource)
+      .mockRejectedValueOnce(new Error("阵容码解析失败"))
+      .mockResolvedValueOnce(card("已修复"));
+    const context = createContext(true, {
+      prepareTeamCodeImport: (source) => ({
+        rootDocument: source,
+        warnings: [],
+      }),
+    });
+    context.state.showImportDialog = true;
+    context.teamCodeInput.value = "#TA#RETRY";
+    await context.commands.handleTeamCodePreview();
+    expect(context.showMessage).toHaveBeenCalledWith("error", "阵容码解析失败");
+    expect(context.commands.teamCodePreviewLoading.value).toBe(false);
+    expect(context.commands.teamCodePreview.value).toBeNull();
+    expect(context.filesStore.addGraphTab).not.toHaveBeenCalled();
+    expect(context.state.showImportDialog).toBe(true);
+    await context.commands.handleTeamCodeImport();
+    expect(fetchTeamCodeImportSource).toHaveBeenCalledTimes(2);
+    expect(context.filesStore.addGraphTab).toHaveBeenCalledOnce();
+  });
+
+  it("reports one error when confirmation takes over a pending preview", async () => {
+    const decode = createDeferred<Record<string, unknown>>();
+    vi.mocked(fetchTeamCodeImportSource).mockReturnValueOnce(decode.promise);
+    const context = createContext(true, {
+      prepareTeamCodeImport: (source) => ({
+        rootDocument: source,
+        warnings: [],
+      }),
+    });
+    context.state.showImportDialog = true;
+    context.teamCodeInput.value = "#TA#PENDING";
+    const preview = context.commands.handleTeamCodePreview();
+    const confirmation = context.commands.handleTeamCodeImport();
+    decode.reject(new Error("阵容码解析失败"));
+    await Promise.all([preview, confirmation]);
+    expect(fetchTeamCodeImportSource).toHaveBeenCalledOnce();
+    expect(context.showMessage).toHaveBeenCalledExactlyOnceWith(
+      "error",
+      "阵容码解析失败",
+    );
+    expect(context.commands.teamCodePreviewLoading.value).toBe(false);
+    expect(context.filesStore.updateTab).not.toHaveBeenCalled();
+  });
+
+  it("prepares an ordered batch and applies title overrides without changing its source", async () => {
+    const { lf } = activeCanvas();
+    const context = createContext();
+    const source = card("9s");
+    const result = await context.commands.handleTeamBatchImport([
+      { source, code: "9", title: "低配" },
+      { source: card("5s"), code: "5" },
+    ]);
+    expect(result).toBe(true);
+    expect(
+      source.fileList[0].graphRawData.nodes[0].properties.text.content,
+    ).toBe("9s");
+    expect(lf.render).toHaveBeenCalledOnce();
+    const nodes = lf.render.mock.calls[0][0].nodes;
+    expect(nodes.map((n) => n.properties.text.content)).toEqual([
+      "仅本卡借用",
+      "低配",
+      "5s",
+    ]);
+    expect(new Set(nodes.map((n) => n.id)).size).toBe(3);
+    expect(nodes[2].y).toBeGreaterThan(nodes[1].y + 100);
+  });
+
+  it("keeps the preview and live graph intact if the last card fails validation", async () => {
+    const { lf } = activeCanvas(),
+      context = createContext();
+    context.state.showImportDialog = true;
+    expect(
+      await context.commands.handleTeamBatchImport([
+        { source: card("5s"), code: "5" },
+        { source: { fileList: [] }, code: "8" },
+      ]),
+    ).toBe(false);
+    expect(lf.render).not.toHaveBeenCalled();
+    expect(context.filesStore.updateTab).not.toHaveBeenCalled();
+    expect(context.state.showImportDialog).toBe(true);
     expect(context.state.importingTeamCode).toBe(false);
   });
 

@@ -1,0 +1,2531 @@
+{
+  "200": {
+    "attack": 2385.2,
+    "hp": 11393,
+    "defense": 489.51,
+    "crit": 5,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "201": {
+    "attack": 3055.2,
+    "hp": 10481.64,
+    "defense": 414.54,
+    "crit": 8,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "202": {
+    "attack": 2921.2,
+    "hp": 10367.72,
+    "defense": 441,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "203": {
+    "attack": 2412,
+    "hp": 10253.8,
+    "defense": 396.9,
+    "crit": 0,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "205": {
+    "attack": 2331.6,
+    "hp": 12418.28,
+    "defense": 458.64,
+    "crit": 8,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "206": {
+    "attack": 2733.6,
+    "hp": 11620.84,
+    "defense": 423.36,
+    "crit": 5,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "207": {
+    "attack": 2974.8,
+    "hp": 9798.12,
+    "defense": 454.23,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "208": {
+    "attack": 2358.4,
+    "hp": 12873.96,
+    "defense": 436.59,
+    "crit": 8,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "209": {
+    "attack": 3028.4,
+    "hp": 10139.88,
+    "defense": 432.18,
+    "crit": 5,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "210": {
+    "attack": 3055.2,
+    "hp": 10253.8,
+    "defense": 423.36,
+    "crit": 8,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "211": {
+    "attack": 3108.8,
+    "hp": 10367.72,
+    "defense": 410.13,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "212": {
+    "attack": 2438.8,
+    "hp": 12760.04,
+    "defense": 427.77,
+    "crit": 5,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "213": {
+    "attack": 2412,
+    "hp": 12987.88,
+    "defense": 423.36,
+    "crit": 5,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "214": {
+    "attack": 2840.8,
+    "hp": 11393,
+    "defense": 414.54,
+    "crit": 8,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "215": {
+    "attack": 2921.2,
+    "hp": 10709.48,
+    "defense": 427.77,
+    "crit": 8,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "216": {
+    "attack": 3055.2,
+    "hp": 10709.48,
+    "defense": 405.72,
+    "crit": 8,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "217": {
+    "attack": 3135.6,
+    "hp": 10025.96,
+    "defense": 418.95,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "218": {
+    "attack": 2974.8,
+    "hp": 10481.64,
+    "defense": 427.77,
+    "crit": 8,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "219": {
+    "attack": 3135.6,
+    "hp": 11165.16,
+    "defense": 374.85,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "220": {
+    "attack": 3001.6,
+    "hp": 10253.8,
+    "defense": 432.18,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "221": {
+    "attack": 2894.4,
+    "hp": 10709.48,
+    "defense": 432.18,
+    "crit": 8,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "222": {
+    "attack": 3028.4,
+    "hp": 10481.64,
+    "defense": 418.95,
+    "crit": 8,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "223": {
+    "attack": 2948,
+    "hp": 9912.04,
+    "defense": 454.23,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "224": {
+    "attack": 2251.2,
+    "hp": 12304.36,
+    "defense": 476.28,
+    "crit": 5,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "225": {
+    "attack": 3028.4,
+    "hp": 10709.48,
+    "defense": 410.13,
+    "crit": 8,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "226": {
+    "attack": 3055.2,
+    "hp": 10937.32,
+    "defense": 396.9,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "227": {
+    "attack": 2385.2,
+    "hp": 13329.64,
+    "defense": 480.69,
+    "crit": 5,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "228": {
+    "attack": 2894.4,
+    "hp": 11165.16,
+    "defense": 414.54,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "230": {
+    "attack": 2519.2,
+    "hp": 11734.76,
+    "defense": 454.23,
+    "crit": 8,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "231": {
+    "attack": 2974.8,
+    "hp": 10253.8,
+    "defense": 436.59,
+    "crit": 8,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "232": {
+    "attack": 2921.2,
+    "hp": 10709.48,
+    "defense": 427.77,
+    "crit": 8,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "233": {
+    "attack": 3055.2,
+    "hp": 10709.48,
+    "defense": 405.72,
+    "crit": 5,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "234": {
+    "attack": 2304.8,
+    "hp": 12304.36,
+    "defense": 467.46,
+    "crit": 5,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "236": {
+    "attack": 3001.6,
+    "hp": 10595.56,
+    "defense": 418.95,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "237": {
+    "attack": 2894.4,
+    "hp": 10709.48,
+    "defense": 432.18,
+    "crit": 8,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "238": {
+    "attack": 2680,
+    "hp": 11393,
+    "defense": 441,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "241": {
+    "attack": 2438.8,
+    "hp": 12076.52,
+    "defense": 454.23,
+    "crit": 5,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "242": {
+    "attack": 2840.8,
+    "hp": 11734.76,
+    "defense": 401.31,
+    "crit": 5,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "243": {
+    "attack": 3001.6,
+    "hp": 10139.88,
+    "defense": 436.59,
+    "crit": 8,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "244": {
+    "attack": 2894.4,
+    "hp": 10937.32,
+    "defense": 423.36,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "245": {
+    "attack": 2412,
+    "hp": 10253.8,
+    "defense": 396.9,
+    "crit": 5,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "246": {
+    "attack": 2412,
+    "hp": 10253.8,
+    "defense": 396.9,
+    "crit": 0,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "247": {
+    "attack": 3055.2,
+    "hp": 10139.88,
+    "defense": 427.77,
+    "crit": 5,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "248": {
+    "attack": 3001.6,
+    "hp": 11051.24,
+    "defense": 401.31,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "249": {
+    "attack": 2599.6,
+    "hp": 11620.84,
+    "defense": 445.41,
+    "crit": 5,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "250": {
+    "attack": 2974.8,
+    "hp": 10595.56,
+    "defense": 423.36,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "251": {
+    "attack": 3028.4,
+    "hp": 10481.64,
+    "defense": 418.95,
+    "crit": 5,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "252": {
+    "attack": 2680,
+    "hp": 11393,
+    "defense": 441,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "253": {
+    "attack": 3001.6,
+    "hp": 10937.32,
+    "defense": 405.72,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "254": {
+    "attack": 3055.2,
+    "hp": 10367.72,
+    "defense": 418.95,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "255": {
+    "attack": 2465.6,
+    "hp": 11962.6,
+    "defense": 454.23,
+    "crit": 5,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "256": {
+    "attack": 2572.8,
+    "hp": 12646.12,
+    "defense": 410.13,
+    "crit": 5,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "257": {
+    "attack": 2412,
+    "hp": 11962.6,
+    "defense": 463.05,
+    "crit": 5,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "258": {
+    "attack": 3135.6,
+    "hp": 10481.64,
+    "defense": 401.31,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "259": {
+    "attack": 2814,
+    "hp": 11165.16,
+    "defense": 427.77,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "260": {
+    "attack": 2412,
+    "hp": 11848.68,
+    "defense": 467.46,
+    "crit": 5,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "261": {
+    "attack": 2680,
+    "hp": 11620.84,
+    "defense": 432.18,
+    "crit": 5,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "262": {
+    "attack": 3082,
+    "hp": 10823.4,
+    "defense": 396.9,
+    "crit": 50,
+    "critDamage": 120,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "263": {
+    "attack": 2626.4,
+    "hp": 11506.92,
+    "defense": 445.41,
+    "crit": 5,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "264": {
+    "attack": 3082,
+    "hp": 10823.4,
+    "defense": 396.9,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "265": {
+    "attack": 3216,
+    "hp": 10253.8,
+    "defense": 396.9,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "266": {
+    "attack": 2438.8,
+    "hp": 11620.84,
+    "defense": 471.87,
+    "crit": 8,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "267": {
+    "attack": 2385.2,
+    "hp": 13785.32,
+    "defense": 396.9,
+    "crit": 3,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "268": {
+    "attack": 2358.4,
+    "hp": 12873.96,
+    "defense": 436.59,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "269": {
+    "attack": 3269.6,
+    "hp": 10025.96,
+    "defense": 396.9,
+    "crit": 12,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "270": {
+    "attack": 3216,
+    "hp": 10253.8,
+    "defense": 396.9,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "271": {
+    "attack": 3135.6,
+    "hp": 10595.56,
+    "defense": 396.9,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "272": {
+    "attack": 2385.2,
+    "hp": 13899.24,
+    "defense": 392.49,
+    "crit": 5,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "273": {
+    "attack": 2385.2,
+    "hp": 13329.64,
+    "defense": 414.54,
+    "crit": 5,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "274": {
+    "attack": 2519.2,
+    "hp": 13215.72,
+    "defense": 396.9,
+    "crit": 5,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "275": {
+    "attack": 3269.6,
+    "hp": 10139.88,
+    "defense": 392.49,
+    "crit": 5,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "276": {
+    "attack": 3269.6,
+    "hp": 10139.88,
+    "defense": 392.49,
+    "crit": 12,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "277": {
+    "attack": 3376.8,
+    "hp": 9912.04,
+    "defense": 383.67,
+    "crit": 9,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "278": {
+    "attack": 3189.2,
+    "hp": 10481.64,
+    "defense": 392.49,
+    "crit": 5,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "279": {
+    "attack": 2304.8,
+    "hp": 14127.08,
+    "defense": 396.9,
+    "crit": 5,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "280": {
+    "attack": 2331.6,
+    "hp": 13785.32,
+    "defense": 405.72,
+    "crit": 5,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "281": {
+    "attack": 3162.4,
+    "hp": 10595.56,
+    "defense": 392.49,
+    "crit": 5,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "282": {
+    "attack": 2331.6,
+    "hp": 13671.4,
+    "defense": 410.13,
+    "crit": 5,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "283": {
+    "attack": 3323.2,
+    "hp": 10253.8,
+    "defense": 489.51,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "285": {
+    "attack": 3001.6,
+    "hp": 11393,
+    "defense": 388.08,
+    "crit": 5,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "286": {
+    "attack": 3269.6,
+    "hp": 10025.96,
+    "defense": 396.9,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "287": {
+    "attack": 2438.8,
+    "hp": 13671.4,
+    "defense": 392.49,
+    "crit": 3,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "288": {
+    "attack": 3001.6,
+    "hp": 11393,
+    "defense": 388.08,
+    "crit": 8,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "289": {
+    "attack": 2412,
+    "hp": 13215.72,
+    "defense": 414.54,
+    "crit": 3,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "290": {
+    "attack": 2921.2,
+    "hp": 10823.4,
+    "defense": 423.36,
+    "crit": 5,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "291": {
+    "attack": 2680,
+    "hp": 11393,
+    "defense": 441,
+    "crit": 8,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "292": {
+    "attack": 3323.2,
+    "hp": 10025.96,
+    "defense": 388.08,
+    "crit": 8,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "293": {
+    "attack": 2733.6,
+    "hp": 9456.36,
+    "defense": 507.15,
+    "crit": 3,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "294": {
+    "attack": 3028.4,
+    "hp": 11393,
+    "defense": 383.67,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "295": {
+    "attack": 2304.8,
+    "hp": 12760.04,
+    "defense": 449.82,
+    "crit": 5,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "296": {
+    "attack": 3403.6,
+    "hp": 11393,
+    "defense": 388.08,
+    "crit": 1,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "297": {
+    "attack": 2358.4,
+    "hp": 14013.16,
+    "defense": 392.49,
+    "crit": 5,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "298": {
+    "attack": 2251.2,
+    "hp": 13899.24,
+    "defense": 396.9,
+    "crit": 3,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "300": {
+    "attack": 3350,
+    "hp": 12532.2,
+    "defense": 352.8,
+    "crit": 12,
+    "critDamage": 160,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "301": {
+    "attack": 2251.2,
+    "hp": 11051.24,
+    "defense": 485.1,
+    "crit": 3,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "302": {
+    "attack": 2948,
+    "hp": 11051.24,
+    "defense": 401.31,
+    "crit": 8,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "303": {
+    "attack": 3001.6,
+    "hp": 9912.04,
+    "defense": 445.41,
+    "crit": 8,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "304": {
+    "attack": 3001.6,
+    "hp": 12646.12,
+    "defense": 449.82,
+    "crit": 5,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "305": {
+    "attack": 3350,
+    "hp": 10253.8,
+    "defense": 392.49,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "306": {
+    "attack": 2385.2,
+    "hp": 14013.16,
+    "defense": 388.08,
+    "crit": 3,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "307": {
+    "attack": 3001.6,
+    "hp": 10709.48,
+    "defense": 414.54,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "308": {
+    "attack": 3189.2,
+    "hp": 9228.52,
+    "defense": 441,
+    "crit": 10,
+    "critDamage": 160,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "309": {
+    "attack": 3162.4,
+    "hp": 10595.56,
+    "defense": 401.31,
+    "crit": 5,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "310": {
+    "attack": 2063.6,
+    "hp": 12418.28,
+    "defense": 485.1,
+    "crit": 5,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "311": {
+    "attack": 3242.8,
+    "hp": 10139.88,
+    "defense": 396.9,
+    "crit": 8,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "312": {
+    "attack": 3350,
+    "hp": 10823.4,
+    "defense": 352.8,
+    "crit": 11,
+    "critDamage": 160,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "313": {
+    "attack": 2974.8,
+    "hp": 11393,
+    "defense": 392.49,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "314": {
+    "attack": 3323.2,
+    "hp": 10025.96,
+    "defense": 388.08,
+    "crit": 12,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "315": {
+    "attack": 3484,
+    "hp": 9684.2,
+    "defense": 374.85,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "316": {
+    "attack": 1822.4,
+    "hp": 14241,
+    "defense": 471.87,
+    "crit": 5,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "317": {
+    "attack": 1795.6,
+    "hp": 12987.88,
+    "defense": 511.56,
+    "crit": 8,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "318": {
+    "attack": 2948,
+    "hp": 11962.6,
+    "defense": 374.85,
+    "crit": 5,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "319": {
+    "attack": 3108.8,
+    "hp": 10595.56,
+    "defense": 401.31,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "320": {
+    "attack": 2733.6,
+    "hp": 11734.76,
+    "defense": 418.95,
+    "crit": 5,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "321": {
+    "attack": 3028.4,
+    "hp": 9342.44,
+    "defense": 463.05,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "322": {
+    "attack": 3323.2,
+    "hp": 10253.8,
+    "defense": 379.26,
+    "crit": 15,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "323": {
+    "attack": 2251.2,
+    "hp": 11962.6,
+    "defense": 489.51,
+    "crit": 5,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "324": {
+    "attack": 2840.8,
+    "hp": 12873.96,
+    "defense": 357.21,
+    "crit": 5,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "325": {
+    "attack": 4073.6,
+    "hp": 12418.28,
+    "defense": 480.69,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "326": {
+    "attack": 3082,
+    "hp": 11393,
+    "defense": 485.1,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "327": {
+    "attack": 3296.4,
+    "hp": 11393,
+    "defense": 339.57,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "328": {
+    "attack": 3376.8,
+    "hp": 9912.04,
+    "defense": 383.67,
+    "crit": 12,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "329": {
+    "attack": 3216,
+    "hp": 10367.72,
+    "defense": 432.18,
+    "crit": 9,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "330": {
+    "attack": 3457.2,
+    "hp": 9228.52,
+    "defense": 396.9,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "331": {
+    "attack": 3055.2,
+    "hp": 11734.76,
+    "defense": 383.67,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "332": {
+    "attack": 2948,
+    "hp": 9114.6,
+    "defense": 485.1,
+    "crit": 8,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "333": {
+    "attack": 3323.2,
+    "hp": 12646.12,
+    "defense": 396.9,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "334": {
+    "attack": 3403.6,
+    "hp": 11279.08,
+    "defense": 383.67,
+    "crit": 20,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "335": {
+    "attack": 3242.8,
+    "hp": 11051.24,
+    "defense": 361.62,
+    "crit": 8,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "336": {
+    "attack": 3162.4,
+    "hp": 10595.56,
+    "defense": 401.31,
+    "crit": 5,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "337": {
+    "attack": 3198.044,
+    "hp": 9898.3696,
+    "defense": 397.999854,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "338": {
+    "attack": 3510.8,
+    "hp": 10025.96,
+    "defense": 357.21,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "339": {
+    "attack": 3510.8,
+    "hp": 12532.2,
+    "defense": 388.08,
+    "crit": 12,
+    "critDamage": 160,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "340": {
+    "attack": 2546,
+    "hp": 11620.84,
+    "defense": 454.23,
+    "crit": 6,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "341": {
+    "attack": 3189.2,
+    "hp": 11962.6,
+    "defense": 445.41,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "342": {
+    "attack": 2358.4,
+    "hp": 13557.48,
+    "defense": 480.69,
+    "crit": 3,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "343": {
+    "attack": 3403.6,
+    "hp": 10937.32,
+    "defense": 339.57,
+    "crit": 12,
+    "critDamage": 160,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "344": {
+    "attack": 3028.4,
+    "hp": 8317.16,
+    "defense": 498.33,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "345": {
+    "attack": 3395.56,
+    "hp": 10139.88,
+    "defense": 392.49,
+    "crit": 11,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "346": {
+    "attack": 3001.6,
+    "hp": 11051.24,
+    "defense": 401.31,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "347": {
+    "attack": 2197.6,
+    "hp": 13443.56,
+    "defense": 441,
+    "crit": 5,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "348": {
+    "attack": 2733.6,
+    "hp": 11506.92,
+    "defense": 427.77,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "349": {
+    "attack": 3001.6,
+    "hp": 11393,
+    "defense": 388.08,
+    "crit": 3,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "350": {
+    "attack": 2974.8,
+    "hp": 11279.08,
+    "defense": 396.9,
+    "crit": 5,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "351": {
+    "attack": 3269.6,
+    "hp": 13215.72,
+    "defense": 383.67,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "352": {
+    "attack": 3028.4,
+    "hp": 12042.344,
+    "defense": 398.223,
+    "crit": 3,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "353": {
+    "attack": 3108.8,
+    "hp": 10709.48,
+    "defense": 396.9,
+    "crit": 15,
+    "critDamage": 160,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "354": {
+    "attack": 3269.6,
+    "hp": 10481.64,
+    "defense": 379.26,
+    "crit": 12,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "355": {
+    "attack": 3350,
+    "hp": 11393,
+    "defense": 441,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "356": {
+    "attack": 2948,
+    "hp": 12532.2,
+    "defense": 410.13,
+    "crit": 8,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "357": {
+    "attack": 3296.4,
+    "hp": 11393,
+    "defense": 388.08,
+    "crit": 12,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "358": {
+    "attack": 3350,
+    "hp": 10823.4,
+    "defense": 352.8,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "359": {
+    "attack": 3135.6,
+    "hp": 10481.64,
+    "defense": 401.31,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "360": {
+    "attack": 3001.6,
+    "hp": 11393,
+    "defense": 388.08,
+    "crit": 9,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "361": {
+    "attack": 2492.4,
+    "hp": 11962.6,
+    "defense": 449.82,
+    "crit": 5,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "363": {
+    "attack": 3108.8,
+    "hp": 15380.2,
+    "defense": 436.59,
+    "crit": 9,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "364": {
+    "attack": 4127.2,
+    "hp": 11279.08,
+    "defense": 427.77,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "365": {
+    "attack": 2787.2,
+    "hp": 9114.6,
+    "defense": 507.15,
+    "crit": 9,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "366": {
+    "attack": 3162.4,
+    "hp": 10481.64,
+    "defense": 396.9,
+    "crit": 5,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "367": {
+    "attack": 2278,
+    "hp": 14468.84,
+    "defense": 388.08,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "368": {
+    "attack": 2492.4,
+    "hp": 14354.92,
+    "defense": 480.69,
+    "crit": 5,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "369": {
+    "attack": 3028.4,
+    "hp": 11393,
+    "defense": 396.9,
+    "crit": 8,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "370": {
+    "attack": 3162.4,
+    "hp": 10823.4,
+    "defense": 396.9,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "371": {
+    "attack": 2814,
+    "hp": 12190.44,
+    "defense": 401.31,
+    "crit": 9,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "372": {
+    "attack": 2949.072,
+    "hp": 11393,
+    "defense": 396.9,
+    "crit": 8,
+    "critDamage": 165,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "373": {
+    "attack": 3028.4,
+    "hp": 11051.24,
+    "defense": 396.9,
+    "crit": 9,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "375": {
+    "attack": 3001.6,
+    "hp": 10139.88,
+    "defense": 436.59,
+    "crit": 8,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "376": {
+    "attack": 3195.0692,
+    "hp": 9251.304,
+    "defense": 441,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "377": {
+    "attack": 3031.08,
+    "hp": 10481.64,
+    "defense": 418.068,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "378": {
+    "attack": 3055.2,
+    "hp": 10595.56,
+    "defense": 410.13,
+    "crit": 9,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "379": {
+    "attack": 2492.4,
+    "hp": 12532.2,
+    "defense": 538.02,
+    "crit": 8,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "382": {
+    "attack": 2358.4,
+    "hp": 12532.2,
+    "defense": 449.82,
+    "crit": 6,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "383": {
+    "attack": 4153,
+    "hp": 13215.72,
+    "defense": 436.59,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "384": {
+    "attack": 2503.12,
+    "hp": 12418.28,
+    "defense": 432.18,
+    "crit": 5,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "385": {
+    "attack": 2144,
+    "hp": 12805.608,
+    "defense": 476.28,
+    "crit": 3,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "386": {
+    "attack": 3403.6,
+    "hp": 10367.72,
+    "defense": 361.62,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "387": {
+    "attack": 2760.4,
+    "hp": 11962.6,
+    "defense": 405.72,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "388": {
+    "attack": 3135.6,
+    "hp": 11279.08,
+    "defense": 370.44,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "389": {
+    "attack": 4154,
+    "hp": 11734.76,
+    "defense": 493.92,
+    "crit": 12,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "390": {
+    "attack": 3671.6,
+    "hp": 13101.8,
+    "defense": 432.18,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "391": {
+    "attack": 3510.8,
+    "hp": 9228.52,
+    "defense": 388.08,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "392": {
+    "attack": 3564.4,
+    "hp": 11165.16,
+    "defense": 436.59,
+    "crit": 0,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "393": {
+    "attack": 2098.44,
+    "hp": 12839.784,
+    "defense": 480.69,
+    "crit": 3,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 75
+  },
+  "394": {
+    "attack": 3400.92,
+    "hp": 15391.592,
+    "defense": 388.08,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "395": {
+    "attack": 2224.4,
+    "hp": 12873.96,
+    "defense": 458.64,
+    "crit": 5,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "396": {
+    "attack": 3028.4,
+    "hp": 11506.92,
+    "defense": 401.31,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "397": {
+    "attack": 3100.76,
+    "hp": 11404.392,
+    "defense": 371.322,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "398": {
+    "attack": 1902.8,
+    "hp": 13671.4,
+    "defense": 480.69,
+    "crit": 3,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "399": {
+    "attack": 3123.272,
+    "hp": 11734.76,
+    "defense": 471.87,
+    "crit": 8,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "400": {
+    "attack": 2412,
+    "hp": 10253.8,
+    "defense": 396.9,
+    "crit": 0,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "401": {
+    "attack": 2412,
+    "hp": 10253.8,
+    "defense": 396.9,
+    "crit": 0,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "403": {
+    "attack": 2412,
+    "hp": 10253.8,
+    "defense": 396.9,
+    "crit": 0,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "404": {
+    "attack": 2412,
+    "hp": 10253.8,
+    "defense": 396.9,
+    "crit": 0,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "405": {
+    "attack": 2412,
+    "hp": 10253.8,
+    "defense": 396.9,
+    "crit": 0,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "406": {
+    "attack": 2412,
+    "hp": 10253.8,
+    "defense": 396.9,
+    "crit": 0,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "407": {
+    "attack": 2412,
+    "hp": 10253.8,
+    "defense": 396.9,
+    "crit": 0,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "408": {
+    "attack": 2412,
+    "hp": 10253.8,
+    "defense": 396.9,
+    "crit": 0,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "409": {
+    "attack": 2412,
+    "hp": 10253.8,
+    "defense": 396.9,
+    "crit": 0,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "410": {
+    "attack": 2412,
+    "hp": 10253.8,
+    "defense": 396.9,
+    "crit": 0,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "411": {
+    "attack": 2412,
+    "hp": 10253.8,
+    "defense": 396.9,
+    "crit": 0,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "412": {
+    "attack": 2412,
+    "hp": 10253.8,
+    "defense": 396.9,
+    "crit": 0,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "414": {
+    "attack": 2465.6,
+    "hp": 10025.96,
+    "defense": 396.9,
+    "crit": 0,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "415": {
+    "attack": 2438.8,
+    "hp": 10139.88,
+    "defense": 401.31,
+    "crit": 0,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "416": {
+    "attack": 2492.4,
+    "hp": 10253.8,
+    "defense": 388.08,
+    "crit": 0,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "417": {
+    "attack": 2278,
+    "hp": 10481.64,
+    "defense": 396.9,
+    "crit": 0,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "418": {
+    "attack": 2438.8,
+    "hp": 10253.8,
+    "defense": 379.26,
+    "crit": 0,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "419": {
+    "attack": 2331.6,
+    "hp": 10595.56,
+    "defense": 396.9,
+    "crit": 0,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "420": {
+    "attack": 2412,
+    "hp": 10253.8,
+    "defense": 396.9,
+    "crit": 1,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "421": {
+    "attack": 2385.2,
+    "hp": 10253.8,
+    "defense": 401.31,
+    "crit": 0,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "422": {
+    "attack": 2465.6,
+    "hp": 10253.8,
+    "defense": 379.26,
+    "crit": 0,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "423": {
+    "attack": 2358.4,
+    "hp": 10367.72,
+    "defense": 401.31,
+    "crit": 0,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "424": {
+    "attack": 2331.6,
+    "hp": 10481.64,
+    "defense": 396.9,
+    "crit": 0,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "425": {
+    "attack": 2304.8,
+    "hp": 10253.8,
+    "defense": 405.72,
+    "crit": 0,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "426": {
+    "attack": 2438.8,
+    "hp": 10253.8,
+    "defense": 392.49,
+    "crit": 0,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "427": {
+    "attack": 2412,
+    "hp": 10139.88,
+    "defense": 401.31,
+    "crit": 0,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "428": {
+    "attack": 2438.8,
+    "hp": 10253.8,
+    "defense": 392.49,
+    "crit": 0,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "429": {
+    "attack": 3001.6,
+    "hp": 10139.88,
+    "defense": 401.31,
+    "crit": 0,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "430": {
+    "attack": 2412,
+    "hp": 10253.8,
+    "defense": 396.9,
+    "crit": 0,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "433": {
+    "attack": 2412,
+    "hp": 10253.8,
+    "defense": 396.9,
+    "crit": 5,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "500": {
+    "attack": 3047.16,
+    "hp": 11062.632,
+    "defense": 393.372,
+    "crit": 9,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "550": {
+    "attack": 3537.6,
+    "hp": 11165.16,
+    "defense": 441,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "551": {
+    "attack": 2680,
+    "hp": 11734.76,
+    "defense": 427.77,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 30
+  },
+  "552": {
+    "attack": 2251.2,
+    "hp": 12532.2,
+    "defense": 467.46,
+    "crit": 5,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "553": {
+    "attack": 3604.6,
+    "hp": 11506.92,
+    "defense": 431.298,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "554": {
+    "attack": 2224.4,
+    "hp": 13557.48,
+    "defense": 432.18,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "555": {
+    "attack": 3135.6,
+    "hp": 10709.48,
+    "defense": 396.9,
+    "crit": 10,
+    "critDamage": 160,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "556": {
+    "attack": 3886,
+    "hp": 11962.6,
+    "defense": 595.35,
+    "crit": 12,
+    "critDamage": 160,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "557": {
+    "attack": 3618,
+    "hp": 12076.52,
+    "defense": 449.82,
+    "crit": 20,
+    "critDamage": 150,
+    "effectHit": 20,
+    "effectResist": 0
+  },
+  "558": {
+    "attack": 2492.4,
+    "hp": 11506.92,
+    "defense": 467.46,
+    "crit": 5,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "559": {
+    "attack": 3350,
+    "hp": 9684.2,
+    "defense": 396.9,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "561": {
+    "attack": 2170.8,
+    "hp": 11506.92,
+    "defense": 520.38,
+    "crit": 8,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "562": {
+    "attack": 3108.8,
+    "hp": 12418.28,
+    "defense": 388.08,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "563": {
+    "attack": 2170.8,
+    "hp": 14013.16,
+    "defense": 423.36,
+    "crit": 9,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "564": {
+    "attack": 1983.2,
+    "hp": 13671.4,
+    "defense": 467.46,
+    "crit": 8,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "565": {
+    "attack": 2224.4,
+    "hp": 12532.2,
+    "defense": 471.87,
+    "crit": 8,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "566": {
+    "attack": 2278,
+    "hp": 12987.88,
+    "defense": 445.41,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "567": {
+    "attack": 3516.16,
+    "hp": 11506.92,
+    "defense": 431.298,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "568": {
+    "attack": 3269.6,
+    "hp": 13557.48,
+    "defense": 480.69,
+    "crit": 10,
+    "critDamage": 180,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "569": {
+    "attack": 3376.8,
+    "hp": 10367.72,
+    "defense": 366.03,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "570": {
+    "attack": 2626.4,
+    "hp": 14127.08,
+    "defense": 454.23,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "571": {
+    "attack": 2251.2,
+    "hp": 12760.04,
+    "defense": 458.64,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "572": {
+    "attack": 2412,
+    "hp": 12190.44,
+    "defense": 454.23,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "573": {
+    "attack": 3786.036,
+    "hp": 12646.12,
+    "defense": 386.8893,
+    "crit": 20,
+    "critDamage": 160,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "574": {
+    "attack": 3108.8,
+    "hp": 11506.92,
+    "defense": 366.03,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 30
+  },
+  "575": {
+    "attack": 3108.8,
+    "hp": 10823.4,
+    "defense": 392.49,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "576": {
+    "attack": 2948,
+    "hp": 11393,
+    "defense": 396.9,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "577": {
+    "attack": 2010,
+    "hp": 12646.12,
+    "defense": 507.15,
+    "crit": 3,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "578": {
+    "attack": 2224.4,
+    "hp": 13557.48,
+    "defense": 432.18,
+    "crit": 3,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "579": {
+    "attack": 3296.4,
+    "hp": 11165.16,
+    "defense": 414.54,
+    "crit": 15,
+    "critDamage": 160,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "580": {
+    "attack": 2948,
+    "hp": 11393,
+    "defense": 396.9,
+    "crit": 8,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "581": {
+    "attack": 3296.4,
+    "hp": 9684.2,
+    "defense": 405.72,
+    "crit": 11,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "582": {
+    "attack": 2197.6,
+    "hp": 13671.4,
+    "defense": 432.18,
+    "crit": 2,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "583": {
+    "attack": 3242.8,
+    "hp": 12304.36,
+    "defense": 445.41,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "584": {
+    "attack": 3510.8,
+    "hp": 11393,
+    "defense": 436.59,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "585": {
+    "attack": 1849.2,
+    "hp": 14924.52,
+    "defense": 441,
+    "crit": 3,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "586": {
+    "attack": 2412,
+    "hp": 10253.8,
+    "defense": 595.35,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "587": {
+    "attack": 3055.2,
+    "hp": 10709.48,
+    "defense": 405.72,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "588": {
+    "attack": 3216,
+    "hp": 10253.8,
+    "defense": 396.9,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "590": {
+    "attack": 3001.6,
+    "hp": 11051.24,
+    "defense": 401.31,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 75
+  },
+  "591": {
+    "attack": 3912.8,
+    "hp": 12919.528,
+    "defense": 549.486,
+    "crit": 13,
+    "critDamage": 160,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "592": {
+    "attack": 4020,
+    "hp": 10253.8,
+    "defense": 595.35,
+    "crit": 10,
+    "critDamage": 160,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "593": {
+    "attack": 3269.6,
+    "hp": 10595.56,
+    "defense": 374.85,
+    "crit": 12,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "594": {
+    "attack": 1876,
+    "hp": 13785.32,
+    "defense": 480.69,
+    "crit": 8,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "595": {
+    "attack": 1340,
+    "hp": 15152.36,
+    "defense": 515.97,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "596": {
+    "attack": 2010,
+    "hp": 13899.24,
+    "defense": 454.23,
+    "crit": 8,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "597": {
+    "attack": 3966.4,
+    "hp": 12532.2,
+    "defense": 493.92,
+    "crit": 12,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "598": {
+    "attack": 2144,
+    "hp": 12532.2,
+    "defense": 485.1,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "599": {
+    "attack": 3216,
+    "hp": 10937.32,
+    "defense": 441,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "600": {
+    "attack": 3216,
+    "hp": 11506.92,
+    "defense": 392.49,
+    "crit": 8,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "601": {
+    "attack": 2144,
+    "hp": 14696.68,
+    "defense": 533.61,
+    "crit": 8,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "602": {
+    "attack": 3510.8,
+    "hp": 11506.92,
+    "defense": 432.18,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "603": {
+    "attack": 3591.2,
+    "hp": 11393,
+    "defense": 423.36,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "604": {
+    "attack": 3403.6,
+    "hp": 9798.12,
+    "defense": 383.67,
+    "crit": 20,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "605": {
+    "attack": 2144,
+    "hp": 14468.84,
+    "defense": 410.13,
+    "crit": 9,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "606": {
+    "attack": 2010,
+    "hp": 14810.6,
+    "defense": 418.95,
+    "crit": 8,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "607": {
+    "attack": 2680,
+    "hp": 10253.8,
+    "defense": 352.8,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "608": {
+    "attack": 3899.4,
+    "hp": 12839.784,
+    "defense": 551.25,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "609": {
+    "attack": 2948,
+    "hp": 11962.6,
+    "defense": 485.1,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "611": {
+    "attack": 3135.6,
+    "hp": 12076.52,
+    "defense": 449.82,
+    "crit": 12,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "612": {
+    "attack": 2760.4,
+    "hp": 14810.6,
+    "defense": 471.87,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  },
+  "613": {
+    "attack": 2653.2,
+    "hp": 14696.68,
+    "defense": 590.94,
+    "crit": 10,
+    "critDamage": 150,
+    "effectHit": 0,
+    "effectResist": 0
+  }
+}

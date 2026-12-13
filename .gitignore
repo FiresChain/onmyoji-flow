@@ -9,3 +9,6 @@
 /scripts/node_modules
 .DS_Store
 *.bak
+
+/dist-reader
+/dist-originals

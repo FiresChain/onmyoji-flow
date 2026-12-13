@@ -4,7 +4,24 @@ import {
   decodeTeamCodeFromQrImage,
   fetchTeamCodeImportSource,
 } from "@/utils/teamCodeService";
-import type { Ref } from "vue";
+import {
+  getCurrentScope,
+  nextTick,
+  onScopeDispose,
+  ref,
+  shallowRef,
+  watch,
+  type Ref,
+} from "vue";
+import { cloneTemplateValue } from "@/utils/teamTemplate";
+import {
+  setCardTitle,
+  stackTeamCards,
+  type TeamBatchEntry,
+} from "@/utils/teamCardLayout";
+import type LogicFlow from "@logicflow/core";
+import type { TeamTemplateData } from "@/types/teamTemplate";
+import type { GraphDocument, RootDocument } from "@/ts/schema";
 
 type MessageType = "success" | "warning" | "info" | "error";
 
@@ -17,6 +34,7 @@ interface ToolbarFileItem {
 }
 
 interface ToolbarFilesStoreLike {
+  addGraphTab?: (graph: object, name: string) => string;
   updateTab: (id?: string) => void;
   exportData: () => void;
   importData: (data: unknown) => boolean | void;
@@ -43,11 +61,21 @@ interface WatermarkSettings {
   cols: number;
 }
 
+type PreparedImport = {
+  rootDocument: unknown;
+  warnings: string[];
+  comparisonData?: TeamTemplateData;
+};
+
 interface UseToolbarImportExportCommandsOptions {
+  handleMultipleTeamCodeQrFiles?: (event: Event) => boolean;
+  openTeamInNewTab?: Ref<boolean>;
+  preferNewTeamTab?: () => boolean;
   prepareTeamCodeImport?: (
     source: Record<string, unknown>,
     code: string,
-  ) => { rootDocument: unknown; warnings: string[] };
+  ) => PreparedImport | Promise<PreparedImport>;
+  teamCodePreviewStyle?: () => unknown;
   state: ToolbarImportExportState;
   filesStore: ToolbarFilesStoreLike;
   logicFlowScope: LogicFlowScope;
@@ -153,6 +181,36 @@ const addWatermarkToImage = (base64: string, watermark: WatermarkSettings) => {
   });
 };
 
+function renderWithLayers(lf: LogicFlow, graph: GraphDocument) {
+  lf.render(graph as Parameters<LogicFlow["render"]>[0]);
+  for (const node of graph.nodes) {
+    if (node.zIndex != null)
+      lf.getNodeModelById(node.id)?.setZIndex?.(node.zIndex);
+  }
+}
+
+function focusImportedCards(
+  lf: LogicFlow,
+  box: ReturnType<typeof stackTeamCards>["addedBounds"],
+) {
+  const width = lf.graphModel?.width,
+    height = lf.graphModel?.height;
+  if (!width || !height) return;
+  const w = box.right - box.left,
+    h = box.bottom - box.top;
+  const scale = Math.min(
+    1,
+    Math.max(0.2, Math.min((width - 32) / w, (height - 100) / h)),
+  );
+  lf.zoom(scale);
+  const tr = lf.getTransform();
+  lf.translate(
+    Math.round((width - w * scale) / 2 - box.left * scale) - tr.TRANSLATE_X,
+    Math.round(Math.max(64, (height - h * scale) / 2 + 18) - box.top * scale) -
+      tr.TRANSLATE_Y,
+  );
+}
+
 export function useToolbarImportExportCommands(
   options: UseToolbarImportExportCommandsOptions,
 ) {
@@ -168,6 +226,50 @@ export function useToolbarImportExportCommands(
     showMessage,
     refreshLogicFlowCanvas,
   } = options;
+
+  const teamCodePreview = shallowRef<GraphDocument | null>(null);
+  const teamCodePreviewLoading = ref(false);
+  const comparisonData = shallowRef<TeamTemplateData | null>(null);
+  let importRevision = 0;
+  let previewRevision = 0;
+  let previewRequested = false;
+  let cachedSource:
+    | {
+        code: string;
+        validation: boolean;
+        response: Promise<TeamBatchEntry["source"]>;
+      }
+    | undefined;
+
+  const clearTeamCodePreview = () => {
+    previewRevision += 1;
+    previewRequested = false;
+    teamCodePreview.value = null;
+    comparisonData.value = null;
+    teamCodePreviewLoading.value = false;
+  };
+
+  const resetTeamImport = () => {
+    importRevision += 1;
+    cachedSource = undefined;
+    clearTeamCodePreview();
+    state.importingTeamCode = false;
+    state.decodingTeamCodeQr = false;
+  };
+
+  watch(
+    () => state.showImportDialog && importSource.value === "teamCode",
+    (active) => {
+      if (active) return;
+      resetTeamImport();
+      if (!state.showImportDialog) teamCodeInput.value = "";
+    },
+    { flush: "sync" },
+  );
+  watch(() => teamCodeInput.value.trim(), clearTeamCodePreview, {
+    flush: "sync",
+  });
+  if (getCurrentScope()) onScopeDispose(resetTeamImport);
 
   const captureLogicFlowSnapshot = async () => {
     const logicFlowInstance = getLogicFlowInstance(logicFlowScope) as any;
@@ -187,7 +289,12 @@ export function useToolbarImportExportCommands(
             fileType: "png",
             backgroundColor: "#ffffff",
             partial: false,
-            padding: 20,
+            // Full-bleed posters already include the outer margin in the paper node.
+            padding: logicFlowInstance.graphModel?.nodes?.some(
+              (node: any) => node.properties?.templateBinding?.kind === "guide",
+            )
+              ? 0
+              : 20,
           }),
       );
 
@@ -272,11 +379,14 @@ export function useToolbarImportExportCommands(
   };
 
   const openImportDialog = () => {
+    resetTeamImport();
     importSource.value = "json";
     teamCodeInput.value = "";
     if (teamCodeValidationEnabled) {
       teamCodeValidationEnabled.value = false;
     }
+    if (options.openTeamInNewTab && options.preferNewTeamTab)
+      options.openTeamInNewTab.value = options.preferNewTeamTab();
     state.showImportDialog = true;
   };
 
@@ -316,43 +426,188 @@ export function useToolbarImportExportCommands(
     teamCodeQrInputRef.value?.click();
   };
 
-  const handleTeamCodeImport = async () => {
-    const rawTeamCode = teamCodeInput.value.trim();
-    if (!rawTeamCode) {
+  const loadTeamCode = (code: string) => {
+    const validation = !!teamCodeValidationEnabled?.value;
+    if (cachedSource?.code === code && cachedSource.validation === validation)
+      return cachedSource.response;
+    const load = options.prepareTeamCodeImport
+      ? fetchTeamCodeImportSource
+      : convertTeamCodeToRootDocument;
+    const response = validation
+      ? load(code, { formationValidation: true })
+      : load(code);
+    cachedSource = { code, validation, response };
+    void response.catch(() => {
+      if (cachedSource?.response === response) cachedSource = undefined;
+    });
+    return response;
+  };
+
+  const prepareCard = async ({ source, code }: TeamBatchEntry) => {
+    const prepared = await options.prepareTeamCodeImport?.(source, code);
+    const doc = (prepared?.rootDocument ?? source) as RootDocument;
+    const file = doc?.fileList?.[0];
+    if (!file?.graphRawData || doc.fileList.length !== 1)
+      throw new Error("阵容码需对应一张有效画布，原工作区已保留");
+    return {
+      graph: file.graphRawData as GraphDocument,
+      name: file.name || file.label || "官方阵容码",
+      warnings: prepared?.warnings ?? [],
+      comparisonData: prepared?.comparisonData,
+    };
+  };
+
+  const handleTeamCodePreview = async () => {
+    if (
+      !state.showImportDialog ||
+      importSource.value !== "teamCode" ||
+      state.importingTeamCode
+    )
+      return;
+    const code = teamCodeInput.value.trim();
+    if (!code) {
       showMessage("warning", "请先粘贴阵容码");
       return;
     }
-
-    state.importingTeamCode = true;
+    const revision = ++previewRevision;
+    previewRequested = true;
+    teamCodePreview.value = null;
+    comparisonData.value = null;
+    teamCodePreviewLoading.value = true;
     try {
-      const requestOptions = teamCodeValidationEnabled?.value
-        ? { formationValidation: true }
-        : undefined;
-      const load = options.prepareTeamCodeImport
-        ? fetchTeamCodeImportSource
-        : convertTeamCodeToRootDocument;
-      const source = requestOptions
-        ? await load(rawTeamCode, requestOptions)
-        : await load(rawTeamCode);
-      const prepared = options.prepareTeamCodeImport?.(source, rawTeamCode);
-      if (filesStore.importData(prepared?.rootDocument ?? source) === false) {
-        throw new Error("阵容数据校验失败，原画布已保留");
+      const source = await loadTeamCode(code);
+      if (revision !== previewRevision) return;
+      const card = await prepareCard({ source, code });
+      if (revision === previewRevision) {
+        teamCodePreview.value = card.graph;
+        comparisonData.value = card.comparisonData ?? null;
       }
-      refreshLogicFlowCanvas("LogicFlow 画布已重新渲染（阵容码导入）");
-      state.showImportDialog = false;
-      teamCodeInput.value = "";
-      showMessage("success", "阵容码导入成功");
-      prepared?.warnings.forEach((warning) => showMessage("warning", warning));
     } catch (error) {
-      console.error("阵容码导入失败:", error);
-      const message = error instanceof Error ? error.message : "阵容码导入失败";
+      if (revision !== previewRevision) return;
+      previewRequested = false;
+      const message = error instanceof Error ? error.message : "阵容码预览失败";
       showMessage("error", message);
     } finally {
-      state.importingTeamCode = false;
+      if (revision === previewRevision) teamCodePreviewLoading.value = false;
     }
   };
 
+  watch(
+    [
+      () => teamCodeValidationEnabled?.value,
+      () => options.teamCodePreviewStyle?.(),
+    ],
+    () => {
+      if (previewRequested) void handleTeamCodePreview();
+    },
+    { flush: "sync" },
+  );
+
+  // Finish every card before touching the current graph. Edits made since the
+  // last autosave belong to the live editor, not the old copy in the tab.
+  const applyCards = async (
+    entries: TeamBatchEntry[],
+    activeId: string,
+    newTab: boolean,
+    isCurrent: () => boolean,
+  ) => {
+    const cards: GraphDocument[] = [];
+    const warnings = new Set<string>();
+    let name = "";
+    for (const entry of entries) {
+      if (!isCurrent()) return false;
+      const {
+        graph: card,
+        name: cardName,
+        warnings: cardWarnings,
+      } = await prepareCard(entry);
+      name ||= cardName;
+      const title = entry.title;
+      if (title?.trim()) {
+        const edited = cloneTemplateValue(card);
+        setCardTitle(edited, title.trim());
+        cards.push(edited);
+      } else cards.push(card);
+      cardWarnings.forEach((w) => warnings.add(w));
+    }
+    if (!isCurrent()) return false;
+    if (filesStore.activeFileId !== activeId)
+      throw new Error("画布已经切换，请在目标画布重新导入");
+    const lf = getLogicFlowInstance(logicFlowScope);
+    const current: GraphDocument = { nodes: [], edges: [] };
+    if (!newTab) {
+      if (!lf) throw new Error("画布尚未就绪，请稍后重试");
+      const raw = lf.getGraphRawData();
+      current.nodes = raw.nodes.map((n) => ({
+        ...n,
+        zIndex: lf.getNodeModelById(n.id!)?.zIndex ?? n.zIndex,
+      })) as GraphDocument["nodes"];
+      current.edges = raw.edges;
+    }
+    const { graph, addedBounds } = stackTeamCards(current, cards);
+    if (newTab) {
+      if (!filesStore.addGraphTab) throw new Error("当前编辑器不支持新标签");
+      filesStore.addGraphTab(
+        graph,
+        cards.length > 1 ? name + " · " + cards.length + " 队" : name,
+      );
+      await nextTick();
+      if (!isCurrent()) return true;
+    } else if (lf) {
+      try {
+        renderWithLayers(lf, graph);
+      } catch (error) {
+        renderWithLayers(lf, current);
+        throw error;
+      }
+    }
+    if (lf) focusImportedCards(lf, addedBounds);
+    filesStore.updateTab();
+    teamCodeInput.value = "";
+    state.showImportDialog = false;
+    showMessage(
+      "success",
+      cards.length === 1 ? "阵容码导入成功" : `已生成 ${cards.length} 张阵容卡`,
+    );
+    warnings.forEach((w) => showMessage("warning", w));
+    return true;
+  };
+
+  const runImport = async (
+    load: () => Promise<TeamBatchEntry[]>,
+  ): Promise<boolean> => {
+    if (state.importingTeamCode || state.decodingTeamCodeQr) return false;
+    if (teamCodePreviewLoading.value) clearTeamCodePreview();
+    const revision = importRevision;
+    const isCurrent = () => revision === importRevision;
+    const activeId = filesStore.activeFileId;
+    const newTab = !!options.openTeamInNewTab?.value;
+    state.importingTeamCode = true;
+    try {
+      return await applyCards(await load(), activeId, newTab, isCurrent);
+    } catch (error) {
+      if (!isCurrent()) return false;
+      const message = error instanceof Error ? error.message : "阵容码导入失败";
+      showMessage("error", message);
+      return false;
+    } finally {
+      if (isCurrent()) state.importingTeamCode = false;
+    }
+  };
+
+  const handleTeamBatchImport = (entries: TeamBatchEntry[]) =>
+    runImport(async () => entries);
+  const handleTeamCodeImport = async () => {
+    const code = teamCodeInput.value.trim();
+    if (!code) {
+      showMessage("warning", "请先粘贴阵容码");
+      return;
+    }
+    await runImport(async () => [{ code, source: await loadTeamCode(code) }]);
+  };
+
   const handleTeamCodeQrImport = async (event: Event) => {
+    if (options.handleMultipleTeamCodeQrFiles?.(event)) return;
     const target = event.target as HTMLInputElement | null;
     const file = target?.files?.[0];
     if (!file) {
@@ -360,17 +615,24 @@ export function useToolbarImportExportCommands(
       return;
     }
 
+    const revision = importRevision;
+    const isActive = () =>
+      revision === importRevision &&
+      (!options.handleMultipleTeamCodeQrFiles ||
+        (state.showImportDialog && importSource.value === "teamCode"));
     state.decodingTeamCodeQr = true;
     try {
       const decodedTeamCode = await decodeTeamCodeFromQrImage(file);
+      if (!isActive()) return;
       teamCodeInput.value = decodedTeamCode;
       showMessage("success", "二维码识别成功，已填入阵容码");
     } catch (error) {
+      if (!isActive()) return;
       console.error("二维码识别失败:", error);
       const message = error instanceof Error ? error.message : "二维码识别失败";
       showMessage("error", message);
     } finally {
-      state.decodingTeamCodeQr = false;
+      if (revision === importRevision) state.decodingTeamCodeQr = false;
       if (target) target.value = "";
     }
   };
@@ -383,6 +645,12 @@ export function useToolbarImportExportCommands(
     triggerJsonFileImport,
     triggerTeamCodeQrImport,
     handleTeamCodeImport,
+    handleTeamCodePreview,
+    clearTeamCodePreview,
+    teamCodePreview,
+    comparisonData,
+    teamCodePreviewLoading,
+    handleTeamBatchImport,
     handleTeamCodeQrImport,
     prepareCapture,
     downloadImage,

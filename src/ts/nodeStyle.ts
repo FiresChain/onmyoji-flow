@@ -180,6 +180,12 @@ export function toTextStyle(style: NodeStyle): CSSProperties {
     lineHeight: (text.lineHeight ??
       defaults.lineHeight) as CSSProperties["lineHeight"],
     textAlign: text.align,
+    alignContent:
+      text.verticalAlign === "middle"
+        ? "safe center"
+        : text.verticalAlign === "bottom"
+          ? "safe end"
+          : undefined,
   };
 }
 

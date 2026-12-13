@@ -16,7 +16,7 @@ export function useToolbarDialogState(options: UseToolbarDialogStateOptions) {
   const { state, isEmbed, currentAppVersion } = options;
 
   const watermark = reactive({
-    text: localStorage.getItem("watermark.text") || "示例水印",
+    text: localStorage.getItem("watermark.text") ?? "",
     fontSize: Number(localStorage.getItem("watermark.fontSize")) || 30,
     color:
       localStorage.getItem("watermark.color") || "rgba(184, 184, 184, 0.3)",

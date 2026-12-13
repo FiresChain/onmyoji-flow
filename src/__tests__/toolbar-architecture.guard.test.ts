@@ -480,9 +480,19 @@ describe("Toolbar architecture guard", () => {
       '@click="handleTeamCodeImport"',
     );
 
-    const footerButtons = Array.from(
+    // Keep preview reachable while the phone form scrolls. It is separate
+    // from the mutually exclusive JSON and formation submission buttons.
+    const [previewButton, ...footerButtons] = Array.from(
       importDialogFooterSource.matchAll(/<el-button[\s\S]*?<\/el-button>/g),
     ).map((match) => match[0]);
+    expect(previewButton).toContain('@click="showImportPreview"');
+    expect(previewButton).toMatch(
+      /v-if="importSource === 'teamCode' && !batchRows\.length"/,
+    );
+    expect(previewButton).toContain("!teamCodeInput.trim()");
+    expect(
+      toolbarTemplateSource.match(/@click="showImportPreview"/g),
+    ).toHaveLength(1);
     expect(footerButtons).toHaveLength(3);
     expect(footerButtons[0]).toMatch(
       /@click="state\.showImportDialog = false"/,

@@ -65,11 +65,30 @@ export interface NodeMeta {
   locked?: boolean;
   visible?: boolean;
   groupId?: string;
+  /** Import instance, independent of editable LogicFlow groups. Absent on freehand nodes. */
+  teamCardId?: string;
+  /** A decoration hidden only because its member or image was absent. */
+  hiddenByTemplateScope?: boolean;
+  /** Original spacing of a repeated member. The node itself is the prototype. */
+  templateRepeat?: { direction: "horizontal" | "vertical"; gap: number };
+  /** Display settings for recapturing a generated card, never its source payload. */
+  guidePresentation?: import("@/types/teamTemplate").GuidePresentation;
   name?: string;
   assetNameOwnerId?: string;
   createdAt?: number;
   updatedAt?: number;
 }
+
+export const IMAGE_EFFECTS = [
+  "still",
+  "moon",
+  "sakura",
+  "ink",
+  "palace",
+  "white",
+  "pulse",
+] as const;
+export type ImageEffect = (typeof IMAGE_EFFECTS)[number];
 
 export interface NodeProperties {
   templateBinding?: import("@/types/teamTemplate").TemplateBinding;
@@ -99,11 +118,16 @@ export interface NodeProperties {
     offsetY?: number;
     lastSyncedAssetName?: string;
   };
-  image?: { url: string; fit?: "fill" | "contain" | "cover" };
+  image?: {
+    url: string;
+    fit?: "fill" | "contain" | "cover";
+    effect?: ImageEffect;
+  };
   text?: { content: string; rich?: boolean };
   vector?: {
     kind: "path" | "rect" | "ellipse" | "polygon" | "svg" | "fancyFrame";
     svgContent?: string;
+    frameOnly?: boolean;
     path?: string;
     points?: Array<[number, number]>;
     tileWidth: number;

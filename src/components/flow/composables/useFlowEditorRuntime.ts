@@ -395,6 +395,8 @@ export function useFlowEditorRuntime() {
     });
 
     lfInstance.on(EventType.GRAPH_RENDERED, () => {
+      selectedNode.value = null;
+      updateSelectedCount();
       sanitizeGraphLabels();
       applySelectionSelect(selectionEnabled.value);
       normalizeAllNodes();

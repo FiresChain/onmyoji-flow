@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref } from "vue";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
 import PropertyRulePanel from "./panels/PropertyRulePanel.vue";
 import ImagePanel from "./panels/ImagePanel.vue";
 import TextPanel from "./panels/TextPanel.vue";
@@ -7,9 +7,22 @@ import StylePanel from "./panels/StylePanel.vue";
 import AssetSelectorPanel from "./panels/AssetSelectorPanel.vue";
 import VectorPanel from "./panels/VectorPanel.vue";
 import DynamicGroupPanel from "./panels/DynamicGroupPanel.vue";
+import TeamFieldBindingEditor from "@/components/templates/TeamFieldBindingEditor.vue";
+import type { GraphNode, NodeProperties } from "@/ts/schema";
 import { ASSET_LIBRARIES } from "@/types/nodeTypes";
+import type {
+  TemplateBinding,
+  TemplateElementScope,
+} from "@/types/teamTemplate";
 import { getLogicFlowInstance, useLogicFlowScope } from "@/ts/useLogicFlow";
 import { useSafeI18n } from "@/ts/useSafeI18n";
+import {
+  canEditTeamField,
+  isAssetNameLabel,
+  sameResourceBinding,
+  supportsTeamField,
+  teamFieldForBinding,
+} from "@/utils/templateFieldAuthoring";
 
 const logicFlowScope = useLogicFlowScope();
 const { t } = useSafeI18n();
@@ -17,19 +30,16 @@ const MIN_PANEL_WIDTH = 240;
 const MAX_PANEL_WIDTH = 460;
 const DEFAULT_PANEL_WIDTH = 280;
 
-const props = defineProps({
-  height: {
-    type: String,
-    default: "100%",
-  },
-  node: {
-    type: Object,
-    default: null,
-  },
-});
+const props = withDefaults(
+  defineProps<{
+    height?: string;
+    node?: GraphNode | null;
+    previewTeamTemplate?: (id: string) => void;
+  }>(),
+  { height: "100%", node: null },
+);
 
 const selectedNode = computed(() => props.node);
-const hasNodeSelected = computed(() => !!selectedNode.value);
 const panelWidth = ref(DEFAULT_PANEL_WIDTH);
 const isResizing = ref(false);
 const panelStyle = computed(() => ({
@@ -58,6 +68,124 @@ const panelMap: Record<string, any> = {
 };
 
 const panelComponent = computed(() => panelMap[nodeType.value] || null);
+const fieldNode = selectedNode;
+const showFieldEditor = computed(
+  () => fieldNode.value && canEditTeamField(fieldNode.value),
+);
+const showInlineTextStyle = computed(() => {
+  const node = fieldNode.value;
+  if (!node || node.type !== "textNode" || isAssetNameLabel(node)) return false;
+  const field = node.properties.templateBinding;
+  return field?.kind === "text" || field?.kind === "display";
+});
+const occupiedResources = computed(() => {
+  const node = fieldNode.value;
+  if (node?.type !== "assetSelector") return [];
+  const lf = getLogicFlowInstance(logicFlowScope);
+  return (lf?.graphModel.nodes || []).flatMap((item) => {
+    const binding = item.properties?.templateBinding as
+      | TemplateBinding
+      | undefined;
+    return item.id !== node.id && binding?.kind === "asset" ? [binding] : [];
+  });
+});
+const fieldError = ref("");
+watch(
+  () => fieldNode.value?.id,
+  () => {
+    fieldError.value = "";
+    const node = fieldNode.value;
+    const field = node?.properties.templateBinding;
+    if (
+      showInlineTextStyle.value ||
+      field?.kind === "asset" ||
+      field?.kind === "teamQr"
+    )
+      activeTab.value = "game";
+  },
+);
+const assetLibraryLocked = computed(() => {
+  const kind = fieldNode.value?.properties.templateBinding?.kind;
+  return kind === "asset" || kind === "guide";
+});
+
+function setCanvasField(binding: TemplateBinding) {
+  fieldError.value = "";
+  const node = fieldNode.value;
+  const lf = getLogicFlowInstance(logicFlowScope);
+  if (!lf || !node) return;
+  const model = lf.getNodeModelById(node.id);
+  if (!model) return;
+  const properties = model.getProperties() as unknown as NodeProperties;
+  const current = { id: model.id, type: model.type, properties };
+  if (isAssetNameLabel(current)) return;
+  if (binding.kind !== "fixed") {
+    const target = teamFieldForBinding(binding)?.field;
+    if (!target || !supportsTeamField(current, target)) return;
+  }
+  if (
+    binding.kind === "asset" &&
+    lf.graphModel.nodes.some(
+      (item) =>
+        item.id !== node.id &&
+        sameResourceBinding(
+          item.properties?.templateBinding as TemplateBinding,
+          binding,
+        ),
+    )
+  ) {
+    fieldError.value = "此资源槽位已绑定其他画布节点。";
+    return;
+  }
+
+  const next: Partial<NodeProperties> = { templateBinding: binding };
+  let scope: TemplateElementScope | undefined;
+  if (binding.kind === "asset") {
+    const { slot, role, index } = binding;
+    scope = { kind: "resource", slot, role, index };
+  } else if (binding.kind === "display" && binding.slot != null) {
+    scope = { kind: "member", slot: binding.slot };
+  } else if (binding.kind !== "fixed") {
+    scope = { kind: "team" };
+  }
+  if (scope) next.templateScope = scope;
+  else if (properties.templateScope)
+    lf.deleteProperty(node.id, "templateScope");
+  if (binding.kind === "fixed" && properties.meta?.visible === false)
+    next.meta = { ...properties.meta, visible: true };
+  if (
+    properties.templateBinding?.kind === "teamQr" &&
+    binding.kind !== "teamQr"
+  )
+    next.image = { url: "", fit: "contain" };
+
+  if (current.type === "assetSelector") {
+    const label = lf.graphModel.nodes.find(
+      (item) => item.properties?.meta?.assetNameOwnerId === current.id,
+    );
+    const labelBinding = label?.properties.templateBinding as
+      | TemplateBinding
+      | undefined;
+    if (
+      label &&
+      (!labelBinding ||
+        labelBinding.kind === "hidden" ||
+        labelBinding.kind === "assetName")
+    ) {
+      if (binding.kind === "asset") {
+        lf.setProperties(label.id, {
+          templateBinding: { kind: "assetName", ownerId: current.id },
+          templateScope: scope,
+        });
+      } else if (binding.kind === "fixed") {
+        if (label.properties.templateScope)
+          lf.deleteProperty(label.id, "templateScope");
+        lf.setProperties(label.id, { templateBinding: { kind: "fixed" } });
+      }
+    }
+  }
+  lf.setProperties(node.id, next);
+}
 
 // 判断是否支持节点类型切换（仅资产选择器节点支持）
 const supportsTypeSwitch = computed(() => nodeType.value === "assetSelector");
@@ -67,7 +195,7 @@ const currentAssetLibrary = computed({
   get: () => selectedNode.value?.properties?.assetLibrary || "shikigami",
   set: (value) => {
     const lf = getLogicFlowInstance(logicFlowScope);
-    if (!lf || !selectedNode.value) return;
+    if (!lf || !selectedNode.value || assetLibraryLocked.value) return;
 
     lf.setProperties(selectedNode.value.id, {
       ...selectedNode.value.properties,
@@ -136,7 +264,7 @@ onBeforeUnmount(() => {
       <h3>{{ t("flow.property.title") }}</h3>
     </div>
 
-    <div v-if="!hasNodeSelected" class="no-selection">
+    <div v-if="!selectedNode" class="no-selection">
       <div class="no-selection-text">
         <p>{{ t("flow.property.empty.selectNode") }}</p>
         <p class="no-selection-tip">
@@ -150,22 +278,31 @@ onBeforeUnmount(() => {
       <el-tabs v-model="activeTab" class="property-tabs">
         <!-- 游戏属性 Tab -->
         <el-tab-pane :label="t('flow.property.tab.game')" name="game">
-          <div class="property-section">
-            <div class="section-header">
-              {{ t("flow.property.section.basic") }}
-            </div>
-            <div class="property-item">
-              <div class="property-label">
-                {{ t("flow.property.label.nodeId") }}
-              </div>
-              <div class="property-value">{{ selectedNode.id }}</div>
-            </div>
-            <div class="property-item">
-              <div class="property-label">
-                {{ t("flow.property.label.nodeType") }}
-              </div>
-              <div class="property-value">{{ nodeType }}</div>
-            </div>
+          <div
+            v-if="showFieldEditor && fieldNode"
+            :key="fieldNode.id"
+            class="property-section"
+          >
+            <TeamFieldBindingEditor
+              :node="fieldNode"
+              :occupied-resources="occupiedResources"
+              @change="setCanvasField"
+            >
+              <template v-if="showInlineTextStyle" #text-style>
+                <StylePanel :node="fieldNode" controls="text" />
+              </template>
+            </TeamFieldBindingEditor>
+            <el-button
+              v-if="previewTeamTemplate && showInlineTextStyle"
+              class="try-field"
+              plain
+              type="primary"
+              @click="previewTeamTemplate(fieldNode.id)"
+              >试套这个字段</el-button
+            >
+            <p v-if="fieldError" class="field-error" role="status">
+              {{ fieldError }}
+            </p>
           </div>
 
           <!-- 节点类型切换（仅资产选择器支持） -->
@@ -180,7 +317,9 @@ onBeforeUnmount(() => {
               <el-select
                 popper-class="onmyoji-flow-popper"
                 v-model="currentAssetLibrary"
+                :aria-label="t('flow.property.label.assetType')"
                 :placeholder="t('flow.property.placeholder.assetType')"
+                :disabled="assetLibraryLocked"
                 style="width: 100%"
               >
                 <el-option
@@ -194,8 +333,16 @@ onBeforeUnmount(() => {
           </div>
 
           <!-- 特定节点属性面板 -->
+          <details
+            v-if="showInlineTextStyle"
+            :key="`text-content-${selectedNode.id}`"
+            class="property-section panel-details"
+          >
+            <summary>{{ t("flow.text.content") }}</summary>
+            <TextPanel :node="selectedNode" />
+          </details>
           <component
-            v-if="panelComponent"
+            v-else-if="panelComponent"
             :is="panelComponent"
             :node="selectedNode"
           />
@@ -209,11 +356,27 @@ onBeforeUnmount(() => {
               </div>
             </div>
           </div>
+          <details class="property-section panel-details">
+            <summary>{{ t("flow.property.section.basic") }}</summary>
+            <dl class="node-info">
+              <div>
+                <dt>{{ t("flow.property.label.nodeType") }}</dt>
+                <dd>{{ nodeType }}</dd>
+              </div>
+              <div>
+                <dt>{{ t("flow.property.label.nodeId") }}</dt>
+                <dd>{{ selectedNode.id }}</dd>
+              </div>
+            </dl>
+          </details>
         </el-tab-pane>
 
         <!-- 图像属性 Tab -->
         <el-tab-pane :label="t('flow.property.tab.style')" name="style">
-          <StylePanel :node="selectedNode" />
+          <StylePanel
+            :node="selectedNode"
+            :controls="showInlineTextStyle ? 'appearance' : undefined"
+          />
         </el-tab-pane>
       </el-tabs>
     </div>
@@ -221,6 +384,11 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.try-field {
+  width: 100%;
+  margin-top: 10px;
+  min-height: 34px;
+}
 .property-panel {
   background-color: #f5f7fa;
   border-left: 1px solid #e4e7ed;
@@ -293,27 +461,35 @@ onBeforeUnmount(() => {
   min-height: 0;
 }
 
-.property-section {
-  margin-bottom: 20px;
-  background-color: white;
-  border-radius: 4px;
-  border: 1px solid #dcdfe6;
+.property-section,
+.property-tabs :deep(.el-tab-pane > .property-section) {
+  margin-bottom: 8px;
+  padding: 0;
+  background: var(--el-fill-color-blank, #fff);
+  border-radius: 6px;
+  border: 1px solid var(--el-border-color, #dcdfe6);
   overflow: hidden;
 }
 
-.section-header {
-  font-weight: bold;
-  padding: 10px;
-  background-color: #ecf5ff;
-  border-bottom: 1px solid #dcdfe6;
+.section-header,
+.property-tabs :deep(.property-section > .section-header) {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 8px 10px;
+  background: var(--el-fill-color-light, #f5f7fa);
+  border-bottom: 1px solid var(--el-border-color-light, #ebeef5);
 }
 
-.property-item {
-  padding: 10px;
-  border-bottom: 1px solid #f0f0f0;
+.property-item,
+.property-tabs :deep(.property-section > .property-item) {
+  margin: 0;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--el-border-color-light, #ebeef5);
 }
 
-.property-item:last-child {
+.property-item:last-child,
+.property-tabs :deep(.property-section > .property-item:last-child) {
   border-bottom: none;
 }
 
@@ -326,6 +502,69 @@ onBeforeUnmount(() => {
 .property-value {
   font-size: 14px;
   word-break: break-all;
+}
+
+.field-error {
+  margin: 0 10px 10px;
+  color: var(--el-color-danger, #f56c6c);
+  font-size: 12px;
+}
+
+.panel-details > summary {
+  padding: 8px 10px;
+  color: var(--el-text-color-primary, #303133);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.panel-details :deep(.property-section > .section-header) {
+  display: none;
+}
+
+.node-info {
+  margin: 0;
+  padding: 0 10px 8px;
+  font-size: 12px;
+}
+
+.node-info > div {
+  display: flex;
+  gap: 8px;
+  justify-content: space-between;
+  padding-block: 6px;
+  border-block-start: 1px solid var(--el-border-color-light, #ebeef5);
+}
+
+.node-info dt {
+  flex: none;
+  color: var(--el-text-color-regular, #606266);
+}
+
+.node-info dd {
+  margin: 0;
+  text-align: end;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.property-tabs :deep(.size-inputs .el-input-number) {
+  width: 100% !important;
+  min-width: 0;
+}
+
+.property-tabs :deep(.upload-row) {
+  display: grid;
+}
+
+.property-tabs :deep(.upload-input) {
+  width: 100%;
+  min-width: 0;
+}
+
+@media (max-width: 720px) {
+  .panel-details > summary {
+    padding-block: 13px;
+  }
 }
 
 .resize-handle {
