@@ -12,7 +12,6 @@ import {
   Snapshot,
   SelectionSelect,
   MiniMap,
-  Control,
   DynamicGroup,
 } from "@logicflow/extension";
 import { register } from "@logicflow/vue-node-registry";
@@ -68,6 +67,8 @@ export interface FlowEditorRuntimeOptions {
   logClipboardDebug: (stage: string, payload?: Record<string, unknown>) => void;
   applyKeyboardEnabled: (enabled: boolean) => void;
   applySelectionSelect: (enabled: boolean) => void;
+  updateHistoryAvailability: (undo: boolean, redo: boolean) => void;
+  updateZoomPercent: (scale: number) => void;
 }
 
 function registerNodes(lfInstance: LogicFlow) {
@@ -121,6 +122,8 @@ export function useFlowEditorRuntime() {
       logClipboardDebug,
       applyKeyboardEnabled,
       applySelectionSelect,
+      updateHistoryAvailability,
+      updateZoomPercent,
     } = options;
 
     lf.value = new LogicFlow({
@@ -157,8 +160,8 @@ export function useFlowEditorRuntime() {
         Snapshot,
         SelectionSelect,
         MiniMap,
-        Control,
       ],
+      disabledPlugins: ["control"],
       pluginsOptions: {
         label: {
           isMultiple: false,
@@ -247,7 +250,9 @@ export function useFlowEditorRuntime() {
           },
         },
         {
-          text: "---",
+          text: "",
+          className: "flow-menu-divider",
+          disabled: true,
         },
         {
           text: "组合 (Ctrl+G)",
@@ -262,7 +267,9 @@ export function useFlowEditorRuntime() {
           },
         },
         {
-          text: "---",
+          text: "",
+          className: "flow-menu-divider",
+          disabled: true,
         },
         {
           text: "锁定/解锁 (Ctrl+L)",
@@ -277,7 +284,9 @@ export function useFlowEditorRuntime() {
           },
         },
         {
-          text: "---",
+          text: "",
+          className: "flow-menu-divider",
+          disabled: true,
         },
         {
           text: "删除节点 (Del)",
@@ -307,6 +316,8 @@ export function useFlowEditorRuntime() {
         },
         {
           text: "提示：使用 Ctrl+V 粘贴",
+          className: "flow-menu-hint",
+          disabled: true,
         },
       ],
     });
@@ -327,7 +338,9 @@ export function useFlowEditorRuntime() {
           },
         },
         {
-          text: "---",
+          text: "",
+          className: "flow-menu-divider",
+          disabled: true,
         },
         {
           text: "锁定/解锁 (Ctrl+L)",
@@ -342,7 +355,9 @@ export function useFlowEditorRuntime() {
           },
         },
         {
-          text: "---",
+          text: "",
+          className: "flow-menu-divider",
+          disabled: true,
         },
         {
           text: "删除选中 (Del)",
@@ -411,6 +426,7 @@ export function useFlowEditorRuntime() {
 
     lfInstance.on(EventType.NODE_CLICK, ({ data }) => {
       selectedNode.value = data;
+      updateSelectedCount();
     });
 
     lfInstance.on(EventType.BLANK_CLICK, () => {
@@ -520,7 +536,11 @@ export function useFlowEditorRuntime() {
       scheduleGroupRuleValidation();
       emitGraphDataChange();
     });
-    lfInstance.on(EventType.HISTORY_CHANGE, () => {
+    lfInstance.on(EventType.GRAPH_TRANSFORM, ({ transform }) => {
+      updateZoomPercent(transform.SCALE_X);
+    });
+    lfInstance.on(EventType.HISTORY_CHANGE, ({ data }) => {
+      updateHistoryAvailability(data.undoAble, data.redoAble);
       const nodes = (lfInstance.graphModel?.nodes || []) as BaseNodeModel[];
       nodes.forEach((node) => {
         if (node.type === "assetSelector") {

@@ -144,92 +144,84 @@ const handleEffectChange = (effect: ImageDisplayEffect) => {
 </script>
 
 <template>
-  <div class="property-section">
-    <div class="section-header">{{ t("flow.image.title") }}</div>
+  <section class="property-section">
+    <h4 class="section-header">{{ t("flow.image.title") }}</h4>
 
     <div class="property-item">
       <div class="property-label">{{ t("flow.image.url") }}</div>
-      <div class="property-value">
-        <el-input
-          v-model="imageForm.url"
-          size="small"
-          :placeholder="t('flow.image.urlPlaceholder')"
-          style="width: 100%"
-          @change="handleImageUrlChange"
-        />
-      </div>
+      <el-input
+        v-model="imageForm.url"
+        size="small"
+        :aria-label="t('flow.image.url')"
+        :placeholder="t('flow.image.urlPlaceholder')"
+        @change="handleImageUrlChange"
+      />
     </div>
 
     <div class="property-item">
       <div class="property-label">{{ t("flow.image.upload") }}</div>
-      <div class="property-value upload-row">
-        <input
-          class="upload-input"
-          type="file"
-          accept="image/*"
-          @change="handleImageUpload"
+      <input
+        class="upload-input"
+        type="file"
+        accept="image/*"
+        :aria-label="t('flow.image.upload')"
+        @change="handleImageUpload"
+      />
+    </div>
+
+    <label class="property-item property-item--inline">
+      <span class="property-label">{{ t("flow.image.fit") }}</span>
+      <el-select
+        popper-class="onmyoji-flow-popper"
+        v-model="imageForm.fit"
+        size="small"
+        @change="handleFitChange"
+      >
+        <el-option :label="t('flow.image.fit.contain')" value="contain" />
+        <el-option :label="t('flow.image.fit.cover')" value="cover" />
+        <el-option :label="t('flow.image.fit.fill')" value="fill" />
+      </el-select>
+    </label>
+
+    <div v-if="!isTeamQr" class="property-item property-item--inline">
+      <div class="property-label">{{ t("flow.image.effect") }}</div>
+      <el-select
+        :model-value="imageForm.effect"
+        :aria-label="t('flow.image.effect')"
+        popper-class="onmyoji-flow-popper"
+        size="small"
+        @change="handleEffectChange"
+      >
+        <el-option :label="t('flow.image.effect.plain')" value="plain" />
+        <el-option
+          v-for="effect in IMAGE_EFFECTS"
+          :key="effect"
+          :label="t(`flow.image.effect.${effect}`)"
+          :value="effect"
         />
-        <span class="upload-hint">{{ t("flow.image.uploadHint") }}</span>
-      </div>
+      </el-select>
     </div>
 
     <div class="property-item">
-      <div class="property-label">{{ t("flow.image.fit") }}</div>
-      <div class="property-value">
-        <el-select
-          popper-class="onmyoji-flow-popper"
-          v-model="imageForm.fit"
-          size="small"
-          style="width: 100%"
-          @change="handleFitChange"
-        >
-          <el-option :label="t('flow.image.fit.contain')" value="contain" />
-          <el-option :label="t('flow.image.fit.cover')" value="cover" />
-          <el-option :label="t('flow.image.fit.fill')" value="fill" />
-        </el-select>
-      </div>
-    </div>
-
-    <div v-if="!isTeamQr" class="property-item">
-      <div class="property-label">{{ t("flow.image.effect") }}</div>
-      <div class="property-value">
-        <el-select
-          :model-value="imageForm.effect"
-          :aria-label="t('flow.image.effect')"
-          popper-class="onmyoji-flow-popper"
-          size="small"
-          style="width: 100%"
-          @change="handleEffectChange"
-        >
-          <el-option :label="t('flow.image.effect.plain')" value="plain" />
-          <el-option
-            v-for="effect in IMAGE_EFFECTS"
-            :key="effect"
-            :label="t(`flow.image.effect.${effect}`)"
-            :value="effect"
-          />
-        </el-select>
-      </div>
-    </div>
-
-    <div class="property-item size-item">
       <div class="property-label">{{ t("flow.image.size") }}</div>
-      <div class="property-value size-inputs">
+      <div class="property-pair">
         <el-input-number
           v-model="imageForm.width"
+          :aria-label="t('nodeSize.width')"
           :min="40"
           :max="4096"
           size="small"
-          style="width: 120px"
+          controls-position="right"
           @change="handleSizeChange"
         />
-        <span class="size-divider">×</span>
+        <span aria-hidden="true">×</span>
         <el-input-number
           v-model="imageForm.height"
+          :aria-label="t('nodeSize.height')"
           :min="40"
           :max="4096"
           size="small"
-          style="width: 120px"
+          controls-position="right"
           @change="handleSizeChange"
         />
       </div>
@@ -237,51 +229,38 @@ const handleEffectChange = (effect: ImageDisplayEffect) => {
 
     <div v-if="imageForm.url" class="property-item">
       <div class="property-label">{{ t("flow.image.preview") }}</div>
-      <div class="property-value image-preview">
+      <div class="image-preview">
         <img :src="imageForm.url" :alt="t('flow.image.previewAlt')" />
       </div>
     </div>
-  </div>
+  </section>
 </template>
 
 <style scoped>
-.property-value.upload-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  text-align: left;
-}
-
 .upload-input {
-  flex: 1;
+  width: 100%;
+  min-width: 0;
+  color: var(--el-text-color-regular, #606266);
+  font: inherit;
 }
 
-.upload-hint {
-  color: #909399;
-  font-size: 12px;
-}
-
-.size-item .property-value {
-  text-align: left;
-}
-
-.size-inputs {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.size-divider {
-  color: #909399;
-  font-size: 12px;
+.upload-input::file-selector-button {
+  height: var(--flow-control, 28px);
+  margin-inline-end: 8px;
+  padding-inline: 8px;
+  border: 1px solid var(--el-border-color, #dcdfe6);
+  border-radius: var(--flow-radius, 5px);
+  background: var(--el-fill-color-blank, #fff);
+  color: var(--el-text-color-primary, #303133);
+  font: inherit;
+  cursor: pointer;
 }
 
 .image-preview {
-  border: 1px solid #ebeef5;
-  border-radius: 4px;
-  padding: 6px;
-  background: #fafafa;
-  text-align: center;
+  border: 1px solid var(--el-border-color-light, #ebeef5);
+  border-radius: var(--flow-radius, 5px);
+  padding: 4px;
+  background: var(--el-fill-color-light, #f5f7fa);
 }
 
 .image-preview img {

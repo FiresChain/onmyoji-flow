@@ -180,6 +180,19 @@ describe("useToolbarRuleManagement", () => {
     );
   });
 
+  it("adds rules only after committing the editor and discards canceled drafts", () => {
+    const { composable } = createContext();
+    const rules = composable.ruleConfigDraft.value.expressionRules;
+    const before = rules.length;
+    composable.addExpressionRule();
+    composable.cancelRuleEditor();
+    expect(rules).toHaveLength(before);
+    composable.addExpressionRule();
+    composable.ruleEditorDraft.value!.message = "新提示";
+    composable.saveRuleEditor();
+    expect(rules).toHaveLength(before + 1);
+    expect(rules[before].message).toBe("新提示");
+  });
   it("rule editor keeps validation before save behavior", () => {
     const context = createContext();
 

@@ -2,6 +2,8 @@
 import { mount } from "@vue/test-utils";
 import { defineComponent, h, ref } from "vue";
 import Toolbar from "@/components/Toolbar.vue";
+import { readNodeCreateSizeConfig } from "@/utils/nodeCreateSizeConfig";
+import TeamTemplateDialogs from "@/components/templates/TeamTemplateDialogs.vue";
 import zhMessages from "@/locales/zh.json";
 const wiringSpies = vi.hoisted(() => ({
   handleExport: vi.fn(),
@@ -18,8 +20,7 @@ const wiringSpies = vi.hoisted(() => ({
   handleClearCanvas: vi.fn(),
   showUpdateLog: vi.fn(),
   showFeedbackForm: vi.fn(),
-  openWatermarkDialog: vi.fn(),
-  mountDialogState: vi.fn(),
+  openPreferences: vi.fn(),
   mountAssetManagement: vi.fn(),
   disposeAssetManagement: vi.fn(),
 }));
@@ -158,23 +159,34 @@ vi.mock("@/components/composables/useToolbarWorkspaceCommands", () => ({
   })),
 }));
 
-vi.mock("@/components/composables/useToolbarDialogState", () => ({
-  useToolbarDialogState: vi.fn(() => ({
-    watermark: ref({
-      text: "示例水印",
-      fontSize: 30,
-      color: "rgba(184, 184, 184, 0.3)",
-      angle: -20,
-      rows: 1,
-      cols: 1,
-    }),
-    showUpdateLog: wiringSpies.showUpdateLog,
-    showFeedbackForm: wiringSpies.showFeedbackForm,
-    openWatermarkDialog: wiringSpies.openWatermarkDialog,
-    applyWatermarkSettings: vi.fn(),
-    mountDialogState: wiringSpies.mountDialogState,
-  })),
-}));
+vi.mock(
+  "@/components/composables/useToolbarDialogState",
+  async (importOriginal) => {
+    const { useToolbarDialogState } =
+      await importOriginal<
+        typeof import("@/components/composables/useToolbarDialogState")
+      >();
+    return {
+      useToolbarDialogState: (
+        options: Parameters<typeof useToolbarDialogState>[0],
+      ) => {
+        const commands = useToolbarDialogState(options);
+        return {
+          ...commands,
+          showUpdateLog: () => {
+            wiringSpies.showUpdateLog();
+            commands.showUpdateLog();
+          },
+          showFeedbackForm: wiringSpies.showFeedbackForm,
+          openPreferences: () => {
+            wiringSpies.openPreferences();
+            commands.openPreferences();
+          },
+        };
+      },
+    };
+  },
+);
 
 const ElButtonStub = defineComponent({
   name: "ElButton",
@@ -182,6 +194,28 @@ const ElButtonStub = defineComponent({
   setup(_, { emit, slots }) {
     return () =>
       h("button", { onClick: () => emit("click") }, slots.default?.());
+  },
+});
+
+const ElDropdownStub = defineComponent({
+  name: "ElDropdown",
+  setup(_, { slots }) {
+    return () => h("div", [slots.default?.(), slots.dropdown?.()]);
+  },
+});
+
+const ElDropdownMenuStub = defineComponent({
+  name: "ElDropdownMenu",
+  setup(_, { slots }) {
+    return () => h("ul", slots.default?.());
+  },
+});
+
+const ElDropdownItemStub = defineComponent({
+  name: "ElDropdownItem",
+  emits: ["click"],
+  setup(_, { emit, slots }) {
+    return () => h("li", { onClick: () => emit("click") }, slots.default?.());
   },
 });
 
@@ -1990,6 +2024,7 @@ const ElFormItemStub = defineComponent({
 });
 
 const createWrapper = (options?: {
+  isEmbed?: boolean;
   footerNoise?: boolean;
   mixedStructuralNoise?: boolean;
   slotWrapperStructuralNoise?: boolean;
@@ -2033,8 +2068,12 @@ const createWrapper = (options?: {
                               ? ElDialogWithFooterNoiseStub
                               : ElDialogStub;
   return mount(Toolbar, {
+    props: { isEmbed: options?.isEmbed },
     global: {
       stubs: {
+        ElDropdown: ElDropdownStub,
+        ElDropdownMenu: ElDropdownMenuStub,
+        ElDropdownItem: ElDropdownItemStub,
         "el-button": ElButtonStub,
         "el-switch": true,
         "el-slider": true,
@@ -2072,6 +2111,14 @@ const findButtonByText = (
     .findAll("button")
     .find((item) => item.text().trim() === buttonText);
 };
+
+const findMenuItemByText = (
+  wrapper: ReturnType<typeof createWrapper>,
+  menuItemText: string,
+) =>
+  wrapper
+    .findAll(".toolbar-actions li")
+    .find((item) => item.text().trim() === menuItemText);
 
 const getImportDialogScope = (
   wrapper: ReturnType<typeof createWrapper>,
@@ -2194,6 +2241,7 @@ type ToolbarVm = {
   teamCodeValidationEnabled: boolean;
   state: {
     showImportDialog: boolean;
+    showUpdateLogDialog: boolean;
   };
   $nextTick: () => Promise<void>;
 };
@@ -2253,11 +2301,10 @@ describe("toolbar wiring regression", () => {
     logicFlowMock.current = null;
   });
 
-  it("keeps lifecycle mount/dispose wiring for asset and dialog composables", () => {
+  it("keeps lifecycle mount/dispose wiring for the asset composable", () => {
     const wrapper = createWrapper();
 
     expect(wiringSpies.mountAssetManagement).toHaveBeenCalledTimes(1);
-    expect(wiringSpies.mountDialogState).toHaveBeenCalledTimes(1);
     expect(wiringSpies.disposeAssetManagement).toHaveBeenCalledTimes(0);
 
     wrapper.unmount();
@@ -2277,23 +2324,31 @@ describe("toolbar wiring regression", () => {
       const topLevel = wrapper
         .findAll(".toolbar-actions > button")
         .map((b) => b.text().trim());
-      expect(topLevel).toContain("阵容码出图");
+      expect(topLevel).not.toContain("阵容码出图");
       expect(topLevel).not.toContain("保存为模板");
       expect(topLevel).not.toContain("阵容模板");
-      await clickButtonByText("导入");
-      expect(wiringSpies.openImportDialog).toHaveBeenCalledTimes(1);
+      const vm = wrapper.vm as unknown as ToolbarVm;
+      expect(vm.state.showUpdateLogDialog).toBe(false);
+      expect(wrapper.find(".team-import-dialog").exists()).toBe(false);
+      expect(findMenuItemByText(wrapper, "导入")).toBeUndefined();
+      const importWorkspace = findMenuItemByText(wrapper, "导入工作区 JSON");
+      expect(importWorkspace).toBeDefined();
+      await importWorkspace!.trigger("click");
+      expect(wiringSpies.triggerJsonFileImport).toHaveBeenCalledTimes(1);
+      expect(wiringSpies.openImportDialog).not.toHaveBeenCalled();
+      expect(vm.state.showImportDialog).toBe(false);
 
-      await clickButtonByText("导出");
+      await findMenuItemByText(wrapper, "导出工作区 JSON")!.trigger("click");
       expect(wiringSpies.handleExport).toHaveBeenCalledTimes(1);
 
-      await clickButtonByText("数据预览");
+      await findMenuItemByText(wrapper, "数据预览")!.trigger("click");
       expect(wiringSpies.handlePreviewData).toHaveBeenCalledTimes(1);
 
-      await clickButtonByText("准备截图");
+      await clickButtonByText("导出图片");
       expect(wiringSpies.prepareCapture).toHaveBeenCalledTimes(1);
 
-      await clickButtonByText("设置水印");
-      expect(wiringSpies.openWatermarkDialog).toHaveBeenCalledTimes(1);
+      await clickButtonByText("设置");
+      expect(wiringSpies.openPreferences).toHaveBeenCalledTimes(1);
 
       await clickButtonByText("素材管理");
       expect(wiringSpies.openAssetManager).toHaveBeenCalledTimes(1);
@@ -2301,24 +2356,64 @@ describe("toolbar wiring regression", () => {
       await clickButtonByText("规则管理");
       expect(wiringSpies.openRuleManager).toHaveBeenCalledTimes(1);
 
-      await clickButtonByText("加载样例");
+      await findMenuItemByText(wrapper, "加载样例")!.trigger("click");
       expect(wiringSpies.loadExample).toHaveBeenCalledTimes(1);
 
-      await clickButtonByText("更新日志");
+      const updateLog = findMenuItemByText(wrapper, "更新日志");
+      expect(updateLog).toBeDefined();
+      await updateLog!.trigger("click");
       expect(wiringSpies.showUpdateLog).toHaveBeenCalledTimes(1);
+      expect(vm.state.showUpdateLogDialog).toBe(true);
 
-      await clickButtonByText("问题反馈");
+      await findMenuItemByText(wrapper, "问题反馈")!.trigger("click");
       expect(wiringSpies.showFeedbackForm).toHaveBeenCalledTimes(1);
 
-      await clickButtonByText("重置工作区");
+      await findMenuItemByText(wrapper, "重置工作区")!.trigger("click");
       expect(wiringSpies.handleResetWorkspace).toHaveBeenCalledTimes(1);
 
-      await clickButtonByText("清空画布");
+      await findMenuItemByText(wrapper, "清空画布")!.trigger("click");
       expect(wiringSpies.handleClearCanvas).toHaveBeenCalledTimes(1);
     } finally {
       wrapper.unmount();
     }
   }, 10_000);
+
+  it("passes the selected template to the standalone editor", async () => {
+    const wrapper = createWrapper();
+    try {
+      const templateMenuItem = findMenuItemByText(wrapper, "阵容模板");
+      expect(templateMenuItem).toBeDefined();
+      await templateMenuItem!.trigger("click");
+      const dialog = wrapper.getComponent(TeamTemplateDialogs);
+      const controller = dialog.props("controller");
+      const template = controller.templates.value[1];
+      controller.chooseForImport(template.id);
+      dialog.vm.$emit("use-template");
+      await wrapper.vm.$nextTick();
+
+      expect(wrapper.emitted("use-template")).toEqual([[template]]);
+      expect(wiringSpies.openImportDialog).not.toHaveBeenCalled();
+      expect(wrapper.find(".team-import-dialog").exists()).toBe(false);
+    } finally {
+      wrapper.unmount();
+    }
+  });
+
+  it("keeps the direct team-code action in the embedded editor", async () => {
+    const wrapper = createWrapper({ isEmbed: true });
+    try {
+      const teamCodeButton = findButtonByText(wrapper, "阵容码出图");
+      expect(teamCodeButton).toBeDefined();
+      await teamCodeButton!.trigger("click");
+      const vm = wrapper.vm as unknown as ToolbarVm;
+      expect(wiringSpies.openImportDialog).toHaveBeenCalledTimes(1);
+      expect(vm.state.showImportDialog).toBe(true);
+      expect(vm.importSource).toBe("teamCode");
+      expect(findMenuItemByText(wrapper, "导入工作区 JSON")).toBeUndefined();
+    } finally {
+      wrapper.unmount();
+    }
+  });
 
   it("applies theme to current canvas and syncs refreshed graph data", async () => {
     vi.useFakeTimers();
@@ -2376,10 +2471,12 @@ describe("toolbar wiring regression", () => {
 
       const wrapper = createWrapper();
       const vm = wrapper.vm as unknown as ToolbarVm & {
-        applyThemeToCurrentCanvas: () => void;
+        applyThemeToCurrentCanvas: (
+          config: ReturnType<typeof readNodeCreateSizeConfig>,
+        ) => void;
       };
 
-      vm.applyThemeToCurrentCanvas();
+      vm.applyThemeToCurrentCanvas(readNodeCreateSizeConfig());
 
       expect(logicFlowInstance.setProperties).toHaveBeenCalled();
       expect(toolbarStoreMock.updateTab).toHaveBeenCalledWith("file-1");
@@ -2395,10 +2492,10 @@ describe("toolbar wiring regression", () => {
   });
 
   it("keeps import dialog wiring stable across repeated open-switch-close cycles", async () => {
-    const wrapper = createWrapper();
+    const wrapper = createWrapper({ isEmbed: true });
     const vm = wrapper.vm as unknown as ToolbarVm;
 
-    const importButton = findButtonByText(wrapper, "导入");
+    const importButton = findMenuItemByText(wrapper, "导入");
     expect(importButton).toBeTruthy();
     let importButtonTriggerCount = 0;
 
@@ -2446,9 +2543,9 @@ describe("toolbar wiring regression", () => {
   });
 
   it("keeps import source-toggle visibility and command counts stable without drift", async () => {
-    const wrapper = createWrapper();
+    const wrapper = createWrapper({ isEmbed: true });
     const vm = wrapper.vm as unknown as ToolbarVm;
-    const importButton = findButtonByText(wrapper, "导入");
+    const importButton = findMenuItemByText(wrapper, "导入");
     expect(importButton).toBeTruthy();
 
     let importTriggerCount = 0;
@@ -2569,9 +2666,9 @@ describe("toolbar wiring regression", () => {
   });
 
   it("keeps import-dialog structural anchor exclusive and command counts aligned under footer-noise reopen cycles", async () => {
-    const wrapper = createWrapper({ footerNoise: true });
+    const wrapper = createWrapper({ isEmbed: true, footerNoise: true });
     const vm = wrapper.vm as unknown as ToolbarVm;
-    const importButton = findButtonByText(wrapper, "导入");
+    const importButton = findMenuItemByText(wrapper, "导入");
     expect(importButton).toBeTruthy();
 
     let expectedOpenCount = 0;
@@ -2630,9 +2727,12 @@ describe("toolbar wiring regression", () => {
   });
 
   it("keeps import-dialog scope anchoring and command counts aligned under mixed structural-noise reopen cycles", async () => {
-    const wrapper = createWrapper({ mixedStructuralNoise: true });
+    const wrapper = createWrapper({
+      isEmbed: true,
+      mixedStructuralNoise: true,
+    });
     const vm = wrapper.vm as unknown as ToolbarVm;
-    const importButton = findButtonByText(wrapper, "导入");
+    const importButton = findMenuItemByText(wrapper, "导入");
     expect(importButton).toBeTruthy();
 
     expect(wrapper.findAll(".dialog-footer-noise").length).toBeGreaterThan(1);

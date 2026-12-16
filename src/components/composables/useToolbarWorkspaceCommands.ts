@@ -6,6 +6,7 @@ type MessageType = "success" | "warning" | "info" | "error";
 type ShowMessage = (type: MessageType, message: string) => void;
 
 interface ToolbarWorkspaceFileLike {
+  teamOutput?: import("@/types/dojo").DojoProject;
   graphRawData?: unknown;
   transform?: {
     SCALE_X: number;
@@ -107,6 +108,14 @@ export function useToolbarWorkspaceCommands(
         }
 
         if (activeFile) {
+          if (activeFile.teamOutput)
+            activeFile.teamOutput = {
+              ...activeFile.teamOutput,
+              entries: [],
+              origin: undefined,
+              title: "",
+              note: "",
+            };
           activeFile.graphRawData = { nodes: [], edges: [] };
           activeFile.transform = {
             SCALE_X: 1,

@@ -1,28 +1,34 @@
 import { reactive } from "vue";
 
 interface ToolbarDialogStateLike {
-  showWatermarkDialog: boolean;
+  showPreferences: boolean;
   showUpdateLogDialog: boolean;
   showFeedbackFormDialog: boolean;
 }
 
 interface UseToolbarDialogStateOptions {
   state: ToolbarDialogStateLike;
-  isEmbed: boolean;
-  currentAppVersion: string;
 }
 
 export function useToolbarDialogState(options: UseToolbarDialogStateOptions) {
-  const { state, isEmbed, currentAppVersion } = options;
+  const { state } = options;
+
+  function readNumber(key: string, fallback: number, min: number, max: number) {
+    const raw = localStorage.getItem("watermark." + key);
+    const value = Number(raw);
+    return raw?.trim() && Number.isFinite(value) && value >= min && value <= max
+      ? Math.round(value)
+      : fallback;
+  }
 
   const watermark = reactive({
     text: localStorage.getItem("watermark.text") ?? "",
-    fontSize: Number(localStorage.getItem("watermark.fontSize")) || 30,
+    fontSize: readNumber("fontSize", 30, 10, 100),
     color:
       localStorage.getItem("watermark.color") || "rgba(184, 184, 184, 0.3)",
-    angle: Number(localStorage.getItem("watermark.angle")) || -20,
-    rows: Number(localStorage.getItem("watermark.rows")) || 1,
-    cols: Number(localStorage.getItem("watermark.cols")) || 1,
+    angle: readNumber("angle", -20, -90, 90),
+    rows: readNumber("rows", 1, 1, 10),
+    cols: readNumber("cols", 1, 1, 10),
   });
 
   const showUpdateLog = () => {
@@ -33,8 +39,8 @@ export function useToolbarDialogState(options: UseToolbarDialogStateOptions) {
     state.showFeedbackFormDialog = !state.showFeedbackFormDialog;
   };
 
-  const openWatermarkDialog = () => {
-    state.showWatermarkDialog = true;
+  const openPreferences = () => {
+    state.showPreferences = true;
   };
 
   const applyWatermarkSettings = () => {
@@ -44,27 +50,14 @@ export function useToolbarDialogState(options: UseToolbarDialogStateOptions) {
     localStorage.setItem("watermark.angle", String(watermark.angle));
     localStorage.setItem("watermark.rows", String(watermark.rows));
     localStorage.setItem("watermark.cols", String(watermark.cols));
-    state.showWatermarkDialog = false;
-  };
-
-  const mountDialogState = () => {
-    if (isEmbed) {
-      return;
-    }
-
-    const lastVersion = localStorage.getItem("appVersion");
-    if (lastVersion !== currentAppVersion) {
-      state.showUpdateLogDialog = true;
-      localStorage.setItem("appVersion", currentAppVersion);
-    }
+    state.showPreferences = false;
   };
 
   return {
     watermark,
     showUpdateLog,
     showFeedbackForm,
-    openWatermarkDialog,
+    openPreferences,
     applyWatermarkSettings,
-    mountDialogState,
   };
 }

@@ -1,3 +1,4 @@
+import { useSnapshotPreview, type CapturedCanvas } from "./useSnapshotPreview";
 import { getLogicFlowInstance, type LogicFlowScope } from "@/ts/useLogicFlow";
 import {
   convertTeamCodeToRootDocument,
@@ -17,6 +18,8 @@ import {
   pastedTeamImages,
   readTeamCodeClipboard,
 } from "@/utils/teamCodeClipboard";
+import { adaptTeamCodeDocument } from "@/utils/teamTemplateImport";
+import { createTeamVideoCover } from "@/utils/teamVideoCover";
 import { cloneTemplateValue } from "@/utils/teamTemplate";
 import {
   setCardTitle,
@@ -24,6 +27,15 @@ import {
   type TeamBatchEntry,
 } from "@/utils/teamCardLayout";
 import type LogicFlow from "@logicflow/core";
+import {
+  isOutputPaper,
+  isVisibleOutputPaper,
+  sheetRects,
+  renderSheetPages,
+  sheetZipFilename,
+  exportSheetZip,
+  type PageRect,
+} from "@/utils/linkedPageExport";
 import type { TeamTemplateData } from "@/types/teamTemplate";
 import type { GraphDocument, RootDocument } from "@/ts/schema";
 
@@ -80,6 +92,7 @@ interface UseToolbarImportExportCommandsOptions {
     code: string,
   ) => PreparedImport | Promise<PreparedImport>;
   teamCodePreviewStyle?: () => unknown;
+  videoCover?: () => Parameters<typeof createTeamVideoCover>[1] | undefined;
   state: ToolbarImportExportState;
   filesStore: ToolbarFilesStoreLike;
   logicFlowScope: LogicFlowScope;
@@ -139,53 +152,49 @@ const withDynamicGroupsHiddenForSnapshot = async <T>(
   }
 };
 
-const addWatermarkToImage = (base64: string, watermark: WatermarkSettings) => {
+function paintWatermark(
+  ctx: CanvasRenderingContext2D,
+  watermark: WatermarkSettings,
+) {
+  if (!watermark.text) return;
+  const canvas = ctx.canvas;
   const rows = Math.max(1, Number(watermark.rows) || 1);
   const cols = Math.max(1, Number(watermark.cols) || 1);
   const angle = (Number(watermark.angle) * Math.PI) / 180;
 
-  return new Promise<string>((resolve, reject) => {
-    const img = new Image();
-    img.onload = () => {
-      const canvas = document.createElement("canvas");
-      const ctx = canvas.getContext("2d");
-      canvas.width = img.width;
-      canvas.height = img.height;
+  ctx.font = `${watermark.fontSize}px sans-serif`;
+  ctx.fillStyle = watermark.color;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
 
-      if (!ctx) {
-        reject(new Error("无法创建画布上下文"));
-        return;
-      }
+  const rowStep = canvas.height / rows;
+  const colStep = canvas.width / cols;
 
-      ctx.drawImage(img, 0, 0);
-      ctx.font = `${watermark.fontSize}px sans-serif`;
-      ctx.fillStyle = watermark.color;
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
+  for (let row = 0; row < rows; row += 1) {
+    for (let col = 0; col < cols; col += 1) {
+      const x = (col + 0.5) * colStep;
+      const y = (row + 0.5) * rowStep;
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(angle);
+      ctx.fillText(watermark.text, 0, 0);
+      ctx.restore();
+    }
+  }
+}
 
-      const rowStep = canvas.height / rows;
-      const colStep = canvas.width / cols;
-
-      for (let row = 0; row < rows; row += 1) {
-        for (let col = 0; col < cols; col += 1) {
-          const x = (col + 0.5) * colStep;
-          const y = (row + 0.5) * rowStep;
-          ctx.save();
-          ctx.translate(x, y);
-          ctx.rotate(angle);
-          ctx.fillText(watermark.text, 0, 0);
-          ctx.restore();
-        }
-      }
-
-      resolve(canvas.toDataURL("image/png"));
-    };
-    img.onerror = () => reject(new Error("快照加载失败"));
-    img.src = base64;
-  });
+const addWatermarkToImage = (
+  base64: string,
+  watermark: WatermarkSettings,
+  sheetBounds?: { width: number; height: number },
+  pages: PageRect[] = [{ left: 0, top: 0, right: 1, bottom: 1 }],
+) => {
+  return renderSheetPages(base64, pages, sheetBounds, (ctx) =>
+    paintWatermark(ctx, watermark),
+  );
 };
 
-function renderWithLayers(lf: LogicFlow, graph: GraphDocument) {
+export function renderWithLayers(lf: LogicFlow, graph: GraphDocument) {
   lf.render(graph as Parameters<LogicFlow["render"]>[0]);
   for (const node of graph.nodes) {
     if (node.zIndex != null)
@@ -193,7 +202,7 @@ function renderWithLayers(lf: LogicFlow, graph: GraphDocument) {
   }
 }
 
-function focusImportedCards(
+export function focusImportedCards(
   lf: LogicFlow,
   box: ReturnType<typeof stackTeamCards>["addedBounds"],
 ) {
@@ -277,8 +286,12 @@ export function useToolbarImportExportCommands(
   });
   if (getCurrentScope()) onScopeDispose(resetTeamImport);
 
-  const captureLogicFlowSnapshot = async () => {
-    const logicFlowInstance = getLogicFlowInstance(logicFlowScope) as any;
+  const captureLogicFlowSnapshot = async (
+    logicFlowInstance: any,
+  ): Promise<CapturedCanvas | null> => {
+    let pageRects: PageRect[] = [];
+    let continuousSnapshot = false;
+    let coverSnapshot = false;
     if (
       !logicFlowInstance ||
       typeof logicFlowInstance.getSnapshotBase64 !== "function"
@@ -287,21 +300,60 @@ export function useToolbarImportExportCommands(
       return null;
     }
 
+    let sheetBounds: DOMRect | undefined;
+    let dojoPages = false;
     const snapshotResult =
       await withDynamicGroupsHiddenForSnapshot<SnapshotResult>(
         logicFlowInstance,
-        () =>
-          logicFlowInstance.getSnapshotBase64(undefined, undefined, {
-            fileType: "png",
-            backgroundColor: "#ffffff",
-            partial: false,
-            // Full-bleed posters already include the outer margin in the paper node.
-            padding: logicFlowInstance.graphModel?.nodes?.some(
-              (node: any) => node.properties?.templateBinding?.kind === "guide",
-            )
-              ? 0
-              : 20,
-          }),
+        async () => {
+          const graph = logicFlowInstance.graphModel;
+          const nodes = graph?.nodes ?? [];
+          const papers = nodes.filter(isOutputPaper);
+          const hasPaper = papers.length > 0;
+          const fullBleed =
+            hasPaper ||
+            nodes.some(
+              (node: GraphDocument["nodes"][number]) =>
+                node.properties?.templateBinding?.kind === "guide",
+            );
+          const image = await logicFlowInstance.getSnapshotBase64(
+            undefined,
+            undefined,
+            {
+              fileType: "png",
+              backgroundColor: "#ffffff",
+              partial: false,
+              padding: fullBleed ? 0 : 20,
+            },
+          );
+          if (hasPaper) {
+            const visiblePapers = papers.filter(isVisibleOutputPaper);
+            dojoPages =
+              visiblePapers.length > 0 &&
+              visiblePapers.every(
+                (paper: { id: string }) =>
+                  paper.id.startsWith("linkedPaper_") &&
+                  !paper.id.startsWith("linkedPaper_long_"),
+              );
+            continuousSnapshot =
+              visiblePapers.length === 1 &&
+              visiblePapers[0].id.startsWith("linkedPaper_long_");
+            const base = graph.rootEl?.querySelector(".lf-base");
+            if (base?.getBBox) {
+              sheetBounds = base.getBBox();
+              pageRects = sheetRects(visiblePapers, sheetBounds);
+              const page = pageRects[0];
+              coverSnapshot =
+                pageRects.length === 1 &&
+                visiblePapers[0].id.startsWith("videoCover_") &&
+                page.left === 0 &&
+                page.top === 0 &&
+                page.right === 1 &&
+                page.bottom === 1;
+            }
+          }
+          return image;
+        },
       );
 
     const base64 =
@@ -313,31 +365,65 @@ export function useToolbarImportExportCommands(
       return null;
     }
 
-    return addWatermarkToImage(base64, watermark);
+    if (dojoPages && !pageRects.length) throw new Error("无法读取分页边界");
+    return {
+      images: await addWatermarkToImage(
+        base64,
+        watermark,
+        sheetBounds,
+        dojoPages ? pageRects : undefined,
+      ),
+      paged: dojoPages,
+      continuous: continuousSnapshot,
+      cover: coverSnapshot,
+    };
   };
 
-  const prepareCapture = async () => {
-    try {
-      const image = await captureLogicFlowSnapshot();
-      if (!image) return;
-      state.previewImage = image;
-      state.previewVisible = true;
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      showMessage("error", `截图失败: ${message}`);
-    }
-  };
-
-  const downloadImage = () => {
-    if (state.previewImage) {
+  const snapshot = useSnapshotPreview(
+    state,
+    filesStore,
+    async (graph) => {
+      if (!graph)
+        return captureLogicFlowSnapshot(getLogicFlowInstance(logicFlowScope));
+      const { withSnapshotGraph } = await import("@/utils/withSnapshotGraph");
+      return withSnapshotGraph(graph, captureLogicFlowSnapshot);
+    },
+    (message) => showMessage("error", message),
+    () =>
+      getLogicFlowInstance(logicFlowScope)?.graphModel?.nodes?.some(
+        (n) => n.visible !== false && n.type !== "dynamic-group",
+      ) ?? true,
+  );
+  const prepareCapture = snapshot.open;
+  const downloadPages = async () => {
+    if (
+      !state.previewImage ||
+      (!snapshot.multiple.value && snapshot.count.value <= 1)
+    )
+      return;
+    await snapshot.run("打包", async () => {
+      const entries = await snapshot.archive();
+      if (!entries.length || !state.previewVisible) return;
+      const archive = await exportSheetZip(entries);
+      if (!state.previewVisible) return;
       const link = document.createElement("a");
-      link.href = state.previewImage;
-      link.download = "screenshot.png";
+      const url = URL.createObjectURL(archive);
+      link.href = url;
+      link.download = sheetZipFilename(
+        snapshot.chosen.value.map((tab) => tab.name),
+      );
       link.click();
-      state.previewVisible = false;
-    }
+      window.setTimeout(() => URL.revokeObjectURL(url), 30000);
+    });
   };
-
+  const downloadImage = () => {
+    if (!state.previewImage || snapshot.busy.value) return;
+    const link = document.createElement("a");
+    link.href = state.previewImage;
+    link.download = snapshot.imageFilename.value;
+    link.click();
+    if (snapshot.count.value <= 1) state.previewVisible = false;
+  };
   const handleClose = (done: () => void) => {
     state.previewImage = null;
     done();
@@ -449,7 +535,21 @@ export function useToolbarImportExportCommands(
     return response;
   };
 
-  const prepareCard = async ({ source, code }: TeamBatchEntry) => {
+  const prepareCard = async ({ source, code, title }: TeamBatchEntry) => {
+    const cover = options.videoCover?.();
+    if (cover) {
+      const { data } = adaptTeamCodeDocument(source, code);
+      return {
+        graph: createTeamVideoCover(data, {
+          ...cover,
+          title: title?.trim() || cover.title,
+        }),
+        name:
+          title?.trim() || cover.title?.trim() || data.teamName || "阵容封面",
+        warnings: [] as string[],
+        comparisonData: undefined,
+      };
+    }
     const prepared = await options.prepareTeamCodeImport?.(source, code);
     const doc = (prepared?.rootDocument ?? source) as RootDocument;
     const file = doc?.fileList?.[0];
@@ -529,13 +629,25 @@ export function useToolbarImportExportCommands(
       } = await prepareCard(entry);
       name ||= cardName;
       const title = entry.title;
-      if (title?.trim()) {
+      if (!options.videoCover?.() && title?.trim()) {
         const edited = cloneTemplateValue(card);
         setCardTitle(edited, title.trim());
         cards.push(edited);
       } else cards.push(card);
       cardWarnings.forEach((w) => warnings.add(w));
     }
+    return placeCards(cards, name, warnings, activeId, newTab, isCurrent);
+  };
+
+  const placeCards = async (
+    cards: GraphDocument[],
+    name: string,
+    warnings: Set<string>,
+    activeId: string,
+    newTab: boolean,
+    isCurrent: () => boolean,
+    linked = false,
+  ) => {
     if (!isCurrent()) return false;
     if (filesStore.activeFileId !== activeId)
       throw new Error("画布已经切换，请在目标画布重新导入");
@@ -550,12 +662,18 @@ export function useToolbarImportExportCommands(
       })) as GraphDocument["nodes"];
       current.edges = raw.edges;
     }
-    const { graph, addedBounds } = stackTeamCards(current, cards);
+    const { graph, addedBounds } = stackTeamCards(
+      current,
+      cards,
+      linked ? 0 : 24,
+    );
     if (newTab) {
       if (!filesStore.addGraphTab) throw new Error("当前编辑器不支持新标签");
       filesStore.addGraphTab(
         graph,
-        cards.length > 1 ? name + " · " + cards.length + " 队" : name,
+        !linked && cards.length > 1
+          ? name + " · " + cards.length + " 队"
+          : name,
       );
       await nextTick();
       if (!isCurrent()) return true;
@@ -567,20 +685,37 @@ export function useToolbarImportExportCommands(
         throw error;
       }
     }
-    if (lf) focusImportedCards(lf, addedBounds);
+    if (lf) {
+      const firstPaper = linked && cards[0].nodes[0];
+      focusImportedCards(
+        lf,
+        firstPaper
+          ? {
+              ...addedBounds,
+              bottom: addedBounds.top + firstPaper.properties.style.height,
+            }
+          : addedBounds,
+      );
+    }
     filesStore.updateTab();
     teamCodeInput.value = "";
     state.showImportDialog = false;
     showMessage(
       "success",
-      cards.length === 1 ? "阵容码导入成功" : `已生成 ${cards.length} 张阵容卡`,
+      linked
+        ? `已生成 ${cards.length} 页，可在「导出图片」下载长图或分图`
+        : cards.length === 1
+          ? "阵容码导入成功"
+          : `已生成 ${cards.length} 张阵容卡`,
     );
     warnings.forEach((w) => showMessage("warning", w));
     return true;
   };
 
   const runImport = async (
-    load: () => Promise<TeamBatchEntry[]>,
+    load: () =>
+      | Promise<TeamBatchEntry[]>
+      | { pages: GraphDocument[]; title: string },
   ): Promise<boolean> => {
     if (state.importingTeamCode || state.decodingTeamCodeQr) return false;
     if (teamCodePreviewLoading.value) clearTeamCodePreview();
@@ -590,7 +725,18 @@ export function useToolbarImportExportCommands(
     const newTab = !!options.openTeamInNewTab?.value;
     state.importingTeamCode = true;
     try {
-      return await applyCards(await load(), activeId, newTab, isCurrent);
+      const prepared = await load();
+      if (!Array.isArray(prepared))
+        return await placeCards(
+          prepared.pages,
+          prepared.title,
+          new Set(),
+          activeId,
+          newTab,
+          isCurrent,
+          true,
+        );
+      return await applyCards(prepared, activeId, newTab, isCurrent);
     } catch (error) {
       if (!isCurrent()) return false;
       const message = error instanceof Error ? error.message : "阵容码导入失败";
@@ -601,6 +747,8 @@ export function useToolbarImportExportCommands(
     }
   };
 
+  const handleLinkedImport = (pages: GraphDocument[], title: string) =>
+    runImport(() => ({ pages, title }));
   const handleTeamBatchImport = (entries: TeamBatchEntry[]) =>
     runImport(async () => entries);
   const handleTeamCodeImport = async () => {
@@ -693,11 +841,14 @@ export function useToolbarImportExportCommands(
     comparisonData,
     teamCodePreviewLoading,
     handleTeamBatchImport,
+    handleLinkedImport,
     handleTeamCodeQrImport,
     handleTeamCodePaste,
     pasteTeamCodeFromClipboard,
     readingClipboard,
     prepareCapture,
+    snapshot,
+    downloadPages,
     downloadImage,
     handleClose,
   };

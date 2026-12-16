@@ -16,9 +16,11 @@ declare namespace NodeJS {
 }
 
 interface FlowFile {
+  teamOutput?: import("./dojo").DojoProject;
   id?: string;
   name: string;
   label: string;
+  isDefaultName?: boolean;
   type: string;
   visible: boolean;
   graphRawData: unknown;

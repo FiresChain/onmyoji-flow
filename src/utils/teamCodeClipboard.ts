@@ -11,6 +11,13 @@ export function pastedTeamImages(data: DataTransfer): File[] {
     .filter((file): file is File => file !== null);
 }
 
+export function pastedTeamInputs(data: DataTransfer): (string | File)[] {
+  const text = data.getData("text/plain").trim();
+  return text.startsWith("#TA#") && text.length > 4
+    ? [text]
+    : pastedTeamImages(data);
+}
+
 // Called only by an explicit clipboard button click. A copied web image may
 // also include unrelated text, so only prefer text if it is a team code.
 export async function readTeamCodeClipboard(): Promise<string | File[]> {
@@ -37,4 +44,29 @@ export async function readTeamCodeClipboard(): Promise<string | File[]> {
   }
   if (!files.length) throw new Error("剪贴板中没有阵容码或二维码图片");
   return files;
+}
+
+// Only inspect the envelope locally. The API remains responsible for validating
+// the formation. Never forward arbitrary QR text (URLs, payment codes, etc.).
+const maxTeamCodeLength = 4 + Math.ceil((1024 * 1024) / 3) * 4;
+export function looksLikeTeamCode(text: string) {
+  if (
+    !text.startsWith("#TA#") ||
+    text.length < 20 ||
+    text.length > maxTeamCodeLength
+  )
+    return false;
+  const payload = text.slice(4).replace(/-/g, "+").replace(/_/g, "/");
+  if (
+    !/^[a-zA-Z0-9+/]+={0,2}$/.test(payload) ||
+    payload.replace(/=+$/, "").length % 4 === 1
+  )
+    return false;
+  const header = atob(payload.slice(0, 4));
+  const cmf = header.charCodeAt(0);
+  return (
+    (cmf & 15) === 8 &&
+    cmf <= 120 &&
+    (cmf * 256 + header.charCodeAt(1)) % 31 === 0
+  );
 }

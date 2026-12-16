@@ -3,18 +3,36 @@
     class="toolbar onmyoji-flow-toolbar"
     :class="{ 'toolbar--embed': props.isEmbed }"
   >
+    <div class="export-action">
+      <el-button
+        type="primary"
+        class="export-command"
+        :loading="!!snapshot?.busy.value && !state.previewVisible"
+        @click="prepareCapture"
+        ><Download v-if="!snapshot?.busy.value" />{{
+          t("prepareCapture")
+        }}</el-button
+      >
+    </div>
     <div class="toolbar-actions">
-      <el-button type="primary" plain @click="startTeamImport">{{
-        t("importDialog.createCard")
-      }}</el-button>
+      <el-button
+        v-if="props.isEmbed"
+        type="primary"
+        plain
+        @click="startTeamImport"
+        >{{ t("importDialog.createCard") }}</el-button
+      >
       <el-dropdown popper-class="onmyoji-flow-popper" trigger="click">
-        <el-button type="primary" icon="FolderOpened">
-          {{ t("toolbar.menu.file") }}
-        </el-button>
+        <el-button text class="menu-trigger"
+          >{{ t("toolbar.menu.file") }}<ArrowDown class="menu-caret"
+        /></el-button>
         <template #dropdown>
           <el-dropdown-menu>
-            <el-dropdown-item @click="openImportDialog">{{
+            <el-dropdown-item v-if="props.isEmbed" @click="openImportDialog">{{
               t("import")
+            }}</el-dropdown-item>
+            <el-dropdown-item v-else @click="openWorkspaceFile">{{
+              t("toolbar.menu.file.importWorkspace")
             }}</el-dropdown-item>
             <el-dropdown-item @click="handleExport">{{
               t("export")
@@ -31,46 +49,34 @@
             <el-dropdown-item @click="teamTemplates.openManager">{{
               t("toolbar.menu.file.templates")
             }}</el-dropdown-item>
+            <el-dropdown-item v-if="!props.isEmbed" @click="loadExample">{{
+              t("loadExample")
+            }}</el-dropdown-item>
             <el-dropdown-item
-              v-if="!props.isEmbed"
               divided
-              @click="loadExample"
-              >{{ t("loadExample") }}</el-dropdown-item
+              class="danger-command"
+              @click="handleClearCanvas"
+              >{{ t("clearCanvas") }}</el-dropdown-item
+            >
+            <el-dropdown-item
+              class="danger-command"
+              @click="handleResetWorkspace"
+              >{{ t("resetWorkspace") }}</el-dropdown-item
             >
           </el-dropdown-menu>
         </template>
       </el-dropdown>
-
-      <el-dropdown popper-class="onmyoji-flow-popper" trigger="click">
-        <el-button type="primary" icon="Setting">
-          {{ t("toolbar.menu.settings") }}
-        </el-button>
-        <template #dropdown>
-          <el-dropdown-menu>
-            <el-dropdown-item @click="openRuleManager">{{
-              t("toolbar.menu.settings.rule")
-            }}</el-dropdown-item>
-            <el-dropdown-item @click="openNodeSizeDialog">{{
-              t("toolbar.menu.settings.theme")
-            }}</el-dropdown-item>
-            <el-dropdown-item @click="openWatermarkDialog">{{
-              t("toolbar.menu.settings.watermark")
-            }}</el-dropdown-item>
-            <el-dropdown-item @click="openAssetManager">{{
-              t("toolbar.menu.settings.asset")
-            }}</el-dropdown-item>
-          </el-dropdown-menu>
-        </template>
-      </el-dropdown>
-
+      <el-button text class="menu-trigger" @click="openPreferences">{{
+        t("toolbar.menu.settings")
+      }}</el-button>
       <el-dropdown
         popper-class="onmyoji-flow-popper"
         v-if="!props.isEmbed"
         trigger="click"
       >
-        <el-button type="info" icon="QuestionFilled">
-          {{ t("toolbar.menu.help") }}
-        </el-button>
+        <el-button text class="menu-trigger"
+          >{{ t("toolbar.menu.help") }}<ArrowDown class="menu-caret"
+        /></el-button>
         <template #dropdown>
           <el-dropdown-menu>
             <el-dropdown-item @click="showUpdateLog">{{
@@ -82,80 +88,50 @@
           </el-dropdown-menu>
         </template>
       </el-dropdown>
-
-      <div class="toolbar-actions-legacy" aria-hidden="true">
-        <el-button @click="openImportDialog">{{ t("import") }}</el-button>
-        <el-button @click="handleExport">{{ t("export") }}</el-button>
-        <el-button @click="handlePreviewData">{{ t("previewData") }}</el-button>
-        <el-button @click="prepareCapture">{{ t("prepareCapture") }}</el-button>
-        <el-button @click="openWatermarkDialog">{{
-          t("setWatermark")
-        }}</el-button>
-        <el-button @click="openAssetManager">{{ t("assetManager") }}</el-button>
-        <el-button @click="openRuleManager">{{ t("ruleManager") }}</el-button>
-        <el-button v-if="!props.isEmbed" @click="loadExample">{{
-          t("loadExample")
-        }}</el-button>
-        <el-button v-if="!props.isEmbed" @click="showUpdateLog">{{
-          t("updateLog")
-        }}</el-button>
-        <el-button v-if="!props.isEmbed" @click="showFeedbackForm">{{
-          t("feedback")
-        }}</el-button>
-      </div>
-
-      <el-button type="danger" @click="handleResetWorkspace">{{
-        t("resetWorkspace")
-      }}</el-button>
-      <el-button type="warning" plain @click="handleClearCanvas">{{
-        t("clearCanvas")
-      }}</el-button>
     </div>
-    <div class="toolbar-controls">
-      <el-switch
-        v-model="selectionEnabled"
-        size="small"
-        inline-prompt
-        :active-text="t('switch.selection.on')"
-        :inactive-text="t('switch.selection.off')"
-      />
-      <el-switch
-        v-model="snapGridEnabled"
-        size="small"
-        inline-prompt
-        :active-text="t('switch.snapGrid.on')"
-        :inactive-text="t('switch.snapGrid.off')"
-      />
-      <el-switch
-        v-model="snaplineEnabled"
-        size="small"
-        inline-prompt
-        :active-text="t('switch.snapline.on')"
-        :inactive-text="t('switch.snapline.off')"
-      />
-      <el-select
-        popper-class="onmyoji-flow-popper"
-        v-model="currentLanguage"
-        size="small"
-        class="locale-select"
-        @change="handleLanguageChange"
+    <div v-if="!props.isEmbed" class="canvas-shortcuts">
+      <button
+        type="button"
+        v-for="control in canvasTools"
+        :key="control.key"
+        :aria-pressed="control.value.value"
+        :title="t('settings.' + control.key + 'Help')"
+        :aria-label="t('flowEditor.controls.' + control.key)"
+        @click="control.value.value = !control.value.value"
       >
-        <el-option
-          v-for="option in languageOptions"
-          :key="option.value"
-          :label="option.label"
-          :value="option.value"
-        />
-      </el-select>
+        <component :is="control.icon" /><span>{{
+          t("flowEditor.controls." + control.key)
+        }}</span>
+      </button>
     </div>
+
+    <EditorSettings
+      v-if="state.showPreferences"
+      :language="currentLanguage"
+      :languages="languageOptions"
+      :watermark="watermark"
+      :controls="canvasTools"
+      @close="state.showPreferences = false"
+      @save="savePreferences"
+      @apply="applyThemeToCurrentCanvas"
+    >
+      <template #managers>
+        <button type="button" @click="openAssetManager">
+          <Collection />{{ t("assetManager") }}<TopRight />
+        </button>
+        <button type="button" @click="openRuleManager">
+          <Finished />{{ t("ruleManager") }}<TopRight />
+        </button>
+      </template>
+    </EditorSettings>
 
     <!-- 更新日志对话框 -->
     <el-dialog
-      class="onmyoji-flow-dialog"
+      class="onmyoji-flow-dialog tool-dialog"
       v-if="!props.isEmbed"
       v-model="state.showUpdateLogDialog"
       :title="t('updateLog')"
-      width="60%"
+      width="620px"
     >
       <ul>
         <li v-for="(log, index) in updateLogs" :key="index">
@@ -174,397 +150,50 @@
 
     <!-- 问题反馈对话框 -->
     <el-dialog
-      class="onmyoji-flow-dialog"
+      class="onmyoji-flow-dialog tool-dialog"
       v-if="!props.isEmbed"
       v-model="state.showFeedbackFormDialog"
       :title="t('feedback')"
-      width="60%"
+      width="338px"
     >
-      <span style="font-size: 24px">{{ t("feedback.contactTitle") }}</span>
-      <br />
-      <img
-        crossorigin="anonymous"
-        :src="contactImageUrl"
-        style="
-          cursor: pointer;
-          vertical-align: bottom;
-          width: 200px;
-          height: auto;
-        "
-      />
+      <div class="flow-contact">
+        <img
+          crossorigin="anonymous"
+          :src="contactImageUrl"
+          :alt="t('feedback')"
+        /><span>{{ t("feedback.contactTitle") }}</span>
+      </div>
     </el-dialog>
 
     <!-- 预览弹窗 -->
     <el-dialog
-      class="onmyoji-flow-dialog"
+      class="onmyoji-flow-dialog snapshot-dialog"
       id="preview-container"
       v-model="state.previewVisible"
-      width="80%"
-      height="80%"
+      width="94vw"
+      top="3vh"
+      title="导出图片"
       :before-close="handleClose"
+      @closed="snapshot.clear()"
     >
-      <div style="max-height: 500px; overflow-y: auto">
-        <img
-          v-if="state.previewImage"
-          :src="state.previewImage"
-          :alt="t('preview.alt')"
-          style="width: 100%; display: block"
-        />
-      </div>
-      <span slot="footer" class="dialog-footer">
-        <el-button @click="state.previewVisible = false">{{
-          t("common.cancel")
-        }}</el-button>
-        <el-button type="primary" @click="downloadImage">{{
-          t("common.download")
-        }}</el-button>
-      </span>
-    </el-dialog>
-
-    <!-- 水印设置弹窗 -->
-    <el-dialog
-      class="onmyoji-flow-dialog"
-      v-model="state.showWatermarkDialog"
-      :title="t('setWatermark')"
-      width="30%"
-    >
-      <el-form>
-        <el-form-item :label="t('watermark.text')">
-          <el-input v-model="watermark.text"></el-input>
-        </el-form-item>
-        <el-form-item :label="t('watermark.fontSize')">
-          <el-input-number
-            v-model="watermark.fontSize"
-            :min="10"
-            :max="100"
-          ></el-input-number>
-        </el-form-item>
-        <el-form-item :label="t('watermark.color')">
-          <el-color-picker
-            popper-class="onmyoji-flow-popper"
-            v-model="watermark.color"
-          ></el-color-picker>
-        </el-form-item>
-        <el-form-item :label="t('watermark.rows')">
-          <el-input-number
-            v-model="watermark.rows"
-            :min="1"
-            :max="10"
-          ></el-input-number>
-        </el-form-item>
-        <el-form-item :label="t('watermark.cols')">
-          <el-input-number
-            v-model="watermark.cols"
-            :min="1"
-            :max="10"
-          ></el-input-number>
-        </el-form-item>
-        <el-form-item :label="t('watermark.angle')">
-          <el-input-number
-            v-model="watermark.angle"
-            :min="-90"
-            :max="90"
-          ></el-input-number>
-        </el-form-item>
-      </el-form>
-      <template #footer>
-        <span class="dialog-footer">
-          <el-button @click="state.showWatermarkDialog = false">{{
-            t("common.cancel")
-          }}</el-button>
-          <el-button type="primary" @click="applyWatermarkSettings">{{
-            t("common.confirm")
-          }}</el-button>
-        </span>
-      </template>
-    </el-dialog>
-
-    <el-dialog
-      class="onmyoji-flow-dialog"
-      v-model="showNodeSizeDialog"
-      :title="t('nodeSize.title')"
-      width="640px"
-    >
-      <div class="node-size-grid">
-        <div class="node-size-row node-size-row--header">
-          <span class="node-size-label"></span>
-          <span class="node-size-dimension">{{ t("nodeSize.width") }}</span>
-          <span class="node-size-dimension">{{ t("nodeSize.height") }}</span>
-          <span class="node-size-dimension">{{
-            t("nodeSize.section.assetStyle")
-          }}</span>
-          <span class="node-size-dimension">{{
-            t("nodeSize.section.assetName")
-          }}</span>
-        </div>
-        <div class="node-size-row">
-          <span class="node-size-label">{{
-            t("flow.components.image.name")
-          }}</span>
-          <el-input-number
-            v-model="nodeSizeDraft.imageNode.width"
-            :min="40"
-            :max="1200"
-            controls-position="right"
-            size="small"
-          />
-          <el-input-number
-            v-model="nodeSizeDraft.imageNode.height"
-            :min="40"
-            :max="1200"
-            controls-position="right"
-            size="small"
-          />
-          <span class="node-size-placeholder">-</span>
-          <span class="node-size-placeholder">-</span>
-        </div>
-        <div
-          v-for="library in nodeSizeLibraries"
-          :key="library"
-          class="node-size-row"
-        >
-          <span class="node-size-label">{{
-            t(`assetLibrary.${library}`)
-          }}</span>
-          <el-input-number
-            v-model="nodeSizeDraft.assetSelectorByLibrary[library].width"
-            :min="40"
-            :max="1200"
-            controls-position="right"
-            size="small"
-          />
-          <el-input-number
-            v-model="nodeSizeDraft.assetSelectorByLibrary[library].height"
-            :min="40"
-            :max="1200"
-            controls-position="right"
-            size="small"
-          />
-          <el-button
-            size="small"
-            class="node-size-action"
-            @click="openThemeDetailDialog(library, 'nodeStyle')"
-          >
-            {{ t("common.edit") }}
-          </el-button>
-          <el-button
-            size="small"
-            class="node-size-action"
-            @click="openThemeDetailDialog(library, 'name')"
-          >
-            {{ t("common.edit") }}
-          </el-button>
-        </div>
-      </div>
-      <div class="node-theme-toggle">
-        <span class="node-size-label">{{ t("nodeSize.enableTheme") }}</span>
-        <el-switch v-model="nodeSizeDraft.assetThemeEnabled" />
-      </div>
-      <template #footer>
-        <span class="dialog-footer">
-          <el-button @click="handleResetNodeSizeConfig">{{
-            t("nodeSize.reset")
-          }}</el-button>
-          <el-button
-            type="primary"
-            plain
-            :loading="state.applyingThemeToCurrent"
-            @click="applyThemeToCurrentCanvas"
-          >
-            {{ t("nodeSize.applyCurrent") }}
-          </el-button>
-          <el-button @click="showNodeSizeDialog = false">{{
-            t("common.close")
-          }}</el-button>
-          <el-button type="primary" @click="applyNodeSizeConfig">{{
-            t("common.confirm")
-          }}</el-button>
-        </span>
-      </template>
-    </el-dialog>
-
-    <el-dialog
-      class="onmyoji-flow-dialog"
-      v-model="showThemeDetailDialog"
-      :title="themeDetailDialogTitle"
-      width="620px"
-      @closed="themeDetailDraft = null"
-    >
-      <div
-        v-if="themeDetailMode === 'nodeStyle' && themeDetailDraft"
-        class="node-theme-grid"
-      >
-        <div class="node-theme-item">
-          <span class="node-size-label">{{ t("flow.style.fill") }}</span>
-          <div class="node-theme-inline">
-            <el-color-picker
-              popper-class="onmyoji-flow-popper"
-              v-model="themeDetailDraft.nodeStyle.fill"
-              show-alpha
-              @change="(val) => handleThemeFillColorChange(String(val || ''))"
-            />
-            <el-checkbox
-              :model-value="themeDetailDraft.nodeStyle.fill === 'transparent'"
-              @change="(val) => handleThemeFillTransparentChange(Boolean(val))"
-            >
-              {{ t("flow.style.transparent") }}
-            </el-checkbox>
-          </div>
-        </div>
-        <div class="node-theme-item">
-          <span class="node-size-label">{{ t("flow.style.stroke") }}</span>
-          <el-color-picker
-            popper-class="onmyoji-flow-popper"
-            v-model="themeDetailDraft.nodeStyle.stroke"
-          />
-        </div>
-        <div class="node-theme-item">
-          <span class="node-size-label">{{ t("flow.style.stroke") }} px</span>
-          <el-input-number
-            v-model="themeDetailDraft.nodeStyle.strokeWidth"
-            :min="0"
-            :max="20"
-            controls-position="right"
-            size="small"
-          />
-        </div>
-        <div class="node-theme-item">
-          <span class="node-size-label">{{ t("flow.style.radius") }}</span>
-          <el-input-number
-            v-model="themeDetailDraft.nodeStyle.radius"
-            :min="0"
-            :max="200"
-            controls-position="right"
-            size="small"
-          />
-        </div>
-        <div class="node-theme-item node-theme-item--full">
-          <span class="node-size-label">{{ t("flow.style.opacity") }}</span>
-          <el-slider
-            v-model="themeDetailDraft.nodeStyle.opacity"
-            :min="0"
-            :max="1"
-            :step="0.05"
-            show-input
-            :show-input-controls="false"
-          />
-        </div>
-      </div>
-      <div v-else-if="themeDetailDraft" class="node-theme-grid">
-        <div class="node-theme-item">
-          <span class="node-size-label">{{ t("assetPanel.nameVisible") }}</span>
-          <el-switch v-model="themeDetailDraft.name.show" />
-        </div>
-        <div class="node-theme-item">
-          <span class="node-size-label">{{ t("nodeSize.nameOffsetX") }}</span>
-          <el-input-number
-            v-model="themeDetailDraft.name.offsetX"
-            :min="-600"
-            :max="600"
-            controls-position="right"
-            size="small"
-          />
-        </div>
-        <div class="node-theme-item">
-          <span class="node-size-label">{{ t("nodeSize.nameOffsetY") }}</span>
-          <el-input-number
-            v-model="themeDetailDraft.name.offsetY"
-            :min="-600"
-            :max="600"
-            controls-position="right"
-            size="small"
-          />
-        </div>
-        <div class="node-theme-item">
-          <span class="node-size-label">{{ t("nodeSize.nameWidth") }}</span>
-          <el-input-number
-            v-model="themeDetailDraft.name.width"
-            :min="40"
-            :max="1200"
-            controls-position="right"
-            size="small"
-          />
-        </div>
-        <div class="node-theme-item">
-          <span class="node-size-label">{{ t("nodeSize.nameHeight") }}</span>
-          <el-input-number
-            v-model="themeDetailDraft.name.height"
-            :min="20"
-            :max="1200"
-            controls-position="right"
-            size="small"
-          />
-        </div>
-        <div class="node-theme-item">
-          <span class="node-size-label">{{ t("nodeSize.textColor") }}</span>
-          <el-color-picker
-            popper-class="onmyoji-flow-popper"
-            v-model="themeDetailDraft.name.textStyle.color"
-          />
-        </div>
-        <div class="node-theme-item">
-          <span class="node-size-label">{{ t("nodeSize.fontSize") }}</span>
-          <el-input-number
-            v-model="themeDetailDraft.name.textStyle.fontSize"
-            :min="8"
-            :max="96"
-            controls-position="right"
-            size="small"
-          />
-        </div>
-        <div class="node-theme-item">
-          <span class="node-size-label">{{ t("nodeSize.fontWeight") }}</span>
-          <el-select
-            popper-class="onmyoji-flow-popper"
-            v-model="themeDetailDraft.name.textStyle.fontWeight"
-            size="small"
-          >
-            <el-option :label="t('flow.style.weight.300')" :value="300" />
-            <el-option :label="t('flow.style.weight.400')" :value="400" />
-            <el-option :label="t('flow.style.weight.500')" :value="500" />
-            <el-option :label="t('flow.style.weight.600')" :value="600" />
-            <el-option :label="t('flow.style.weight.700')" :value="700" />
-          </el-select>
-        </div>
-        <div class="node-theme-item">
-          <span class="node-size-label">{{ t("nodeSize.lineHeight") }}</span>
-          <el-input-number
-            v-model="themeDetailDraft.name.textStyle.lineHeight"
-            :min="0.8"
-            :max="3"
-            :step="0.1"
-            controls-position="right"
-            size="small"
-          />
-        </div>
-        <div class="node-theme-item">
-          <span class="node-size-label">{{ t("flow.style.textAlign") }}</span>
-          <el-select
-            popper-class="onmyoji-flow-popper"
-            v-model="themeDetailDraft.name.textStyle.align"
-            size="small"
-          >
-            <el-option :label="t('flow.style.align.left')" value="left" />
-            <el-option :label="t('flow.style.align.center')" value="center" />
-            <el-option :label="t('flow.style.align.right')" value="right" />
-          </el-select>
-        </div>
-      </div>
-      <template #footer>
-        <span class="dialog-footer">
-          <el-button type="primary" @click="confirmThemeDetailDialog">{{
-            t("common.confirm")
-          }}</el-button>
-        </span>
-      </template>
+      <SnapshotPanel
+        v-if="snapshot && state.previewImage"
+        :session="snapshot"
+        :src="state.previewImage"
+        :alt="t('preview.alt')"
+        :cover-label="t('importDialog.downloadCover')"
+        :download-label="t('common.download')"
+        @download="downloadImage"
+        @archive="downloadPages"
+      />
     </el-dialog>
 
     <!-- 数据预览对话框 -->
     <el-dialog
-      class="onmyoji-flow-dialog"
+      class="onmyoji-flow-dialog tool-dialog"
       v-model="state.showDataPreviewDialog"
       :title="t('previewData')"
-      width="70%"
+      width="840px"
     >
       <div style="max-height: 600px; overflow-y: auto">
         <pre
@@ -592,13 +221,19 @@
     </el-dialog>
 
     <el-dialog
+      v-if="props.isEmbed"
       class="onmyoji-flow-dialog team-import-dialog"
-      :class="{ 'team-import-dialog--preview': hasTeamCodePreview }"
+      :class="{
+        'team-import-dialog--preview': hasTeamCodePreview,
+        'team-import-dialog--linked': linkedBatch && batchRows.length,
+        'team-import-dialog--cover': coverMode,
+        'team-import-dialog--batch': batchRows.length,
+      }"
       v-model="state.showImportDialog"
       title="导入数据"
-      @paste="!batchRows.length && handleTeamCodePaste($event)"
+      @paste="handleOutputPaste($event)"
       :width="
-        hasTeamCodePreview
+        hasTeamCodePreview || (linkedBatch && batchRows.length)
           ? 'min(980px, 94vw)'
           : batchRows.length
             ? 'min(680px, 94vw)'
@@ -609,12 +244,20 @@
       :close-on-press-escape="!state.importingTeamCode"
       :show-close="!state.importingTeamCode"
     >
+      <template #header="{ titleId, titleClass }">
+        <span :id="titleId" :class="titleClass">{{
+          directTeam ? t("importDialog.createCard") : t("importDialog.title")
+        }}</span>
+      </template>
       <el-form
         label-width="88px"
         class="import-form"
         :class="{ 'batch-form': batchRows.length }"
       >
-        <el-form-item :label="t('importDialog.source')">
+        <el-form-item
+          v-show="!directTeam && !batchRows.length"
+          :label="t('importDialog.source')"
+        >
           <el-radio-group
             v-model="importSource"
             :disabled="
@@ -631,9 +274,52 @@
             }}</el-radio-button>
           </el-radio-group>
         </el-form-item>
+        <TeamOutputTabs
+          v-if="importSource === 'teamCode'"
+          :model-value="layout"
+          :disabled="state.importingTeamCode || state.decodingTeamCodeQr"
+          @update:model-value="chooseLayout"
+        />
+        <template v-if="linkedBatch">
+          <DojoInputs
+            :disabled="state.importingTeamCode || state.decodingTeamCodeQr"
+            :config-count="configCount"
+            :battle-count="battleCount"
+            @files="(role, files) => selectTeamBatchFiles(files, role)"
+            @code="(role, code) => addBatchCode(code, role)"
+          />
+          <p v-if="autoDojo && linkedPair" class="batch-advice" role="status">
+            已匹配到配置码和翻牌码，自动切换到道馆。想逐队出图可选竖版。
+          </p>
+          <div v-if="roleMismatch" class="batch-advice" role="status">
+            有些图片的配装状态与所选用途不同。
+            <el-button
+              text
+              type="primary"
+              size="small"
+              :disabled="state.importingTeamCode"
+              @click="autoGroup"
+              >按配装状态重新分组</el-button
+            >
+          </div>
+        </template>
+        <div v-else-if="batchRows.length" class="batch-mode">
+          <span>{{
+            coverMode
+              ? "每张图片生成一张 16∶9 视频封面"
+              : "按顺序生成独立阵容卡，拼成一张长图"
+          }}</span>
+          <el-button
+            plain
+            size="small"
+            :disabled="state.importingTeamCode"
+            @click="triggerTeamCodeQrImport"
+            >追加图片</el-button
+          >
+        </div>
         <el-form-item
           v-if="importSource === 'teamCode'"
-          v-show="!batchRows.length"
+          v-show="!batchRows.length && !linkedBatch"
           :label="t('importDialog.qr')"
         >
           <div class="team-code-qr-actions">
@@ -662,12 +348,14 @@
             >
               {{ t("importDialog.pasteClipboard") }}
             </el-button>
-            <span class="team-code-qr-tip">{{ t("importDialog.qrTip") }}</span>
+            <span class="team-code-qr-tip">{{
+              coverMode ? t("importDialog.videoCover") : t("importDialog.qrTip")
+            }}</span>
           </div>
         </el-form-item>
         <el-form-item
           v-if="importSource === 'teamCode'"
-          v-show="!batchRows.length"
+          v-show="!batchRows.length && !linkedBatch"
           :label="t('importDialog.teamCode')"
         >
           <el-input
@@ -678,31 +366,48 @@
             :disabled="state.importingTeamCode || state.decodingTeamCodeQr"
           />
         </el-form-item>
+        <template v-if="coverMode">
+          <el-form-item :label="t('importDialog.coverTheme')">
+            <el-select
+              v-model="coverTheme"
+              popper-class="onmyoji-flow-popper"
+              :disabled="state.importingTeamCode"
+              :aria-label="t('importDialog.coverTheme')"
+            >
+              <el-option
+                v-for="item in batchThemes"
+                :key="item.id"
+                :label="item.name"
+                :value="item.id"
+              />
+            </el-select>
+          </el-form-item>
+          <el-form-item
+            v-if="!batchRows.length"
+            :label="t('importDialog.coverTitle')"
+          >
+            <el-input
+              v-model="coverTitle"
+              :aria-label="t('importDialog.coverTitle')"
+              :placeholder="t('importDialog.useTeamName')"
+              maxlength="20"
+              :disabled="state.importingTeamCode"
+              clearable
+            />
+          </el-form-item>
+          <el-form-item :label="t('importDialog.coverSubtitle')">
+            <el-input
+              v-model="coverSubtitle"
+              :aria-label="t('importDialog.coverSubtitle')"
+              :placeholder="t('importDialog.coverSubtitleExample')"
+              maxlength="20"
+              :disabled="state.importingTeamCode"
+              clearable
+            />
+          </el-form-item>
+        </template>
         <el-form-item
-          v-if="importSource === 'teamCode'"
-          :label="t('importDialog.validation')"
-        >
-          <el-checkbox
-            v-model="teamCodeValidationEnabled"
-            :disabled="state.importingTeamCode"
-          >
-            {{ t("importDialog.formationValidation") }}
-          </el-checkbox>
-          <el-checkbox
-            v-if="!props.isEmbed"
-            v-model="openTeamInNewTab"
-            :disabled="state.importingTeamCode"
-          >
-            {{ t("importDialog.teamNewTab") }}
-          </el-checkbox>
-          <span
-            v-if="!openTeamInNewTab"
-            class="team-template-tip team-placement-tip"
-            >{{ t("importDialog.teamAppend") }}</span
-          >
-        </el-form-item>
-        <el-form-item
-          v-if="importSource === 'teamCode'"
+          v-if="importSource === 'teamCode' && layout === 'portrait'"
           label="阵容模板"
           class="formation-template-select"
         >
@@ -733,6 +438,7 @@
         <el-form-item
           v-if="
             importSource === 'teamCode' &&
+            layout === 'portrait' &&
             hasPresentationOptions &&
             teamTemplateGraph
           "
@@ -776,6 +482,20 @@
             <el-button link @click="savingStyle = false">取消</el-button>
           </div>
         </el-form-item>
+        <el-form-item
+          v-if="importSource === 'teamCode' && !coverMode && !linkedBatch"
+          :label="t('importDialog.validation')"
+        >
+          <el-checkbox
+            v-model="teamCodeValidationEnabled"
+            :disabled="state.importingTeamCode"
+          >
+            {{ t("importDialog.formationValidation") }}
+          </el-checkbox>
+          <span class="team-template-tip team-placement-tip">{{
+            t("importDialog.teamAppend")
+          }}</span>
+        </el-form-item>
       </el-form>
       <section
         v-if="hasTeamCodePreview"
@@ -818,6 +538,10 @@
       <TeamBatchPreview
         v-if="batchRows.length"
         v-model:skip-failures="batchSkipFailures"
+        :linked="linkedBatch"
+        :cover="coverMode"
+        @role="setRole"
+        :themes="batchThemes"
         :rows="batchRows"
         :default-title="getBatchDefaultTitle"
         :ready-count="batchReadyCount"
@@ -831,11 +555,13 @@
         @move="moveBatchRow"
         @cancel="state.showImportDialog = false"
         @confirm="confirmBatch"
+        @linked-confirm="handleLinkedImport"
       />
       <template #footer>
         <el-button
           class="team-code-preview-button"
           v-if="importSource === 'teamCode' && !batchRows.length"
+          v-show="!linkedBatch"
           :loading="teamCodePreviewLoading"
           :disabled="
             state.importingTeamCode ||
@@ -862,13 +588,17 @@
           </el-button>
           <el-button
             v-else
-            v-show="!batchRows.length"
+            v-show="!batchRows.length && !linkedBatch"
             type="primary"
             :loading="state.importingTeamCode"
             :disabled="state.decodingTeamCodeQr"
             @click="handleTeamCodeImport"
           >
-            {{ t("importDialog.importTeamCode") }}
+            {{
+              coverMode
+                ? t("importDialog.makeCover")
+                : t("importDialog.importTeamCode")
+            }}
           </el-button>
         </span>
       </template>
@@ -876,12 +606,24 @@
 
     <!-- 素材管理对话框 -->
     <el-dialog
-      class="onmyoji-flow-dialog"
+      class="onmyoji-flow-dialog tool-dialog"
       v-model="state.showAssetManagerDialog"
       :title="t('assetManager')"
-      width="70%"
+      width="760px"
     >
       <div class="asset-manager-actions">
+        <el-select
+          v-model="assetManagerLibrary"
+          popper-class="onmyoji-flow-popper"
+          :aria-label="t('flow.property.label.assetType')"
+        >
+          <el-option
+            v-for="library in assetLibraries"
+            :key="library.id"
+            :value="library.id"
+            :label="t('assetLibrary.' + library.id)"
+          />
+        </el-select>
         <input
           ref="assetUploadInputRef"
           type="file"
@@ -898,80 +640,71 @@
         </el-button>
       </div>
 
-      <el-tabs v-model="assetManagerLibrary" class="asset-manager-tabs">
-        <el-tab-pane
-          v-for="library in assetLibraries"
-          :key="library.id"
-          :label="library.label"
-          :name="library.id"
+      <div
+        class="asset-manager-grid"
+        v-if="getManagedAssets(assetManagerLibrary).length"
+      >
+        <div
+          v-for="item in getManagedAssets(assetManagerLibrary)"
+          :key="item.id || `${item.name}-${item.avatar}`"
+          class="asset-manager-item"
         >
-          <div class="asset-manager-grid">
-            <div
-              v-for="item in getManagedAssets(library.id)"
-              :key="item.id || `${item.name}-${item.avatar}`"
-              class="asset-manager-item"
-            >
-              <div
-                class="asset-manager-image"
-                :style="{
-                  backgroundImage: `url('${resolveAssetUrl(item.avatar)}')`,
-                }"
-              />
-              <div class="asset-manager-name">{{ item.name }}</div>
-              <el-button
-                size="small"
-                text
-                type="danger"
-                @click="removeManagedAsset(library.id, item)"
-              >
-                {{ t("common.delete") }}
-              </el-button>
-            </div>
-          </div>
-          <el-empty
-            v-if="getManagedAssets(library.id).length === 0"
-            :description="t('assetManager.empty', { label: library.label })"
+          <div
+            class="asset-manager-image"
+            :style="{
+              backgroundImage: `url('${resolveAssetUrl(item.avatar)}')`,
+            }"
           />
-        </el-tab-pane>
-      </el-tabs>
+          <div class="asset-manager-name">{{ item.name }}</div>
+          <el-button
+            size="small"
+            text
+            type="danger"
+            @click="removeManagedAsset(assetManagerLibrary, item)"
+          >
+            {{ t("common.delete") }}
+          </el-button>
+        </div>
+      </div>
+      <el-empty
+        v-if="getManagedAssets(assetManagerLibrary).length === 0"
+        :image-size="78"
+        :description="
+          t('assetManager.empty', {
+            label: t('assetLibrary.' + assetManagerLibrary),
+          })
+        "
+      />
     </el-dialog>
 
     <!-- 规则管理对话框 -->
     <el-dialog
-      class="onmyoji-flow-dialog"
+      class="onmyoji-flow-dialog tool-dialog"
       v-model="state.showRuleManagerDialog"
       :title="t('ruleManager')"
-      width="80%"
+      width="870px"
     >
       <div class="rule-manager-actions">
-        <el-button size="small" type="primary" @click="addExpressionRule">{{
-          t("ruleManager.addRule")
-        }}</el-button>
-        <el-button size="small" type="primary" plain @click="addRuleVariable">{{
-          t("ruleManager.addVariable")
+        <el-button
+          v-if="ruleManagerTab === 'rules'"
+          size="small"
+          type="primary"
+          @click="addExpressionRule"
+          >{{ t("ruleManager.addRule") }}</el-button
+        >
+        <el-button
+          v-if="ruleManagerTab === 'variables'"
+          size="small"
+          type="primary"
+          @click="addRuleVariable"
+          >{{ t("ruleManager.addVariable") }}</el-button
+        >
+        <el-button size="small" @click="triggerRuleBundleImport">{{
+          t("ruleManager.importBundle")
         }}</el-button>
         <el-button size="small" @click="exportRuleBundle">{{
           t("ruleManager.exportBundle")
         }}</el-button>
-        <el-button size="small" @click="triggerRuleBundleImport">{{
-          t("ruleManager.importBundle")
-        }}</el-button>
-        <el-button size="small" @click="reloadRuleManagerDraft">{{
-          t("ruleManager.reload")
-        }}</el-button>
-        <el-button
-          size="small"
-          type="success"
-          @click="applyRuleManagerConfig"
-          >{{ t("ruleManager.apply") }}</el-button
-        >
-        <el-button
-          size="small"
-          type="warning"
-          plain
-          @click="restoreDefaultRuleConfig"
-          >{{ t("ruleManager.restoreDefault") }}</el-button
-        >
         <input
           ref="ruleBundleImportInputRef"
           type="file"
@@ -980,127 +713,83 @@
           @change="handleRuleBundleImport"
         />
       </div>
-
       <el-tabs v-model="ruleManagerTab" class="rule-manager-tabs">
         <el-tab-pane :label="t('ruleManager.tab.rules')" name="rules">
-          <div class="rule-table-wrap">
-            <el-table
-              v-if="ruleConfigDraft.expressionRules.length > 0"
-              :data="ruleConfigDraft.expressionRules"
-              size="small"
-              border
-              class="rule-table"
+          <div v-if="ruleConfigDraft.expressionRules.length" class="rule-list">
+            <section
+              v-for="(row, idx) of ruleConfigDraft.expressionRules"
+              :key="idx"
+              class="rule-entry"
             >
-              <el-table-column
-                :label="t('ruleManager.column.enabled')"
-                width="70"
-                align="center"
-              >
-                <template #default="{ row }">
-                  <el-checkbox v-model="row.enabled" />
-                </template>
-              </el-table-column>
-              <el-table-column
-                :label="t('ruleManager.column.severity')"
-                width="110"
-                align="center"
-              >
-                <template #default="{ row }">
-                  <el-select
-                    popper-class="onmyoji-flow-popper"
-                    v-model="row.severity"
-                    size="small"
-                    :class="[
-                      'rule-inline-select',
-                      'severity-select',
-                      `severity-select--${row.severity || 'warning'}`,
-                    ]"
-                  >
-                    <el-option
-                      :label="t('ruleSeverity.warning')"
-                      value="warning"
-                    />
-                    <el-option :label="t('ruleSeverity.error')" value="error" />
-                    <el-option :label="t('ruleSeverity.info')" value="info" />
-                  </el-select>
-                </template>
-              </el-table-column>
-              <el-table-column
-                :label="t('ruleManager.column.scope')"
-                width="130"
-                align="center"
-              >
-                <template #default="{ row }">
-                  <el-select
-                    popper-class="onmyoji-flow-popper"
-                    v-model="row.scopeKind"
-                    size="small"
-                    class="rule-inline-select"
-                  >
-                    <el-option :label="t('ruleScope.team')" value="team" />
-                    <el-option
-                      :label="t('ruleScope.shikigami')"
-                      value="shikigami"
-                    />
-                  </el-select>
-                </template>
-              </el-table-column>
-              <el-table-column
-                prop="id"
-                :label="t('ruleManager.column.id')"
-                min-width="180"
-                show-overflow-tooltip
-              />
-              <el-table-column
-                :label="t('ruleManager.column.condition')"
-                min-width="260"
-                show-overflow-tooltip
-              >
-                <template #default="{ row }">
-                  <span class="rule-cell-ellipsis">{{ row.condition }}</span>
-                </template>
-              </el-table-column>
-              <el-table-column
-                :label="t('ruleManager.column.message')"
-                min-width="180"
-                show-overflow-tooltip
-              >
-                <template #default="{ row }">
-                  <span class="rule-cell-ellipsis">{{ row.message }}</span>
-                </template>
-              </el-table-column>
-              <el-table-column
-                :label="t('ruleManager.column.actions')"
-                width="140"
-                fixed="right"
-              >
-                <template #default="{ $index }">
-                  <el-button
-                    size="small"
-                    text
-                    type="primary"
-                    @click="openExpressionRuleEditor($index)"
-                    >{{ t("common.edit") }}</el-button
-                  >
-                  <el-button
-                    size="small"
-                    text
-                    type="danger"
-                    @click="removeExpressionRule($index)"
-                    >{{ t("common.delete") }}</el-button
-                  >
-                </template>
-              </el-table-column>
-            </el-table>
-            <el-empty v-else :description="t('ruleManager.emptyRules')" />
+              <div class="rule-heading">
+                <el-switch
+                  v-model="row.enabled"
+                  size="small"
+                  :aria-label="t('ruleManager.column.enabled') + ' ' + row.id"
+                />
+                <strong>{{ row.message }}</strong>
+                <el-button
+                  size="small"
+                  text
+                  type="primary"
+                  @click="openExpressionRuleEditor(idx)"
+                  >{{ t("common.edit") }}</el-button
+                >
+                <el-button
+                  size="small"
+                  text
+                  type="danger"
+                  @click="removeExpressionRule(idx)"
+                  >{{ t("common.delete") }}</el-button
+                >
+              </div>
+              <div class="rule-details">
+                <el-select
+                  popper-class="onmyoji-flow-popper"
+                  v-model="row.severity"
+                  :aria-label="t('ruleManager.column.severity')"
+                  size="small"
+                  :class="[
+                    'severity-select',
+                    'severity-select--' + row.severity,
+                  ]"
+                >
+                  <el-option
+                    v-for="s in ['warning', 'error', 'info']"
+                    :key="s"
+                    :label="t('ruleSeverity.' + s)"
+                    :value="s"
+                  />
+                </el-select>
+                <el-select
+                  popper-class="onmyoji-flow-popper"
+                  v-model="row.scopeKind"
+                  :aria-label="t('ruleManager.column.scope')"
+                  size="small"
+                >
+                  <el-option
+                    v-for="s in ['team', 'shikigami']"
+                    :key="s"
+                    :label="t('ruleScope.' + s)"
+                    :value="s"
+                  />
+                </el-select>
+                <small>{{ row.id }}</small>
+              </div>
+              <code :title="row.condition">{{ row.condition }}</code>
+            </section>
           </div>
+          <el-empty
+            v-else
+            :image-size="66"
+            :description="t('ruleManager.emptyRules')"
+          />
         </el-tab-pane>
-
         <el-tab-pane :label="t('ruleManager.tab.variables')" name="variables">
           <div class="variable-list">
             <div
               v-for="(item, index) in ruleConfigDraft.ruleVariables"
-              :key="`${item.key}-${index}`"
+              :key="index"
               class="variable-item"
             >
               <el-form-item
@@ -1153,13 +842,31 @@
           </div>
         </el-tab-pane>
       </el-tabs>
+      <template #footer>
+        <div class="rule-footer">
+          <el-button size="small" text @click="restoreDefaultRuleConfig">{{
+            t("ruleManager.restoreDefault")
+          }}</el-button>
+          <el-button size="small" text @click="reloadRuleManagerDraft">{{
+            t("ruleManager.reload")
+          }}</el-button>
+          <span></span>
+          <el-button @click="state.showRuleManagerDialog = false">{{
+            t("common.close")
+          }}</el-button>
+          <el-button type="primary" @click="applyRuleManagerConfig">{{
+            t("ruleManager.apply")
+          }}</el-button>
+        </div>
+      </template>
     </el-dialog>
 
     <el-dialog
-      class="onmyoji-flow-dialog"
+      class="onmyoji-flow-dialog tool-dialog"
       v-model="ruleEditorVisible"
+      @closed="cancelRuleEditor"
       :title="t('ruleEditor.title')"
-      width="56%"
+      width="640px"
     >
       <el-form
         v-if="ruleEditorDraft"
@@ -1238,7 +945,7 @@
       teamTemplates.managerVisible.value || teamTemplates.captureVisible.value
     "
     :controller="teamTemplates"
-    @use-template="startTeamImport"
+    @use-template="useSelectedTemplate"
   />
 </template>
 
@@ -1260,16 +967,22 @@ import { getLogicFlowInstance, useLogicFlowScope } from "@/ts/useLogicFlow";
 import { useCanvasSettings } from "@/ts/useCanvasSettings";
 import { useSafeI18n } from "@/ts/useSafeI18n";
 import type { Pinia } from "pinia";
-import { ASSET_LIBRARY_IDS, type AssetLibraryId } from "@/types/assets";
+import {
+  ArrowDown,
+  Download,
+  Collection,
+  Finished,
+  TopRight,
+  Grid,
+  Crop,
+  Aim,
+} from "@element-plus/icons-vue";
+import EditorSettings from "./flow/EditorSettings.vue";
 import { resolveAssetUrl } from "@/utils/assetUrl";
 import { applyAssetThemeToCurrentFile } from "@/utils/assetTheme";
 import {
-  type AssetThemeConfig,
-  cloneNodeCreateSizeConfig,
-  DEFAULT_NODE_CREATE_SIZE_CONFIG,
+  type NodeCreateSizeConfig,
   normalizeNodeCreateSizeConfig,
-  readNodeCreateSizeConfig,
-  resolveAssetThemeEnabled,
   writeNodeCreateSizeConfig,
 } from "@/utils/nodeCreateSizeConfig";
 import { useToolbarImportExportCommands } from "@/components/composables/useToolbarImportExportCommands";
@@ -1278,14 +991,19 @@ import { useToolbarRuleManagement } from "@/components/composables/useToolbarRul
 import { useToolbarWorkspaceCommands } from "@/components/composables/useToolbarWorkspaceCommands";
 import { useToolbarDialogState } from "@/components/composables/useToolbarDialogState";
 import { useToolbarCanvasRefresh } from "@/components/composables/useToolbarCanvasRefresh";
-import type { GuidePresentation } from "@/types/teamTemplate";
+import type { GuidePresentation, TeamTemplate } from "@/types/teamTemplate";
 import {
   guideCapabilities,
   resolvePresentation,
 } from "@/utils/guidePresentation";
 import { useTeamTemplates } from "@/components/composables/useTeamTemplates";
 import { useTeamBatchImport } from "@/components/composables/useTeamBatchImport";
+import SnapshotPanel from "./flow/SnapshotPanel.vue";
 import TeamBatchPreview from "@/components/templates/TeamBatchPreview.vue";
+import TeamOutputTabs from "@/components/templates/TeamOutputTabs.vue";
+import DojoInputs from "@/components/templates/DojoInputs.vue";
+import { useTeamOutput } from "@/components/composables/useTeamOutput";
+import { isOriginalDesign } from "@/configs/originals";
 import TeamPresentationOptions from "@/components/templates/TeamPresentationOptions.vue";
 import TeamTemplateDialogs from "@/components/templates/TeamTemplateDialogs.vue";
 import TeamTemplatePreview from "@/components/templates/TeamTemplatePreview.vue";
@@ -1300,6 +1018,7 @@ const props = withDefaults(
     isEmbed: false,
   },
 );
+const emit = defineEmits<{ "use-template": [template: TeamTemplate] }>();
 
 const filesStore = props.piniaInstance
   ? useFilesStore(props.piniaInstance)
@@ -1310,6 +1029,11 @@ const contactImageUrl = resolveAssetUrl("/assets/Other/Contact.png") as string;
 const { showMessage } = useGlobalMessage();
 const { selectionEnabled, snapGridEnabled, snaplineEnabled } =
   useCanvasSettings();
+const canvasTools = [
+  { key: "selection", icon: Crop, value: selectionEnabled },
+  { key: "snapGrid", icon: Grid, value: snapGridEnabled },
+  { key: "snapline", icon: Aim, value: snaplineEnabled },
+] as const;
 
 type SupportedLocale = "zh" | "ja" | "en";
 const LOCALE_STORAGE_KEY = "yys-editor.locale";
@@ -1351,7 +1075,7 @@ const handleLanguageChange = (nextLocale: SupportedLocale) => {
 const state = reactive({
   previewImage: null, // 用于存储预览图像的数据URL
   previewVisible: false, // 控制预览弹窗的显示状态
-  showWatermarkDialog: false, // 控制水印设置弹窗的显示状态,
+  showPreferences: false,
   showUpdateLogDialog: false, // 控制更新日志对话框的显示状态
   showFeedbackFormDialog: false, // 控制反馈表单对话框的显示状态
   showDataPreviewDialog: false, // 控制数据预览对话框的显示状态
@@ -1364,22 +1088,32 @@ const state = reactive({
   applyingThemeToCurrent: false,
 });
 const importSource = ref<"json" | "teamCode">("json");
+const {
+  layout,
+  choose: chooseLayout,
+  suggestDojo,
+  direct: directTeam,
+  autoDojo,
+  dojo: linkedBatch,
+  cover: coverMode,
+  coverTitle,
+  coverSubtitle,
+  coverTheme,
+} = useTeamOutput(
+  () => state.showImportDialog && importSource.value === "teamCode",
+);
 const teamCodeInput = ref("");
 const teamCodeValidationEnabled = ref(false);
 const guidePresentation = ref<GuidePresentation>({});
-const openTeamInNewTab = ref(false);
 const teamCodeQrInputRef = ref<HTMLInputElement | null>(null);
 const {
   watermark,
   showUpdateLog,
   showFeedbackForm,
-  openWatermarkDialog,
+  openPreferences,
   applyWatermarkSettings,
-  mountDialogState,
 } = useToolbarDialogState({
   state,
-  isEmbed: props.isEmbed,
-  currentAppVersion: updateLogs[0].version,
 });
 const {
   assetLibraries,
@@ -1453,7 +1187,6 @@ const teamTemplates = useTeamTemplates({
   presentation: () => guidePresentation.value,
 });
 
-defineExpose({ previewTeamTemplate: teamTemplates.openTrial });
 const savingStyle = ref(false);
 const styleName = ref("");
 function startSaveStyle() {
@@ -1514,106 +1247,33 @@ const { loadExample, handleResetWorkspace, handleClearCanvas } =
     refreshLogicFlowCanvas,
   });
 
-const nodeSizeLibraries: AssetLibraryId[] = [...ASSET_LIBRARY_IDS];
-const showNodeSizeDialog = ref(false);
-const nodeSizeDraft = ref(readNodeCreateSizeConfig());
-const showThemeDetailDialog = ref(false);
-const themeDetailLibrary = ref<AssetLibraryId>("shikigami");
-const themeDetailMode = ref<"nodeStyle" | "name">("nodeStyle");
-const themeDetailDraft = ref<AssetThemeConfig | null>(null);
-const themeDetailLastOpaqueFill = ref("#ffffff");
-const cloneAssetThemeDraft = (value: AssetThemeConfig): AssetThemeConfig => ({
-  nodeStyle: {
-    ...value.nodeStyle,
-  },
-  name: {
-    ...value.name,
-    textStyle: {
-      ...value.name.textStyle,
-    },
-  },
-});
-const themeDetailDialogTitle = computed(() => {
-  const sectionKey =
-    themeDetailMode.value === "nodeStyle"
-      ? "nodeSize.section.assetStyle"
-      : "nodeSize.section.assetName";
-  return `${t(`assetLibrary.${themeDetailLibrary.value}`)} · ${t(sectionKey)}`;
-});
-const clearThemeDetailDialog = () => {
-  showThemeDetailDialog.value = false;
-  themeDetailDraft.value = null;
-};
-const handleThemeFillColorChange = (nextFill: string) => {
-  if (!themeDetailDraft.value) return;
-  if (nextFill && nextFill !== "transparent") {
-    themeDetailLastOpaqueFill.value = nextFill;
-  }
-};
-const handleThemeFillTransparentChange = (checked: boolean) => {
-  if (!themeDetailDraft.value) return;
-  if (checked) {
-    const currentFill = themeDetailDraft.value.nodeStyle.fill;
-    if (currentFill && currentFill !== "transparent") {
-      themeDetailLastOpaqueFill.value = currentFill;
-    }
-    themeDetailDraft.value.nodeStyle.fill = "transparent";
-    return;
-  }
-  themeDetailDraft.value.nodeStyle.fill = themeDetailLastOpaqueFill.value;
+const savePreferences = (draft: {
+  language: SupportedLocale;
+  controls: boolean[];
+  sizes?: NodeCreateSizeConfig;
+  watermark: typeof watermark;
+}) => {
+  if (draft.language !== currentLanguage.value)
+    handleLanguageChange(draft.language);
+  canvasTools.forEach((control, index) => {
+    control.value.value = draft.controls[index];
+  });
+  if (draft.sizes) writeNodeCreateSizeConfig(draft.sizes);
+  Object.assign(watermark, draft.watermark);
+  applyWatermarkSettings();
 };
 
-const openThemeDetailDialog = (
-  library: AssetLibraryId,
-  mode: "nodeStyle" | "name",
-) => {
-  themeDetailLibrary.value = library;
-  themeDetailMode.value = mode;
-  themeDetailDraft.value = cloneAssetThemeDraft(
-    nodeSizeDraft.value.assetThemeByLibrary[library],
-  );
-  const currentFill = themeDetailDraft.value.nodeStyle.fill;
-  if (currentFill && currentFill !== "transparent") {
-    themeDetailLastOpaqueFill.value = currentFill;
-  }
-  showThemeDetailDialog.value = true;
-};
-const confirmThemeDetailDialog = () => {
-  if (!themeDetailDraft.value) {
-    clearThemeDetailDialog();
-    return;
-  }
-  nodeSizeDraft.value.assetThemeByLibrary[themeDetailLibrary.value] =
-    cloneAssetThemeDraft(themeDetailDraft.value);
-  clearThemeDetailDialog();
-};
-
-const openNodeSizeDialog = () => {
-  nodeSizeDraft.value = readNodeCreateSizeConfig();
-  showNodeSizeDialog.value = true;
-};
-
-const applyNodeSizeConfig = () => {
-  nodeSizeDraft.value = writeNodeCreateSizeConfig(nodeSizeDraft.value);
-  showNodeSizeDialog.value = false;
-  showMessage("success", t("nodeSize.message.applied"));
-};
-
-const applyThemeToCurrentCanvas = () => {
+const applyThemeToCurrentCanvas = (config: NodeCreateSizeConfig) => {
   const logicFlowInstance = getLogicFlowInstance(logicFlowScope);
   if (!logicFlowInstance) {
     showMessage("error", t("nodeSize.message.applyCurrentFailed"));
     return;
   }
-  if (!resolveAssetThemeEnabled({ config: nodeSizeDraft.value })) {
-    showMessage("warning", t("nodeSize.message.themeDisabled"));
-    return;
-  }
+  if (!config.assetThemeEnabled) return;
   state.applyingThemeToCurrent = true;
   try {
-    nodeSizeDraft.value = normalizeNodeCreateSizeConfig(nodeSizeDraft.value);
     applyAssetThemeToCurrentFile(logicFlowInstance as any, {
-      config: nodeSizeDraft.value,
+      config: normalizeNodeCreateSizeConfig(config),
     });
     filesStore.updateTab(filesStore.activeFileId);
     refreshLogicFlowCanvas();
@@ -1623,16 +1283,8 @@ const applyThemeToCurrentCanvas = () => {
   }
 };
 
-const handleResetNodeSizeConfig = () => {
-  nodeSizeDraft.value = cloneNodeCreateSizeConfig(
-    DEFAULT_NODE_CREATE_SIZE_CONFIG,
-  );
-  showMessage("success", t("nodeSize.message.reset"));
-};
-
 onMounted(() => {
   mountAssetManagement();
-  mountDialogState();
 });
 
 onBeforeUnmount(() => {
@@ -1658,19 +1310,32 @@ const {
   pasteTeamCodeFromClipboard,
   readingClipboard,
   handleTeamBatchImport,
+  handleLinkedImport,
   prepareCapture,
+  snapshot,
+  downloadPages,
   downloadImage,
   handleClose,
 } = useToolbarImportExportCommands({
   prepareTeamCodeImport: teamTemplates.prepareTeamCodeImport,
+  videoCover: () =>
+    coverMode.value
+      ? {
+          theme: coverTheme.value,
+          title: batchRows.value.length ? "" : coverTitle.value,
+          subtitle: coverSubtitle.value,
+        }
+      : undefined,
   teamCodePreviewStyle: () => [
     teamTemplateGraph.value,
     guidePresentation.value,
+    layout.value,
+    coverTheme.value,
+    coverTitle.value,
+    coverSubtitle.value,
   ],
   handleMultipleTeamCodeQrFiles: (files): boolean =>
-    selectTeamBatchFiles(files),
-  openTeamInNewTab,
-  preferNewTeamTab: () => !props.isEmbed && teamTemplates.isDesignTab(),
+    selectTeamBatchFiles(files, undefined, linkedBatch.value),
   state,
   filesStore,
   logicFlowScope,
@@ -1683,10 +1348,26 @@ const {
   refreshLogicFlowCanvas,
 });
 
+const openWorkspaceFile = triggerJsonFileImport;
+defineExpose({
+  openWorkspaceFile,
+  previewTeamTemplate: teamTemplates.openTrial,
+});
+
+function useSelectedTemplate() {
+  const template = teamTemplates.selectedTemplate.value;
+  if (!template) return;
+  if (props.isEmbed) startTeamImport();
+  else emit("use-template", template);
+}
+
 function startTeamImport() {
   // Choosing a template from a pending batch must retain its files, titles
   // and order. The manager can also launch an import by itself.
-  if (!state.showImportDialog) openImportDialog();
+  if (!state.showImportDialog) {
+    openImportDialog();
+    directTeam.value = true;
+  }
   importSource.value = "teamCode";
 }
 
@@ -1699,6 +1380,13 @@ const {
   canConfirm: canConfirmBatch,
   getDefaultTitle: getBatchDefaultTitle,
   selectFiles: selectTeamBatchFiles,
+  addCode: addBatchCode,
+  configCount,
+  battleCount,
+  linkedPair,
+  roleMismatch,
+  autoGroup,
+  setRole,
   updateTitle: updateBatchTitle,
   retry: retryBatchRow,
   remove: removeBatchRow,
@@ -1712,9 +1400,53 @@ const {
   formationValidation: () => teamCodeValidationEnabled.value,
   apply: handleTeamBatchImport,
 });
+const handleOutputPaste = (event: ClipboardEvent) => {
+  if (
+    linkedBatch.value &&
+    !event.defaultPrevented &&
+    !(
+      event.target instanceof HTMLInputElement ||
+      event.target instanceof HTMLTextAreaElement
+    )
+  ) {
+    const text = event.clipboardData?.getData("text/plain").trim();
+    if (text?.startsWith("#TA#") && text.length > 4) {
+      event.preventDefault();
+      addBatchCode(text);
+      return;
+    }
+  }
+  return handleTeamCodePaste(event);
+};
+watch([batchPending, linkedPair], ([pending, pair]) => {
+  if (!pending && pair) suggestDojo();
+});
+watch(
+  layout,
+  (value) => {
+    if (!state.showImportDialog || importSource.value !== "teamCode") return;
+    if (value === "dojo") {
+      clearTeamCodePreview();
+      if (
+        !batchRows.value.length &&
+        teamCodeInput.value.trim().startsWith("#TA#")
+      ) {
+        addBatchCode(teamCodeInput.value);
+        teamCodeInput.value = "";
+      }
+    }
+  },
+  { flush: "sync" },
+);
+const batchThemes = computed(() =>
+  teamTemplates.templates.value
+    .filter((item) => isOriginalDesign(item.id))
+    .map(({ id, name }) => ({ id, name })),
+);
 const teamCodePreviewRegion = ref<HTMLElement | null>(null);
 const hasTeamCodePreview = computed(
   () =>
+    !linkedBatch.value &&
     !batchRows.value.length &&
     !!(teamCodePreview?.value || teamCodePreviewLoading?.value),
 );
@@ -1739,6 +1471,9 @@ watch(
   max-height: 88vh;
   max-height: 88dvh;
   margin-bottom: 0;
+}
+:global(.team-import-dialog--batch .el-dialog__footer) {
+  display: none;
 }
 :global(.team-import-dialog .el-dialog__body) {
   min-height: 0;
@@ -1859,106 +1594,210 @@ watch(
     font-size: 12px;
   }
 }
+:global(.snapshot-dialog.el-dialog) {
+  max-width: none;
+  margin-bottom: 0;
+}
+@media (max-width: 780px) {
+  :global(.snapshot-dialog.el-dialog) {
+    padding: 10px;
+  }
+}
+.batch-mode {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  margin-bottom: 10px;
+}
+.batch-mode span {
+  color: var(--el-text-color-regular);
+  font-size: 12px;
+}
+.batch-mode > .el-button {
+  margin-inline-start: auto;
+}
 .batch-form :deep(.el-form-item) {
   margin-bottom: 9px;
 }
-.batch-form :deep(.el-form-item:first-child) {
-  display: none;
+.batch-advice {
+  margin: 6px 0;
+  color: var(--el-color-primary);
+  font-size: 12px;
+  line-height: 1.6;
 }
-.toolbar {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  min-height: 48px;
-  background: #f8f8f8;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  align-items: center;
-  padding: 0 8px;
-  z-index: 100;
-  box-sizing: border-box;
+.team-import-dialog--cover
+  .team-code-preview-pane
+  :deep(.template-preview-canvas) {
+  height: clamp(210px, 38dvh, 345px);
+}
+:global(.team-import-dialog--linked .batch-footer) {
+  position: sticky;
+  bottom: 0;
+  background: var(--el-bg-color);
+  z-index: 2;
+  padding-block: 8px;
 }
 
-.toolbar-actions {
+.toolbar {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 100;
+  height: 48px;
   display: flex;
   align-items: center;
-  gap: 8px;
-  overflow-x: auto;
-  overflow-y: hidden;
+  gap: 12px;
+  padding: 0 14px;
+  box-sizing: border-box;
+  background: var(--el-bg-color);
+  border-bottom: 1px solid var(--el-border-color);
+}
+.toolbar--embed {
+  position: relative;
+  inset: auto;
+  min-height: 44px;
+  height: auto;
+  padding: 6px 8px;
+  flex-wrap: wrap;
+}
+.toolbar-actions,
+.export-action,
+.canvas-shortcuts,
+.canvas-shortcuts button {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+.toolbar-actions {
   flex: 1;
   min-width: 0;
   white-space: nowrap;
 }
-
-.toolbar-actions :deep(.el-dropdown) {
-  flex-shrink: 0;
+.export-action {
+  flex: none;
 }
-
-@media (max-width: 760px) {
-  .toolbar:not(.toolbar--embed) {
-    overflow-x: auto;
+.toolbar:not(.toolbar--embed) .export-action::after {
+  content: "";
+  height: 20px;
+  margin-left: 12px;
+  border-right: 1px solid var(--el-border-color);
+}
+.toolbar--embed .export-action {
+  order: 1;
+}
+.menu-trigger.el-button {
+  font-size: var(--flow-text);
+  height: 30px;
+  color: var(--el-text-color-primary);
+  margin: 0;
+  padding: 0 11px;
+}
+.menu-trigger.el-button:hover,
+.menu-trigger.el-button[aria-expanded="true"] {
+  color: var(--el-color-primary);
+  background: var(--el-color-primary-light-9);
+}
+.menu-caret {
+  width: 11px;
+  height: 11px;
+  margin-left: 6px;
+  color: var(--el-text-color-secondary);
+}
+.canvas-shortcuts {
+  gap: 4px;
+}
+.canvas-shortcuts button {
+  font-size: var(--flow-text);
+  height: var(--flow-control);
+  gap: 6px;
+  padding: 0 10px;
+  color: var(--el-text-color-secondary);
+  border: 1px solid transparent;
+  border-radius: var(--flow-radius);
+  cursor: pointer;
+  background: transparent;
+}
+.canvas-shortcuts button:hover {
+  background: var(--el-fill-color-light);
+}
+.canvas-shortcuts button[aria-pressed="true"] {
+  color: var(--el-color-primary);
+  background: var(--el-color-primary-light-9);
+}
+.canvas-shortcuts button[aria-pressed="true"]:hover {
+  border-color: var(--el-color-primary-light-7);
+}
+.canvas-shortcuts svg,
+.export-command svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.export-command.el-button {
+  height: 30px;
+  padding: 0 13px;
+  font-weight: 550;
+}
+.export-command svg {
+  margin-right: 6px;
+}
+@media (max-width: 920px) {
+  .canvas-shortcuts button span {
+    display: none;
   }
-  .toolbar:not(.toolbar--embed) .toolbar-actions {
-    flex: none;
-    overflow: visible;
+  .canvas-shortcuts button {
+    padding: 0 7px;
   }
-  .toolbar:not(.toolbar--embed) .toolbar-actions :deep(.el-button) {
-    margin-left: 0;
+}
+@media (max-width: 719px) {
+  .toolbar {
+    gap: 4px;
+    padding: 0 8px;
+  }
+  .canvas-shortcuts {
+    display: none;
+  }
+  .toolbar:not(.toolbar--embed) .export-action::after {
+    margin-left: 6px;
+  }
+  .menu-trigger.el-button {
+    padding-inline: 7px;
+  }
+  .toolbar-actions {
+    gap: 0;
+  }
+  .export-command.el-button {
     padding-inline: 10px;
   }
 }
-.toolbar-actions-legacy {
-  display: none;
+@media (max-width: 410px) {
+  .menu-caret {
+    display: none;
+  }
+  .menu-trigger.el-button {
+    padding-inline: 6px;
+  }
+  .toolbar--embed .toolbar-actions {
+    flex: 0 1 auto;
+    flex-wrap: wrap;
+  }
 }
-
-.toolbar--embed {
-  position: relative;
-  top: auto;
-  left: auto;
-  right: auto;
-  height: auto;
-  padding: 6px 8px;
-  border-bottom: 1px solid #e4e7ed;
-}
-
-.toolbar-controls {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-top: 0;
-  flex-shrink: 0;
-}
-
-.locale-select {
-  width: 110px;
-}
-
-.toolbar--embed .toolbar-actions {
-  flex-wrap: nowrap;
-}
-
-.title {
-  flex-grow: 1;
-  text-align: center;
-  font-size: 16px;
-}
-
-.left,
-.right {
-  flex-basis: 120px;
-  display: flex;
-  gap: 8px;
+@media (max-width: 359px) {
+  .toolbar-actions {
+    overflow-x: auto;
+  }
 }
 
 .asset-manager-actions {
   display: flex;
   align-items: center;
-  margin-bottom: 12px;
+  margin-bottom: 16px;
+  justify-content: space-between;
+  gap: 8px;
 }
-
+.asset-manager-actions :deep(.el-select) {
+  width: min(50%, 188px);
+}
 .import-form {
   margin-top: 4px;
 }
@@ -1984,10 +1823,6 @@ watch(
 
 .asset-upload-input {
   display: none;
-}
-
-.asset-manager-tabs {
-  min-height: 360px;
 }
 
 .asset-manager-grid {
@@ -2031,66 +1866,119 @@ watch(
   flex-wrap: wrap;
 }
 
-.rule-manager-tabs {
-  min-height: 420px;
-}
-
-.rule-table-wrap,
-.variable-list {
+:global(.tool-dialog.el-dialog) {
   display: flex;
   flex-direction: column;
+  max-height: 85dvh;
+  max-width: calc(100vw - 24px);
+  margin-bottom: 0;
+}
+:global(.tool-dialog .el-dialog__body) {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+:global(.tool-dialog .el-dialog__footer) {
+  border-top: 1px solid var(--el-border-color);
+  margin-top: 12px;
+}
+.rule-manager-tabs {
+  min-height: min(280px, 40dvh);
+}
+.rule-manager-actions .el-button,
+.rule-heading .el-button,
+.rule-footer .el-button {
+  margin: 0;
+}
+.rule-heading,
+.rule-details,
+.rule-footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.rule-footer {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.rule-footer span {
+  flex: 1;
+}
+.rule-entry {
+  padding: 12px 0 16px;
+  border-bottom: 1px solid var(--el-border-color-lighter);
+  color: var(--el-text-color-regular);
+}
+.rule-entry:first-child {
+  padding-top: 0;
+}
+.rule-entry:last-child {
+  border-bottom: 0;
+}
+.rule-heading strong {
+  flex: 1;
+  font-size: var(--flow-text);
+  font-weight: 600;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.rule-details {
+  margin: 8px 0;
+  flex-wrap: wrap;
+}
+.rule-details small {
+  color: var(--el-text-color-secondary);
+  font-size: var(--flow-small);
+  overflow-wrap: anywhere;
+}
+.rule-details .el-select {
+  width: 112px;
+  max-width: 46%;
+}
+.rule-entry code {
+  display: block;
+  white-space: pre-wrap;
+  word-break: break-word;
+  background: var(--el-fill-color-light);
+  padding: 8px 10px;
+  font-size: var(--flow-small);
+  border-radius: var(--flow-radius);
+}
+.variable-list {
+  display: grid;
+  gap: 8px;
+}
+@media (max-width: 640px) {
+  .rule-footer {
+    gap: 2px;
+    justify-content: space-between;
+  }
+  .rule-footer span {
+    display: none;
+  }
+  .rule-footer .el-button,
+  .rule-manager-actions .el-button,
+  .rule-heading .el-button {
+    padding: 0 6px;
+  }
+  .rule-heading {
+    align-items: flex-start;
+    gap: 4px;
+  }
+}
+.flow-contact {
+  display: grid;
+  place-items: center;
   gap: 12px;
 }
-
+.flow-contact img {
+  width: min(240px, 100%);
+}
 .variable-item {
   border: 1px solid #e4e7ed;
   border-radius: 6px;
   padding: 12px;
   background: #fafafa;
-}
-
-.rule-table :deep(.el-table__cell) {
-  padding-top: 6px;
-  padding-bottom: 6px;
-}
-
-.rule-inline-select {
-  width: 100%;
-}
-
-.severity-select--warning :deep(.el-input__wrapper) {
-  background: #fff7ed;
-  box-shadow: inset 0 0 0 1px #fed7aa;
-}
-
-.severity-select--warning :deep(.el-input__inner) {
-  color: #9a3412;
-}
-
-.severity-select--error :deep(.el-input__wrapper) {
-  background: #fef2f2;
-  box-shadow: inset 0 0 0 1px #fecaca;
-}
-
-.severity-select--error :deep(.el-input__inner) {
-  color: #b91c1c;
-}
-
-.severity-select--info :deep(.el-input__wrapper) {
-  background: #eff6ff;
-  box-shadow: inset 0 0 0 1px #bfdbfe;
-}
-
-.severity-select--info :deep(.el-input__inner) {
-  color: #1d4ed8;
-}
-
-.rule-cell-ellipsis {
-  display: inline-block;
-  width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .rule-editor-form :deep(.el-form-item) {
@@ -2131,91 +2019,8 @@ watch(
   word-break: break-word;
 }
 
-.node-size-grid {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  margin-top: 8px;
-  margin-bottom: 10px;
-}
-
-.node-size-row {
-  display: grid;
-  grid-template-columns: 1fr 120px 120px 120px 120px;
-  gap: 10px;
-  align-items: center;
-}
-
-.node-size-label {
-  font-size: 13px;
-  color: #303133;
-}
-
-.node-size-row--header {
-  margin-bottom: 2px;
-}
-
-.node-size-dimension {
-  font-size: 12px;
-  color: #909399;
-  text-align: center;
-}
-
-.node-size-placeholder {
-  text-align: center;
-  color: #c0c4cc;
-  font-size: 12px;
-}
-
-.node-size-action {
-  width: 100%;
-}
-
-.node-theme-toggle {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 4px 0 10px;
-}
-
-.node-theme-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px 12px;
-}
-
-.node-theme-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.node-theme-inline {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.node-theme-item :deep(.el-select),
-.node-theme-item :deep(.el-input-number),
-.node-theme-item :deep(.el-slider) {
-  flex: 1;
-}
-
-.node-theme-item--full {
-  grid-column: 1 / -1;
-}
-
 @media (max-width: 900px) {
   .variable-item {
-    grid-template-columns: 1fr;
-  }
-  .node-size-row {
-    grid-template-columns: 1fr;
-    justify-items: stretch;
-  }
-  .node-theme-grid {
     grid-template-columns: 1fr;
   }
 }

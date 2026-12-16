@@ -18,9 +18,7 @@ interface QrCodeEncoder {
   ): Promise<string>;
 }
 
-export const createTeamCodeQrDataUrl = async (
-  code: string,
-): Promise<string> => {
+export async function createTeamCodeQr(code: string) {
   if (!code.trim()) throw new Error("请输入阵容码");
 
   const qrCode: QrCodeEncoder = encoder;
@@ -36,11 +34,16 @@ export const createTeamCodeQrDataUrl = async (
 
   const margin = 4;
   // Keep each module an integer number of pixels, even for dense QR codes.
-  const scale = Math.round(900 / (symbol.modules.size + 2 * margin));
-  return qrCode.toDataURL(code, {
+  const modules = symbol.modules.size + 2 * margin;
+  const scale = Math.round(900 / modules);
+  const url = await qrCode.toDataURL(code, {
     errorCorrectionLevel,
     margin,
     scale,
     type: "image/png",
   });
-};
+  return { url, modules };
+}
+
+export const createTeamCodeQrDataUrl = async (code: string): Promise<string> =>
+  (await createTeamCodeQr(code)).url;

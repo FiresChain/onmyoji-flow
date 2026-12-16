@@ -3,6 +3,12 @@ import { projectTeamCodeFormation } from "@/utils/teamCodeProjection";
 
 const DEFAULT_TEAM_CODE_SERVICE_URL =
   "http://127.0.0.1:8787/onmyoji/v1/team-code/decode";
+const PRODUCTION_TEAM_CODE_SERVICE_URL =
+  "https://api.fireschain.org/onmyoji/v1/team-code/decode";
+
+// At most four batch POSTs per 10 seconds, leaving room for CORS preflight.
+const BATCH_REQUEST_INTERVAL_MS = 2_600;
+const BATCH_RATE_LIMIT_COOLDOWN_MS = 10_400;
 
 export const TEAM_CODE_SERVICE_URL =
   (import.meta.env.VITE_TEAM_CODE_SERVICE_URL as string | undefined)?.trim() ||
@@ -12,6 +18,10 @@ type UnknownRecord = Record<string, unknown>;
 type TeamCodeConvertOptions = {
   serviceUrl?: string;
   formationValidation?: boolean;
+  signal?: AbortSignal;
+};
+type TeamCodeBatchOptions = TeamCodeConvertOptions & {
+  onRateLimit?: (retryAt: number) => void;
 };
 
 const normalizeText = (value: unknown): string =>
@@ -175,34 +185,43 @@ export const decodeTeamCodeFromQrImage = async (
   throw new Error("未识别到有效二维码，请确认图片清晰且仅包含一个阵容码二维码");
 };
 
-export const fetchTeamCodeImportSource = async (
+const resolveServiceUrl = (options?: TeamCodeConvertOptions) =>
+  normalizeText(options?.serviceUrl) || TEAM_CODE_SERVICE_URL;
+
+const requestTeamCode = (
   teamCode: string,
+  serviceUrl: string,
   options?: TeamCodeConvertOptions,
-): Promise<UnknownRecord> => {
+) => {
   const normalizedTeamCode = normalizeText(teamCode);
   if (!normalizedTeamCode) {
     throw new Error("请输入阵容码");
   }
 
-  const serviceUrl =
-    normalizeText(options?.serviceUrl) || TEAM_CODE_SERVICE_URL;
   const requestBody: Record<string, unknown> = { teamCode: normalizedTeamCode };
   if (options?.formationValidation === true) {
     requestBody.formationValidation = true;
   }
 
-  const response = await fetch(serviceUrl, {
+  return fetch(serviceUrl, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
     },
     body: JSON.stringify(requestBody),
+    ...(options?.signal && { signal: options.signal }),
   });
+};
 
+const readTeamCodeResponse = async (
+  response: Response,
+  signal?: AbortSignal,
+): Promise<UnknownRecord> => {
   let payload: unknown = null;
   try {
     payload = await response.json();
   } catch (error) {
+    signal?.throwIfAborted();
     console.error("解析后端响应失败:", error);
     throw new Error("阵容码服务返回了非 JSON 响应");
   }
@@ -217,6 +236,100 @@ export const fetchTeamCodeImportSource = async (
     throw new Error("阵容码解析成功，但响应不包含成员数据或可导入画布");
   }
   return source;
+};
+
+export const fetchTeamCodeImportSource = async (
+  teamCode: string,
+  options?: TeamCodeConvertOptions,
+): Promise<UnknownRecord> =>
+  readTeamCodeResponse(
+    await requestTeamCode(teamCode, resolveServiceUrl(options), options),
+    options?.signal,
+  );
+
+const waitForBatchRequest = async (readyAt: number, signal?: AbortSignal) => {
+  signal?.throwIfAborted();
+  for (
+    let delay = readyAt - Date.now();
+    delay > 0;
+    delay = readyAt - Date.now()
+  ) {
+    await new Promise<void>((resolve, reject) => {
+      const abort = () => {
+        clearTimeout(timer);
+        reject(signal?.reason);
+      };
+      const timer = setTimeout(
+        () => {
+          signal?.removeEventListener("abort", abort);
+          resolve();
+        },
+        Math.min(delay, 2_147_483_647),
+      );
+      signal?.addEventListener("abort", abort, { once: true });
+    });
+    signal?.throwIfAborted();
+  }
+};
+
+const getBatchRetryAt = (response: Response) => {
+  const now = Date.now();
+  const retryAfter = response.headers.get("Retry-After")?.trim() ?? "";
+  const retryAt = /^\d+$/.test(retryAfter)
+    ? now + Number(retryAfter) * 1_000
+    : Date.parse(retryAfter);
+
+  return Number.isFinite(retryAt)
+    ? retryAt
+    : now + BATCH_RATE_LIMIT_COOLDOWN_MS;
+};
+
+export const createTeamCodeBatchDecoder = () => {
+  let queue = Promise.resolve();
+  let nextRequestAt = 0;
+  let retryAt = 0;
+
+  return async (teamCode: string, options?: TeamCodeBatchOptions) => {
+    const serviceUrl = resolveServiceUrl(options);
+    if (serviceUrl !== PRODUCTION_TEAM_CODE_SERVICE_URL) {
+      return fetchTeamCodeImportSource(teamCode, options);
+    }
+
+    const signal = options?.signal;
+    const request = async () => {
+      await waitForBatchRequest(Math.max(nextRequestAt, retryAt), signal);
+      signal?.throwIfAborted();
+      nextRequestAt = Date.now() + BATCH_REQUEST_INTERVAL_MS;
+      return requestTeamCode(teamCode, serviceUrl, options);
+    };
+    const noteRateLimit = (response: Response) => {
+      retryAt = Math.max(nextRequestAt, getBatchRetryAt(response));
+      options?.onRateLimit?.(retryAt);
+    };
+
+    const result = queue.then(async () => {
+      signal?.throwIfAborted();
+      if (retryAt > Date.now()) options?.onRateLimit?.(retryAt);
+
+      let response = await request();
+      if (response.status === 429) {
+        noteRateLimit(response);
+        response = await request();
+        if (response.status === 429) {
+          noteRateLimit(response);
+          const seconds = Math.ceil((retryAt - Date.now()) / 1_000);
+          throw new Error(`阵容码请求过于频繁，请在 ${seconds} 秒后重试`);
+        }
+      }
+      return readTeamCodeResponse(response, signal);
+    });
+
+    queue = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    return result;
+  };
 };
 
 export const projectTeamCodeImportSource = (

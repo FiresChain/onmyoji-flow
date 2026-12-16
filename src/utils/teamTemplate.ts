@@ -951,6 +951,8 @@ export const captureTeamTemplate = (
         delete node.properties.meta.hiddenByTemplateScope;
       }
       delete node.properties.meta.teamCardId;
+      delete node.properties.meta.dojoEntryId;
+      delete node.properties.meta.dojoShared;
       delete node.properties.meta.guidePresentation;
       delete node.properties.meta.templateRepeat;
     }

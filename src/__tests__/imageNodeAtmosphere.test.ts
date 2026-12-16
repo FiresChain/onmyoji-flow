@@ -1,6 +1,7 @@
 import { flushPromises, mount } from "@vue/test-utils";
 import { defineComponent, nextTick } from "vue";
 import type LogicFlow from "@logicflow/core";
+import { EventType } from "@logicflow/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import ImageNode from "@/components/flow/nodes/common/ImageNode.vue";
 import ImagePanel from "@/components/flow/panels/ImagePanel.vue";
@@ -10,23 +11,32 @@ import {
 } from "@/ts/useLogicFlow";
 
 function mountImage(properties: Record<string, unknown>) {
-  const node = { id: "test-image", properties };
-  let onChange: (payload: typeof node) => void;
+  let node = { id: "test-image", properties };
+  const listeners = new Map<string, (payload: typeof node) => void>();
   const eventCenter = {
-    on: (_name: string, handler: typeof onChange) => {
-      onChange = handler;
-    },
-    off: vi.fn(),
+    on: (name: string, handler: (payload: typeof node) => void) =>
+      listeners.set(name, handler),
+    off: (name: string) => listeners.delete(name),
+  };
+  const graph = {
+    eventCenter,
+    getNodeModelById: (id: string) => (node.id === id ? node : undefined),
   };
   const wrapper = mount(ImageNode, {
     global: {
-      provide: { getNode: () => node, getGraph: () => ({ eventCenter }) },
+      provide: { getNode: () => node, getGraph: () => graph },
     },
   });
   return {
     wrapper,
     update: async (properties: Record<string, unknown>) => {
-      onChange({ id: node.id, properties });
+      node.properties = properties;
+      listeners.get(EventType.NODE_PROPERTIES_CHANGE)?.(node);
+      await nextTick();
+    },
+    redraw: async (properties: Record<string, unknown>) => {
+      node = { id: node.id, properties };
+      listeners.get(EventType.GRAPH_RENDERED)?.(node);
       await nextTick();
     },
   };
@@ -34,6 +44,20 @@ function mountImage(properties: Record<string, unknown>) {
 
 describe("image node illustration effects", () => {
   afterEach(() => vi.unstubAllGlobals());
+
+  it("refreshes a reused view when a theme change replaces the model with the same ID", async () => {
+    const { wrapper, redraw, update } = mountImage({
+      image: { url: "sakura.webp", effect: "sakura" },
+    });
+    try {
+      await redraw({ image: { url: "moon.webp", effect: "moon" } });
+      expect(wrapper.get("img").attributes("src")).toBe("moon.webp");
+      await update({ image: { url: "ink.webp", effect: "ink" } });
+      expect(wrapper.get("img").attributes("src")).toBe("ink.webp");
+    } finally {
+      wrapper.unmount();
+    }
+  });
 
   it("keeps the artwork framed and decorated when replaced, ignoring unsupported effects and QR effects", async () => {
     const image = { url: "old.webp", fit: "cover", effect: "moon" };

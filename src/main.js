@@ -12,7 +12,6 @@ import "element-plus/dist/index.css";
 import "./assets/tools-theme.css";
 import * as ElementPlusIconsVue from "@element-plus/icons-vue";
 
-import Vue3DraggableResizable from "vue3-draggable-resizable";
 // default styles
 import "vue3-draggable-resizable/dist/Vue3DraggableResizable.css";
 
@@ -105,12 +104,7 @@ const startApp = async () => {
   }
 
   const pinia = createPinia();
-  app
-    .use(pinia)
-    .use(i18n)
-    .use(ElementPlus)
-    .use(Vue3DraggableResizable)
-    .mount("#app");
+  app.use(pinia).use(i18n).use(ElementPlus).mount("#app");
 
   useFilesStore();
 };

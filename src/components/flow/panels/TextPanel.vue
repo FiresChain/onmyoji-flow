@@ -83,42 +83,78 @@ const handleContentChange = (value: string) => {
 </script>
 
 <template>
-  <div class="property-section">
-    <div class="section-header">{{ t("flow.text.title") }}</div>
+  <section class="property-section">
+    <h4 class="section-header">{{ t("flow.text.content") }}</h4>
 
-    <div class="property-item">
-      <label class="property-label">{{ t("flow.text.content") }}</label>
-      <div class="editor-wrapper">
-        <QuillEditor
-          :content="editorHtml"
-          contentType="html"
-          theme="snow"
-          :toolbar="toolbarOptions"
-          @update:content="handleContentChange"
-        />
-      </div>
+    <div
+      class="editor-wrapper"
+      role="group"
+      :aria-label="t('flow.text.content')"
+    >
+      <QuillEditor
+        :content="editorHtml"
+        contentType="html"
+        theme="snow"
+        :toolbar="toolbarOptions"
+        @update:content="handleContentChange"
+      />
     </div>
-  </div>
+  </section>
 </template>
 
 <style scoped>
 .editor-wrapper {
-  border: 1px solid #dcdfe6;
-  border-radius: 4px;
-  overflow: hidden;
+  margin-block-start: 8px;
+  border: 1px solid var(--el-border-color, #dcdfe6);
+  border-radius: var(--flow-radius, 5px);
 }
 
 .editor-wrapper :deep(.ql-toolbar.ql-snow) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px;
   border: none;
-  border-bottom: 1px solid #ebeef5;
+  border-block-end: 1px solid var(--el-border-color-light, #ebeef5);
+}
+
+.editor-wrapper :deep(.ql-toolbar.ql-snow .ql-formats) {
+  margin: 0;
+}
+
+.editor-wrapper :deep(.ql-snow .ql-picker) {
+  color: var(--el-text-color-regular, #606266);
+}
+
+.editor-wrapper :deep(.ql-snow .ql-picker-options) {
+  background: var(--el-fill-color-blank, #fff);
+  border-color: var(--el-border-color, #dcdfe6);
+}
+
+.editor-wrapper :deep(.ql-snow .ql-stroke) {
+  stroke: var(--el-text-color-regular, #606266);
+}
+
+.editor-wrapper :deep(.ql-snow .ql-fill) {
+  fill: var(--el-text-color-regular, #606266);
+}
+
+.editor-wrapper :deep(.ql-snow button:is(:hover, .ql-active) .ql-stroke) {
+  stroke: var(--el-color-primary);
+}
+
+.editor-wrapper :deep(.ql-snow button:is(:hover, .ql-active) .ql-fill) {
+  fill: var(--el-color-primary);
 }
 
 .editor-wrapper :deep(.ql-container.ql-snow) {
-  border: none;
-  min-height: 180px;
+  border: 0;
+  color: var(--el-text-color-primary, #303133);
+  font: inherit;
 }
 
 .editor-wrapper :deep(.ql-editor) {
-  min-height: 180px;
+  min-height: 112px;
+  padding: 8px;
 }
 </style>

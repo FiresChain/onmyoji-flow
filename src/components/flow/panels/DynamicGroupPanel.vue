@@ -88,76 +88,90 @@ const applyGroupMeta = () => {
 </script>
 
 <template>
-  <div class="property-section">
-    <div class="section-header">分组规则属性</div>
+  <section class="property-section">
+    <h4 class="section-header">分组规则</h4>
 
-    <div class="property-item">
+    <div class="property-item property-item--inline">
       <div class="property-label">分组类型</div>
       <el-select
         popper-class="onmyoji-flow-popper"
         v-model="form.groupKind"
-        style="width: 100%"
+        size="small"
+        aria-label="分组类型"
         @change="applyGroupMeta"
       >
-        <el-option label="队伍组（team）" value="team" />
-        <el-option label="式神组（shikigami）" value="shikigami" />
+        <el-option label="队伍组" value="team" />
+        <el-option label="式神组" value="shikigami" />
       </el-select>
     </div>
 
-    <div class="property-item">
+    <div class="property-item property-item--inline">
       <div class="property-label">启用规则检查</div>
-      <el-switch v-model="form.ruleEnabled" @change="applyGroupMeta" />
+      <el-switch
+        v-model="form.ruleEnabled"
+        aria-label="启用规则检查"
+        @change="applyGroupMeta"
+      />
+    </div>
+  </section>
+
+  <section v-if="isTeamGroup" class="property-section">
+    <h4 class="section-header">阵容码复制</h4>
+
+    <div class="property-item property-item--inline">
+      <div class="property-label">启用复制</div>
+      <el-switch
+        v-model="form.teamCode.enabled"
+        aria-label="启用复制"
+        @change="applyGroupMeta"
+      />
     </div>
 
-    <template v-if="isTeamGroup">
-      <div class="section-header">阵容码复制</div>
+    <div class="property-item property-item--inline">
+      <div class="property-label">优先复制</div>
+      <el-radio-group
+        v-model="form.teamCode.preferred"
+        size="small"
+        aria-label="优先复制"
+        @change="applyGroupMeta"
+      >
+        <el-radio-button label="long">长码</el-radio-button>
+        <el-radio-button label="short">短码</el-radio-button>
+      </el-radio-group>
+    </div>
 
-      <div class="property-item">
-        <div class="property-label">启用复制</div>
-        <el-switch v-model="form.teamCode.enabled" @change="applyGroupMeta" />
-      </div>
+    <div class="property-item">
+      <div class="property-label">长码</div>
+      <el-input
+        v-model="form.teamCode.longCode"
+        type="textarea"
+        aria-label="长码"
+        :rows="3"
+        placeholder="长期可用的完整阵容码"
+        @blur="applyGroupMeta"
+      />
+    </div>
 
-      <div class="property-item">
-        <div class="property-label">优先复制</div>
-        <el-radio-group
-          v-model="form.teamCode.preferred"
-          @change="applyGroupMeta"
-        >
-          <el-radio-button label="long">长码</el-radio-button>
-          <el-radio-button label="short">短码</el-radio-button>
-        </el-radio-group>
-      </div>
+    <div class="property-item">
+      <div class="property-label">短码</div>
+      <el-input
+        v-model="form.teamCode.shortCode"
+        size="small"
+        aria-label="短码"
+        placeholder="短期有效的官方短码"
+        @blur="applyGroupMeta"
+      />
+    </div>
 
-      <div class="property-item">
-        <div class="property-label">长码</div>
-        <el-input
-          v-model="form.teamCode.longCode"
-          type="textarea"
-          :rows="3"
-          placeholder="长期可用的完整阵容码"
-          @blur="applyGroupMeta"
-        />
-      </div>
-
-      <div class="property-item">
-        <div class="property-label">短码</div>
-        <el-input
-          v-model="form.teamCode.shortCode"
-          placeholder="短期有效的官方短码"
-          @blur="applyGroupMeta"
-        />
-      </div>
-
-      <div class="property-item">
-        <div class="property-label">按钮文案</div>
-        <el-input
-          v-model="form.teamCode.label"
-          placeholder="默认：复制阵容码"
-          @blur="applyGroupMeta"
-        />
-      </div>
-    </template>
-  </div>
+    <div class="property-item">
+      <div class="property-label">按钮文案</div>
+      <el-input
+        v-model="form.teamCode.label"
+        size="small"
+        aria-label="按钮文案"
+        placeholder="默认：复制阵容码"
+        @blur="applyGroupMeta"
+      />
+    </div>
+  </section>
 </template>
-
-<style scoped></style>

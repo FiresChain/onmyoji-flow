@@ -3,28 +3,21 @@ import { useToolbarDialogState } from "@/components/composables/useToolbarDialog
 
 interface ToolbarDialogStateTestContext {
   state: {
-    showWatermarkDialog: boolean;
+    showPreferences: boolean;
     showUpdateLogDialog: boolean;
     showFeedbackFormDialog: boolean;
   };
   composable: ReturnType<typeof useToolbarDialogState>;
 }
 
-const createContext = (
-  isEmbed = false,
-  currentAppVersion = "2.0.0",
-): ToolbarDialogStateTestContext => {
+const createContext = (): ToolbarDialogStateTestContext => {
   const state = {
-    showWatermarkDialog: false,
+    showPreferences: false,
     showUpdateLogDialog: false,
     showFeedbackFormDialog: false,
   };
 
-  const composable = useToolbarDialogState({
-    state,
-    isEmbed,
-    currentAppVersion,
-  });
+  const composable = useToolbarDialogState({ state });
 
   return {
     state,
@@ -35,36 +28,6 @@ const createContext = (
 describe("useToolbarDialogState", () => {
   beforeEach(() => {
     localStorage.clear();
-  });
-
-  it("mountDialogState keeps update-log auto-open behavior for version changes", () => {
-    localStorage.setItem("appVersion", "1.0.0");
-    const context = createContext(false, "2.0.0");
-
-    context.composable.mountDialogState();
-
-    expect(context.state.showUpdateLogDialog).toBe(true);
-    expect(localStorage.getItem("appVersion")).toBe("2.0.0");
-  });
-
-  it("mountDialogState keeps embed-noop behavior", () => {
-    localStorage.setItem("appVersion", "1.0.0");
-    const context = createContext(true, "2.0.0");
-
-    context.composable.mountDialogState();
-
-    expect(context.state.showUpdateLogDialog).toBe(false);
-    expect(localStorage.getItem("appVersion")).toBe("1.0.0");
-  });
-
-  it("mountDialogState keeps same-version noop behavior", () => {
-    localStorage.setItem("appVersion", "2.0.0");
-    const context = createContext(false, "2.0.0");
-
-    context.composable.mountDialogState();
-
-    expect(context.state.showUpdateLogDialog).toBe(false);
-    expect(localStorage.getItem("appVersion")).toBe("2.0.0");
   });
 
   it("showUpdateLog and showFeedbackForm keep toggle behavior", () => {
@@ -81,11 +44,11 @@ describe("useToolbarDialogState", () => {
     expect(context.state.showFeedbackFormDialog).toBe(false);
   });
 
-  it("openWatermarkDialog and applyWatermarkSettings keep open-persist-close behavior", () => {
+  it("openPreferences and applyWatermarkSettings keep open-persist-close behavior", () => {
     const context = createContext();
 
-    context.composable.openWatermarkDialog();
-    expect(context.state.showWatermarkDialog).toBe(true);
+    context.composable.openPreferences();
+    expect(context.state.showPreferences).toBe(true);
 
     context.composable.watermark.text = "测试水印";
     context.composable.watermark.fontSize = 40;
@@ -102,7 +65,15 @@ describe("useToolbarDialogState", () => {
     expect(localStorage.getItem("watermark.angle")).toBe("-12");
     expect(localStorage.getItem("watermark.rows")).toBe("2");
     expect(localStorage.getItem("watermark.cols")).toBe("3");
-    expect(context.state.showWatermarkDialog).toBe(false);
+    expect(context.state.showPreferences).toBe(false);
+  });
+
+  it("preserves a horizontal watermark and ignores invalid grid sizes", () => {
+    localStorage.setItem("watermark.angle", "0");
+    localStorage.setItem("watermark.rows", "1000000");
+    const { watermark } = createContext().composable;
+    expect(watermark.angle).toBe(0);
+    expect(watermark.rows).toBe(1);
   });
 
   it("watermark initialization keeps persisted values and numeric fallback behavior", () => {

@@ -33,7 +33,7 @@ export function useNodeAppearance(options?: {
   let offChange: (() => void) | null = null;
 
   onMounted(() => {
-    const node = getNode?.();
+    let node = getNode?.();
     const graph = getGraph?.();
 
     syncFromProps(node?.properties, node);
@@ -43,9 +43,21 @@ export function useNodeAppearance(options?: {
         syncFromProps(eventData.properties, node);
       }
     };
+    // LogicFlow can keep the Vue view by ID but replace its model on render.
+    // Sync retained views too (theme, image, coordinates and label changes).
+    const refresh = () => {
+      const next = graph?.getNodeModelById?.(node?.id);
+      if (next && node !== next) {
+        node = next;
+        syncFromProps(next.properties, next);
+      }
+    };
     graph?.eventCenter.on(EventType.NODE_PROPERTIES_CHANGE, handler);
-    offChange = () =>
+    graph?.eventCenter.on(EventType.GRAPH_RENDERED, refresh);
+    offChange = () => {
       graph?.eventCenter.off(EventType.NODE_PROPERTIES_CHANGE, handler);
+      graph?.eventCenter.off(EventType.GRAPH_RENDERED, refresh);
+    };
   });
 
   onBeforeUnmount(() => {

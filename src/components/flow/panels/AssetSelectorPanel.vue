@@ -138,25 +138,24 @@ const handleOpenSelector = () => {
 </script>
 
 <template>
-  <div class="property-section">
-    <div class="section-header">{{ t("assetPanel.title") }}</div>
-
+  <div>
     <div class="property-item">
       <div class="property-label">{{ t("assetPanel.current") }}</div>
-      <span>{{ currentAsset.name }}</span>
-      <el-button
-        type="primary"
-        @click="handleOpenSelector"
-        style="width: 100%; margin-top: 8px"
-      >
-        {{ t("assetPanel.pick") }}
-      </el-button>
+      <div class="asset-selection">
+        <span class="asset-name" :title="currentAsset.name">
+          {{ currentAsset.name }}
+        </span>
+        <el-button size="small" @click="handleOpenSelector">
+          {{ t("assetPanel.pick") }}
+        </el-button>
+      </div>
     </div>
 
-    <div class="property-item">
+    <div class="property-item property-item--inline">
       <div class="property-label">{{ t("assetPanel.nameVisible") }}</div>
       <el-switch
         :model-value="nameVisible"
+        :aria-label="t('assetPanel.nameVisible')"
         @change="(value: unknown) => handleToggleNameVisible(value !== false)"
       />
     </div>
@@ -164,24 +163,17 @@ const handleOpenSelector = () => {
 </template>
 
 <style scoped>
-.property-section {
-  padding: 12px;
+.asset-selection {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
 }
 
-.section-header {
-  font-weight: bold;
-  margin-bottom: 12px;
-  padding-bottom: 8px;
-  border-bottom: 1px solid #e4e7ed;
-}
-
-.property-item {
-  margin-bottom: 16px;
-}
-
-.property-label {
-  font-size: 14px;
-  color: #606266;
-  margin-bottom: 8px;
+.asset-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 </style>

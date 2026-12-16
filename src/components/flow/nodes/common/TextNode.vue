@@ -103,7 +103,9 @@ const displayContainerStyle = computed(() => {
   height: 100%;
   box-sizing: border-box;
   padding: 8px;
-  overflow: auto;
+  /* This is the non-interactive display layer. SVG exports may otherwise
+     draw a scrollbar even when all glyphs fit in the live editor. */
+  overflow: hidden;
   word-break: break-word;
   pointer-events: none;
 }

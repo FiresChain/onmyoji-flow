@@ -1,4 +1,9 @@
 import { computed, shallowReactive, shallowRef, ref, watch } from "vue";
+import {
+  detectLinkedRole,
+  hasLinkedPair,
+  type LinkedRole,
+} from "@/utils/linkedTeams";
 import { resolveAssetUrl } from "@/utils/assetUrl";
 import { type TeamBatchEntry } from "@/utils/teamCardLayout";
 import {
@@ -7,7 +12,7 @@ import {
 } from "@/utils/teamCodeProjection";
 import {
   decodeTeamCodeFromQrImage,
-  fetchTeamCodeImportSource,
+  createTeamCodeBatchDecoder,
 } from "@/utils/teamCodeService";
 
 type BatchMember = { name: string; avatar: string };
@@ -25,7 +30,9 @@ export type TeamBatchRow = {
   title?: string;
   code?: string;
   error?: string;
-  file: File;
+  retryAt?: number;
+  file?: File;
+  role?: LinkedRole;
 };
 
 interface Options {
@@ -57,12 +64,54 @@ export function useTeamBatchImport(options: Options) {
       (failedCount.value === 0 || skipFailures.value),
   );
 
+  const linkedPair = computed(() =>
+    hasLinkedPair(
+      rows.value.flatMap((row) =>
+        row.status === "ready" && row.preview ? [row.preview.source] : [],
+      ),
+    ),
+  );
+  const roleOf = (row: TeamBatchRow) =>
+    row.role ?? (row.preview && detectLinkedRole(row.preview.source));
+  const configCount = computed(
+    () => rows.value.filter((row) => roleOf(row) === "config").length,
+  );
+  const battleCount = computed(
+    () => rows.value.filter((row) => roleOf(row) === "battle").length,
+  );
+  const roleMismatch = computed(() =>
+    rows.value.some(
+      (row) =>
+        row.status === "ready" &&
+        row.role &&
+        row.preview &&
+        row.role !== detectLinkedRole(row.preview.source),
+    ),
+  );
+  const autoGroup = () => {
+    if (options.isImporting()) return;
+    for (const row of rows.value)
+      if (row.status === "ready") row.role = undefined;
+  };
+  const setRole = (id: number, role: LinkedRole) => {
+    const row = rows.value.find((item) => item.id === id);
+    if (row && !options.isImporting()) row.role = role;
+  };
+
+  const decode = createTeamCodeBatchDecoder();
+  let controller = new AbortController();
   let nextId = 0;
   let revision = 0;
   const previews = new Map<string, Promise<BatchPreview>>();
 
-  const reset = () => {
+  // Stop pending throttled requests when the dialog closes or validation changes.
+  const invalidate = () => {
     revision += 1;
+    controller.abort();
+    controller = new AbortController();
+  };
+  const reset = () => {
+    invalidate();
     rows.value = [];
     skipFailures.value = false;
     previews.clear();
@@ -77,15 +126,19 @@ export function useTeamBatchImport(options: Options) {
     row.title = value === getDefaultTitle(row) ? undefined : value;
   };
 
-  const getPreview = (code: string, validation: boolean) => {
+  const getPreview = (code: string, validation: boolean, row: TeamBatchRow) => {
     const key = `${Number(validation)}:${code}`;
     const cached = previews.get(key);
     if (cached) return cached;
 
-    const preview = fetchTeamCodeImportSource(
-      code,
-      validation ? { formationValidation: true } : undefined,
-    ).then((source) => {
+    const signal = controller.signal;
+    const preview = decode(code, {
+      signal,
+      formationValidation: validation,
+      onRateLimit: (retryAt) => {
+        if (!signal.aborted) row.retryAt = retryAt;
+      },
+    }).then((source) => {
       const data = source.formation
         ? resolveTeamCodeFormation(source)
         : undefined;
@@ -107,8 +160,14 @@ export function useTeamBatchImport(options: Options) {
       return { source, members, defaultTitle: rawTitle };
     });
     previews.set(key, preview);
-    void preview.catch(() => {
+    const discard = () => {
       if (previews.get(key) === preview) previews.delete(key);
+    };
+    signal.addEventListener("abort", discard, { once: true });
+    const detach = () => signal.removeEventListener("abort", discard);
+    void preview.then(detach, () => {
+      detach();
+      discard();
     });
     return preview;
   };
@@ -124,10 +183,10 @@ export function useTeamBatchImport(options: Options) {
     for (const row of queue) {
       if (!isCurrent(row)) continue;
       try {
-        const code = row.code ?? (await decodeTeamCodeFromQrImage(row.file));
+        const code = row.code ?? (await decodeTeamCodeFromQrImage(row.file!));
         if (!isCurrent(row)) continue;
         row.code = code;
-        const preview = await getPreview(code, validation);
+        const preview = await getPreview(code, validation, row);
         if (!isCurrent(row)) continue;
         row.preview = preview;
         row.status = "ready";
@@ -139,25 +198,38 @@ export function useTeamBatchImport(options: Options) {
     }
   };
 
-  const selectFiles = (files: File[]) => {
-    if (
-      !options.isActive() ||
-      options.isImporting() ||
-      options.isDecodingSingleQr() ||
-      rows.value.length > 0
-    )
-      return true;
-    if (files.length < 2) return false;
-    rows.value = files.map((file) =>
+  function append(inputs: (File | string)[], role?: LinkedRole) {
+    const added = inputs.map((input) =>
       shallowReactive<TeamBatchRow>({
         id: nextId++,
-        filename: file.name,
-        file,
+        ...(typeof input === "string"
+          ? { code: input, filename: "粘贴的阵容码" }
+          : { file: input, filename: input.name }),
+        role,
         status: "pending",
       }),
     );
-    void process(rows.value);
+    skipFailures.value = false;
+    rows.value = [...rows.value, ...added];
+    void process(added);
+  }
+  const busy = () =>
+    !options.isActive() ||
+    options.isImporting() ||
+    options.isDecodingSingleQr();
+  const selectFiles = (
+    files: File[],
+    role?: LinkedRole,
+    allowSingle = false,
+  ) => {
+    if (busy() || !files.length) return true;
+    if (!role && !allowSingle && files.length < 2 && !rows.value.length)
+      return false;
+    append(files, role);
     return true;
+  };
+  const addCode = (code: string, role?: LinkedRole) => {
+    if (!busy() && code.trim()) append([code.trim()], role);
   };
 
   const retry = (id: number, replacement?: File) => {
@@ -171,6 +243,7 @@ export function useTeamBatchImport(options: Options) {
     }
     skipFailures.value = false;
     row.error = undefined;
+    row.retryAt = undefined;
     row.status = "pending";
     void process([row]);
   };
@@ -220,13 +293,14 @@ export function useTeamBatchImport(options: Options) {
     options.formationValidation,
     () => {
       if (!rows.value.length || options.isImporting()) return;
-      revision += 1;
+      invalidate();
       skipFailures.value = false;
       const queue = rows.value.filter(
         (row) => row.code || row.status === "pending",
       );
       for (const row of queue) {
         row.error = undefined;
+        row.retryAt = undefined;
         row.status = "pending";
       }
       void process(queue);
@@ -243,6 +317,13 @@ export function useTeamBatchImport(options: Options) {
     canConfirm,
     getDefaultTitle,
     selectFiles,
+    addCode,
+    configCount,
+    battleCount,
+    linkedPair,
+    roleMismatch,
+    autoGroup,
+    setRole,
     updateTitle,
     retry,
     remove,

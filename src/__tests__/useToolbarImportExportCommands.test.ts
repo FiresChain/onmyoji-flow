@@ -1,4 +1,12 @@
-﻿import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+﻿import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
 import { reactive, ref } from "vue";
 import { useToolbarImportExportCommands } from "@/components/composables/useToolbarImportExportCommands";
 import { getLogicFlowInstance } from "@/ts/useLogicFlow";
@@ -1712,6 +1720,144 @@ describe("useToolbarImportExportCommands", () => {
     expect(context.state.previewVisible).toBe(false);
   });
 
+  it.each([
+    {
+      ids: ["linkedPaper_long_draft"],
+      width: 1120,
+      height: 10000,
+      continuous: true,
+      parts: false,
+      filename: "beta.png",
+    },
+    {
+      ids: ["linkedPaper_page"],
+      width: 1080,
+      height: 4500,
+      continuous: false,
+      parts: true,
+      filename: "beta-01.png",
+    },
+    {
+      ids: ["linkedPaper_long_draft", "linkedPaper_page"],
+      width: 1080,
+      height: 10000,
+      continuous: false,
+      parts: false,
+      filename: "beta.png",
+    },
+    {
+      ids: ["videoCover_draft"],
+      width: 1920,
+      height: 1080,
+      continuous: false,
+      parts: false,
+      filename: "beta.png",
+    },
+  ])(
+    "preserves download choices for $ids at DPR 2",
+    async ({ ids, width, height, continuous, parts, filename }) => {
+      const context = createContext();
+      const paper = {
+        type: "vectorNode",
+        x: width / 2,
+        y: height / 2,
+        width,
+        height,
+      };
+      const nodes = [
+        { ...paper, id: "linkedPaper_hidden", visible: false },
+        ...ids.map((id) => ({
+          ...paper,
+          id,
+          ...(continuous ? { x: 540, width: 1080 } : {}),
+        })),
+      ];
+      const getSnapshotBase64 = vi
+        .fn()
+        .mockResolvedValue("data:image/png;base64,source");
+      vi.mocked(getLogicFlowInstance).mockReturnValue({
+        getSnapshotBase64,
+        graphModel: {
+          nodes,
+          rootEl: {
+            querySelector: () => ({
+              getBBox: () => ({ x: 0, y: 0, width, height }),
+            }),
+          },
+        },
+      } as never);
+      class MockImage {
+        public width = width * 2 + 2;
+        public height = height * 2 + 2;
+        public onload: (() => void) | null = null;
+
+        set src(_value: string) {
+          this.onload?.();
+        }
+      }
+      globalThis.Image = MockImage as unknown as typeof Image;
+      vi.stubGlobal("devicePixelRatio", 2);
+      const realContext = {
+        canvas: { width: width * 2, height: height * 2 },
+        drawImage: vi.fn(),
+        save: vi.fn(),
+        translate: vi.fn(),
+        rotate: vi.fn(),
+        fillText: vi.fn(),
+        restore: vi.fn(),
+      } as unknown as CanvasRenderingContext2D;
+      const getContext = vi
+        .spyOn(HTMLCanvasElement.prototype, "getContext")
+        .mockReturnValue(realContext);
+      vi.stubGlobal("URL", {
+        createObjectURL: vi.fn(() => "blob:preview"),
+        revokeObjectURL: vi.fn(),
+      });
+      const encode = vi
+        .spyOn(HTMLCanvasElement.prototype, "toBlob")
+        .mockImplementation(function (
+          this: HTMLCanvasElement,
+          done: BlobCallback,
+        ) {
+          expect(this.width).toBe(width * 2);
+          expect(this.height).toBe(height * 2);
+          done(new Blob(["png"]));
+        });
+      const download = vi
+        .spyOn(HTMLAnchorElement.prototype, "click")
+        .mockImplementation(function (this: HTMLAnchorElement) {
+          expect(this.download).toBe(filename);
+        });
+      onTestFinished(() => {
+        vi.unstubAllGlobals();
+        getContext.mockRestore();
+        encode.mockRestore();
+        download.mockRestore();
+      });
+
+      await context.commands.prepareCapture();
+
+      expect(getSnapshotBase64).toHaveBeenCalledWith(undefined, undefined, {
+        fileType: "png",
+        backgroundColor: "#ffffff",
+        partial: false,
+        padding: 0,
+      });
+      expect(context.commands.snapshot.continuous.value).toBe(continuous);
+      expect(context.commands.snapshot.paged.value).toBe(parts);
+      expect(context.commands.snapshot.count.value).toBe(1);
+      expect(encode).toHaveBeenCalledOnce();
+      expect(context.state.previewVisible).toBe(true);
+      if (!parts) {
+        await context.commands.downloadPages();
+        expect(context.showMessage).not.toHaveBeenCalled();
+        expect(download).not.toHaveBeenCalled();
+      }
+      context.commands.downloadImage();
+      expect(download).toHaveBeenCalledOnce();
+    },
+  );
+
   it("downloadImage keeps no-op behavior when preview image is empty", () => {
     const context = createContext();
     const createElementSpy = vi.spyOn(document, "createElement");
@@ -1748,7 +1894,7 @@ describe("useToolbarImportExportCommands", () => {
     context.commands.downloadImage();
 
     expect(link.href).toBe("data:image/png;base64,mock");
-    expect(link.download).toBe("screenshot.png");
+    expect(link.download).toBe("画布.png");
     expect(link.click).toHaveBeenCalledTimes(1);
     expect(context.state.previewVisible).toBe(false);
     createElementSpy.mockRestore();

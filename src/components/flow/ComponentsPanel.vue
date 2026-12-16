@@ -18,7 +18,7 @@ import {
 import { buildAssetNodeCreateProperties } from "@/utils/assetTheme";
 import TemplateFieldShelf from "./TemplateFieldShelf.vue";
 
-defineProps<{ previewTeamTemplate?: () => void }>();
+defineProps<{ previewTeamTemplate?: () => void; managedWidth?: boolean }>();
 const emit = defineEmits<{ located: [nodeId: string] }>();
 const logicFlowScope = useLogicFlowScope();
 const { t } = useSafeI18n();
@@ -328,76 +328,79 @@ onBeforeUnmount(() => {
   <div
     class="components-panel onmyoji-flow-components"
     :class="{ 'is-resizing': isResizing }"
-    :style="panelStyle"
+    :style="managedWidth ? { width: '100%' } : panelStyle"
   >
-    <h3>{{ t("flow.components.title") }}</h3>
-    <div
-      class="shelf-switch"
-      role="group"
-      :aria-label="t('flow.components.title')"
-    >
-      <button
-        type="button"
-        :aria-pressed="activeShelf === 'components'"
-        @click="activeShelf = 'components'"
-      >
-        常规组件
-      </button>
-      <button
-        type="button"
-        :aria-pressed="activeShelf === 'templateFields'"
-        @click="activeShelf = 'templateFields'"
-      >
-        阵容字段
-      </button>
-    </div>
-    <template v-if="activeShelf === 'templateFields'">
-      <button
-        v-if="previewTeamTemplate"
-        class="preview-design"
-        type="button"
-        @click="previewTeamTemplate()"
-      >
-        试套当前画布
-      </button>
-      <TemplateFieldShelf @located="emit('located', $event)" />
-    </template>
-    <template v-else>
+    <h2 class="components-heading">{{ t("flow.components.title") }}</h2>
+    <div class="components-content">
       <div
-        v-for="group in componentGroups"
-        :key="group.id"
-        class="components-group"
+        class="shelf-switch"
+        role="group"
+        :aria-label="t('flow.components.title')"
       >
-        <div class="group-title">{{ group.title }}</div>
-        <div class="components-list">
-          <div
-            v-for="component in group.components"
-            :key="component.id"
-            class="component-item"
-            :title="component.description"
-            :aria-label="component.description"
-            @click="handleComponentClick(component)"
-            @mousedown="(e) => handleMouseDown(e, component)"
-          >
-            <div class="component-icon">
-              <img
-                v-if="component.icon"
-                class="component-icon-image"
-                crossorigin="anonymous"
-                :src="component.icon"
-                :alt="component.name"
-                loading="lazy"
-              />
-              <i v-else class="el-icon-plus"></i>
-            </div>
-            <div class="component-info">
-              <div class="component-name">{{ component.name }}</div>
+        <button
+          type="button"
+          :aria-pressed="activeShelf === 'components'"
+          @click="activeShelf = 'components'"
+        >
+          常规组件
+        </button>
+        <button
+          type="button"
+          :aria-pressed="activeShelf === 'templateFields'"
+          @click="activeShelf = 'templateFields'"
+        >
+          阵容字段
+        </button>
+      </div>
+      <template v-if="activeShelf === 'templateFields'">
+        <button
+          v-if="previewTeamTemplate"
+          class="preview-design"
+          type="button"
+          @click="previewTeamTemplate()"
+        >
+          试套当前画布
+        </button>
+        <TemplateFieldShelf @located="emit('located', $event)" />
+      </template>
+      <template v-else>
+        <section
+          v-for="group in componentGroups"
+          v-show="group.components.length"
+          :key="group.id"
+          class="components-group"
+        >
+          <h3 class="group-title">{{ group.title }}</h3>
+          <div class="components-list">
+            <div
+              v-for="component in group.components"
+              :key="component.id"
+              class="component-item"
+              :title="component.description"
+              :aria-label="component.description"
+              @click="handleComponentClick(component)"
+              @mousedown="(e) => handleMouseDown(e, component)"
+            >
+              <span class="component-icon" aria-hidden="true">
+                <img
+                  v-if="component.icon"
+                  class="component-icon-image"
+                  crossorigin="anonymous"
+                  :src="component.icon"
+                  alt=""
+                  draggable="false"
+                  loading="lazy"
+                />
+                <span v-else>+</span>
+              </span>
+              <span class="component-name">{{ component.name }}</span>
             </div>
           </div>
-        </div>
-      </div>
-    </template>
+        </section>
+      </template>
+    </div>
     <div
+      v-if="!managedWidth"
       class="resize-handle"
       role="separator"
       aria-orientation="vertical"
@@ -410,109 +413,136 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.preview-design {
-  width: 100%;
-  margin-bottom: 12px;
-  padding: 8px 12px;
-  cursor: pointer;
-  min-height: 36px;
-  border-radius: 4px;
-  color: var(--el-color-primary, #409eff);
-  font-size: 14px;
-  font-weight: 600;
-  background: var(--el-color-primary-light-9, #ecf5ff);
-  border: 1px solid var(--el-color-primary-light-5, #a0cfff);
-}
-.preview-design:hover {
-  background: var(--el-color-primary-light-8, #d9ecff);
-}
 .components-panel {
-  padding: 10px;
-  background-color: #f5f7fa;
-  border-bottom: 1px solid #e4e7ed;
-  margin-bottom: 10px;
+  box-sizing: border-box;
   min-width: 220px;
   max-width: 420px;
-  flex-shrink: 0;
-  display: flex;
-  flex-direction: column;
-  overflow-y: auto;
-  overflow-x: hidden;
+  min-height: 0;
   position: relative;
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  background: var(--el-bg-color);
+  color: var(--el-text-color-primary);
+  font-size: var(--flow-text, 13px);
+}
+
+.components-heading {
+  box-sizing: border-box;
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  min-height: var(--flow-panel-head, 40px);
+  margin: 0;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--el-border-color-lighter);
+  font-size: var(--flow-heading, 14px);
+  font-weight: 600;
+}
+
+.components-content {
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow: auto;
+  padding: 8px 12px 12px;
 }
 
 .shelf-switch {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 4px;
-  margin: 0 0 10px;
+  margin-bottom: 12px;
 }
 
-.shelf-switch button {
-  min-height: 34px;
-  padding: 4px;
-  border: 1px solid #dcdfe6;
-  border-radius: 4px;
-  background: #fff;
-  color: #303133;
+.shelf-switch button,
+.preview-design {
+  min-height: var(--flow-control, 28px);
+  padding: 4px 8px;
+  border: 1px solid var(--el-border-color);
+  border-radius: var(--flow-radius, 5px);
+  background: var(--el-bg-color);
+  color: var(--el-text-color-regular);
   font: inherit;
-  font-size: 13px;
   cursor: pointer;
 }
 
-.shelf-switch button:hover,
-.shelf-switch button[aria-pressed="true"] {
-  border-color: #a0cfff;
-  background: #ecf5ff;
-  color: #17579a;
+.shelf-switch button:hover {
+  background: var(--el-fill-color-light);
 }
 
-.shelf-switch button:focus-visible {
-  outline: 2px solid #409eff;
+.shelf-switch button[aria-pressed="true"] {
+  border-color: var(--el-color-primary-light-5);
+  background: var(--el-color-primary-light-9);
+  color: var(--el-color-primary);
+  font-weight: 600;
+}
+
+.preview-design {
+  width: 100%;
+  margin-bottom: 8px;
+  border-color: var(--el-color-primary-light-5);
+  color: var(--el-color-primary);
+  font-weight: 600;
+}
+
+.preview-design:hover {
+  background: var(--el-color-primary-light-9);
+}
+
+.components-panel button:focus-visible {
+  outline: 2px solid var(--el-color-primary);
   outline-offset: -2px;
 }
 
-@media (pointer: coarse) {
-  .shelf-switch button {
-    min-height: 44px;
-  }
+.components-group + .components-group {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--el-border-color-lighter);
+}
+
+.group-title {
+  margin: 0 0 8px;
+  font-size: inherit;
+  font-weight: 600;
 }
 
 .components-list {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
-}
-
-.component-item {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  min-height: 86px;
-  padding: 6px 4px;
-  border: 1px solid #dcdfe6;
-  border-radius: 4px;
-  cursor: pointer;
-  background-color: white;
-  transition: all 0.3s;
-  text-align: center;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 88px), 1fr));
   gap: 4px;
 }
 
+.component-item {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  min-height: var(--flow-control, 28px);
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--el-border-color);
+  border-radius: var(--flow-radius, 5px);
+  background: var(--el-bg-color);
+  cursor: grab;
+  user-select: none;
+}
+
 .component-item:hover {
-  background-color: #f2f6fc;
-  border-color: #c6e2ff;
+  background: var(--el-color-primary-light-9);
+  border-color: var(--el-color-primary-light-5);
+}
+
+.component-item:active {
+  cursor: grabbing;
 }
 
 .component-icon {
-  width: 36px;
-  height: 36px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background-color: #ecf5ff;
-  border-radius: 4px;
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  display: grid;
+  place-items: center;
+  color: var(--el-text-color-secondary);
+  border-radius: var(--flow-radius, 5px);
   overflow: hidden;
 }
 
@@ -522,34 +552,16 @@ onBeforeUnmount(() => {
   object-fit: contain;
 }
 
-.component-info {
-  width: 100%;
-}
-
 .component-name {
-  font-weight: bold;
-  line-height: 1.2;
-  font-size: 12px;
-  word-break: break-word;
-}
-
-.components-group {
-  margin-bottom: 18px;
-}
-
-.group-title {
-  font-weight: bold;
-  font-size: 15px;
-  margin-bottom: 6px;
-  color: #333;
+  min-width: 0;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
 }
 
 .resize-handle {
   position: absolute;
-  top: 0;
-  right: -4px;
+  inset: 0 -4px 0 auto;
   width: 8px;
-  height: 100%;
   cursor: col-resize;
   z-index: 20;
 }
@@ -562,12 +574,19 @@ onBeforeUnmount(() => {
   left: 50%;
   width: 2px;
   transform: translateX(-50%);
-  background: transparent;
-  transition: background-color 0.2s ease;
+  background: var(--el-border-color-lighter);
 }
 
-.components-panel:hover .resize-handle::before,
+.resize-handle:hover::before,
 .components-panel.is-resizing .resize-handle::before {
-  background-color: #c6e2ff;
+  background: var(--el-color-primary);
+}
+
+@media (pointer: coarse) {
+  .shelf-switch button,
+  .preview-design,
+  .component-item {
+    min-height: 36px;
+  }
 }
 </style>

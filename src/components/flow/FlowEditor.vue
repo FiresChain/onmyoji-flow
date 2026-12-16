@@ -6,21 +6,85 @@
       class="flow-container"
       :class="{ 'snapline-disabled': !snaplineEnabled }"
     >
-      <div
-        class="flow-controls"
-        :class="{ 'flow-controls--collapsed': flowControlsCollapsed }"
-      >
-        <div class="control-row control-header">
+      <div class="flow-controls" @keydown.esc="closeArrangePanel">
+        <div class="viewport-toolbar">
           <button
-            class="control-button"
+            class="canvas-button canvas-icon"
             type="button"
-            @click="flowControlsCollapsed = !flowControlsCollapsed"
+            :title="t('flowEditor.controls.zoomOut')"
+            :aria-label="t('flowEditor.controls.zoomOut')"
+            @click="lf?.zoom(false)"
           >
-            {{ flowControlsToggleLabel }}
+            <ZoomOut aria-hidden="true" />
+          </button>
+          <button
+            class="canvas-button zoom-value"
+            type="button"
+            :title="t('flowEditor.controls.resetZoom')"
+            :aria-label="`${t('flowEditor.controls.resetZoom')} (${zoomPercent}%)`"
+            @click="lf?.resetZoom()"
+          >
+            {{ zoomPercent }}%
+          </button>
+          <button
+            class="canvas-button canvas-icon"
+            type="button"
+            :title="t('flowEditor.controls.zoomIn')"
+            :aria-label="t('flowEditor.controls.zoomIn')"
+            @click="lf?.zoom(true)"
+          >
+            <ZoomIn aria-hidden="true" />
+          </button>
+          <button
+            class="canvas-button canvas-icon"
+            type="button"
+            :title="t('flowEditor.controls.fit')"
+            :aria-label="t('flowEditor.controls.fit')"
+            @click="lf?.fitView(48, 24)"
+          >
+            <FullScreen aria-hidden="true" />
+          </button>
+          <span class="toolbar-divider" aria-hidden="true"></span>
+          <button
+            class="canvas-button canvas-icon"
+            type="button"
+            :title="t('flowEditor.controls.undo')"
+            :aria-label="t('flowEditor.controls.undo')"
+            :disabled="!canUndo"
+            @click="lf?.undo()"
+          >
+            <RefreshLeft aria-hidden="true" />
+          </button>
+          <button
+            class="canvas-button canvas-icon"
+            type="button"
+            :title="t('flowEditor.controls.redo')"
+            :aria-label="t('flowEditor.controls.redo')"
+            :disabled="!canRedo"
+            @click="lf?.redo()"
+          >
+            <RefreshRight aria-hidden="true" />
+          </button>
+          <span class="toolbar-divider" aria-hidden="true"></span>
+          <button
+            ref="arrangeToggleRef"
+            class="canvas-button canvas-icon"
+            type="button"
+            :title="arrangeLabel"
+            :aria-label="arrangeLabel"
+            :aria-expanded="arrangePanelOpen"
+            @click="arrangePanelOpen = !arrangePanelOpen"
+          >
+            <Operation aria-hidden="true" />
           </button>
         </div>
-        <template v-if="!flowControlsCollapsed">
-          <div class="control-row toggles">
+        <div
+          v-if="arrangePanelOpen"
+          class="arrange-panel"
+          role="group"
+          :aria-label="arrangeLabel"
+        >
+          <div v-if="!canvasSettingsInToolbar" class="control-row">
             <label class="control-toggle">
               <input type="checkbox" v-model="selectionEnabled" />
               <span>{{ t("flowEditor.controls.selection") }}</span>
@@ -33,14 +97,20 @@
               <input type="checkbox" v-model="snaplineEnabled" />
               <span>{{ t("flowEditor.controls.snapline") }}</span>
             </label>
+          </div>
+          <div class="control-row arrange-status">
             <span class="control-hint">{{
               t("flowEditor.controls.selectedCount", { count: selectedCount })
             }}</span>
-            <button class="control-button" type="button" @click="showAllNodes">
+            <button
+              class="canvas-button control-button"
+              type="button"
+              @click="showAllNodes"
+            >
               {{ t("flowEditor.controls.showAll") }}
             </button>
           </div>
-          <div class="control-row">
+          <div class="arrange-section">
             <div class="control-label">
               {{ t("flowEditor.controls.align") }}
             </div>
@@ -48,7 +118,7 @@
               <button
                 v-for="btn in alignmentButtons"
                 :key="btn.key"
-                class="control-button"
+                class="canvas-button control-button"
                 type="button"
                 :disabled="selectedCount < 2"
                 @click="() => alignSelected(btn.key)"
@@ -57,7 +127,7 @@
               </button>
             </div>
           </div>
-          <div class="control-row">
+          <div class="arrange-section">
             <div class="control-label">
               {{ t("flowEditor.controls.distribute") }}
             </div>
@@ -65,7 +135,7 @@
               <button
                 v-for="btn in distributeButtons"
                 :key="btn.key"
-                class="control-button"
+                class="canvas-button control-button"
                 type="button"
                 :disabled="selectedCount < 3"
                 @click="() => distributeSelected(btn.key)"
@@ -74,25 +144,29 @@
               </button>
             </div>
           </div>
-        </template>
+        </div>
       </div>
       <div
         class="container"
         ref="containerRef"
         :style="{ height: '100%' }"
+        @contextmenu="keepContextMenuInCanvas"
       ></div>
-      <div
-        class="problems-dock"
-        :class="{ 'problems-dock--open': problemsPanelOpen }"
-      >
+      <div class="problems-dock">
         <div class="problems-dock-bar">
           <button
-            class="problems-tab"
+            class="canvas-button problems-tab"
             type="button"
+            :aria-expanded="problemsPanelOpen"
             @click="problemsPanelOpen = !problemsPanelOpen"
           >
+            <Warning aria-hidden="true" />
             {{ t("flowEditor.problems.tab") }}
-            <span class="problems-badge">{{ groupRuleWarnings.length }}</span>
+            <span
+              class="problems-badge"
+              :class="{ 'has-warnings': groupRuleWarnings.length > 0 }"
+              >{{ groupRuleWarnings.length }}</span
+            >
           </button>
           <TeamCardActions
             v-if="selectedNode?.properties?.meta?.teamCardId"
@@ -114,26 +188,24 @@
             {{ t("flowEditor.problems.empty") }}
           </div>
           <div v-else class="problems-list">
-            <div
+            <button
               v-for="(warning, index) in groupRuleWarnings"
               :key="warning.id || `${warning.groupId}-${warning.code}-${index}`"
               class="problem-item"
-              role="button"
-              tabindex="0"
+              type="button"
               @click="locateProblemNode(warning)"
-              @keydown.enter.prevent="locateProblemNode(warning)"
             >
-              <div class="problem-severity">
+              <span class="problem-severity">
                 {{ warning.severity.toUpperCase() }}
-              </div>
-              <div class="problem-content">
-                <div class="problem-message">{{ warning.message }}</div>
-                <div class="problem-meta">
+              </span>
+              <span class="problem-content">
+                <span class="problem-message">{{ warning.message }}</span>
+                <span class="problem-meta">
                   {{ warning.groupName || warning.groupId }} ·
                   {{ warning.ruleId }}
-                </div>
-              </div>
-            </div>
+                </span>
+              </span>
+            </button>
           </div>
         </div>
       </div>
@@ -153,12 +225,22 @@
 import {
   ref,
   shallowRef,
+  getCurrentInstance,
   watch,
   onMounted,
   onBeforeUnmount,
   nextTick,
   computed,
 } from "vue";
+import {
+  FullScreen,
+  Operation,
+  RefreshLeft,
+  RefreshRight,
+  Warning,
+  ZoomIn,
+  ZoomOut,
+} from "@element-plus/icons-vue";
 import type LogicFlow from "@logicflow/core";
 import type {
   NodeData,
@@ -203,6 +285,7 @@ const props = withDefaults(
     configSnapGridEnabled?: boolean;
     configSnaplineEnabled?: boolean;
     configKeyboardEnabled?: boolean;
+    canvasSettingsInToolbar?: boolean;
   }>(),
   {
     enableLabel: false,
@@ -230,8 +313,12 @@ const { t } = useSafeI18n();
 
 // 当前选中节点
 const selectedNode = ref<any>(null);
-const flowControlsCollapsed = ref(true);
+const arrangePanelOpen = ref(false);
+const arrangeToggleRef = ref<HTMLButtonElement | null>(null);
 const problemsPanelOpen = ref(false);
+const zoomPercent = ref(100);
+const canUndo = ref(false);
+const canRedo = ref(false);
 let disposeFlowEditorRuntime: (() => void) | null = null;
 const { mountFlowEditorRuntime } = useFlowEditorRuntime();
 const { bringToFront, sendToBack, bringForward, sendBackward } =
@@ -250,21 +337,43 @@ const {
   selectedNode,
   showMessage,
 });
-const flowControlsToggleLabel = computed(() => {
-  if (flowControlsCollapsed.value) {
-    const countSuffix = groupRuleWarnings.value.length
-      ? `(${groupRuleWarnings.value.length})`
-      : "";
-    return `${t("flowEditor.controls.expand")}${countSuffix}`;
-  }
-  return t("flowEditor.controls.collapse");
-});
+const arrangeLabel = computed(
+  () =>
+    `${t("flowEditor.controls.align")} / ${t("flowEditor.controls.distribute")}`,
+);
 const { resizeCanvas, mountCanvasInteraction, disposeCanvasInteraction } =
   useFlowCanvasInteraction({
     lf,
     flowHostRef,
     containerRef,
   });
+
+function closeArrangePanel(event: KeyboardEvent) {
+  if (!arrangePanelOpen.value) return;
+  event.stopPropagation();
+  arrangePanelOpen.value = false;
+  arrangeToggleRef.value?.focus();
+}
+
+function keepContextMenuInCanvas() {
+  const container = containerRef.value;
+  const menu = container?.querySelector<HTMLElement>(".lf-menu");
+  if (!container || !menu || menu.style.display !== "block") return;
+
+  const canvas = container.getBoundingClientRect();
+  const bounds = menu.getBoundingClientRect();
+  const inset = 4;
+  const left = Math.min(
+    Math.max(bounds.left, canvas.left + inset),
+    canvas.right - bounds.width - inset,
+  );
+  const top = Math.min(
+    Math.max(bounds.top, canvas.top + inset),
+    canvas.bottom - bounds.height - inset,
+  );
+  menu.style.left = `${menu.offsetLeft + left - bounds.left}px`;
+  menu.style.top = `${menu.offsetTop + top - bounds.top}px`;
+}
 
 function logClipboardDebug(
   stage: string,
@@ -305,7 +414,17 @@ function shouldSkipShortcut(event?: KeyboardEvent) {
   return false;
 }
 
+// The standalone workspace saves the live graph itself. Only serialize a
+// complete event payload for a host that subscribed to it.
+const host = getCurrentInstance();
 const emitGraphDataChange = () => {
+  const listeners = host?.vnode.props;
+  if (
+    !listeners?.onGraphDataChange &&
+    !listeners?.["onGraph-data-change"] &&
+    !listeners?.onGraphDataChangeOnce
+  )
+    return;
   const lfInstance = lf.value;
   if (!lfInstance) return;
   emit("graph-data-change", lfInstance.getGraphRawData() as GraphData);
@@ -794,6 +913,13 @@ onMounted(() => {
     logClipboardDebug,
     applyKeyboardEnabled,
     applySelectionSelect,
+    updateHistoryAvailability: (undo, redo) => {
+      canUndo.value = undo;
+      canRedo.value = redo;
+    },
+    updateZoomPercent: (scale) => {
+      zoomPercent.value = Math.round(scale * 100);
+    },
   });
   mountCanvasInteraction();
 });
@@ -884,6 +1010,16 @@ onBeforeUnmount(() => {
   min-height: 0;
   position: relative;
   overflow: hidden;
+  --canvas-inset: 8px;
+  --canvas-surface: var(--el-bg-color-overlay, #fff);
+  --canvas-border: var(--el-border-color-light, #e4e7ed);
+  --canvas-text: var(--el-text-color-primary, #303133);
+  --canvas-muted: var(--el-text-color-secondary, #73767a);
+  --canvas-accent: var(--el-color-primary, #409eff);
+  --canvas-hover: var(--el-color-primary-light-9, #ecf5ff);
+  --canvas-shadow: var(--el-box-shadow-lighter, 0 2px 8px #182b4614);
+  --canvas-radius: var(--flow-radius, 5px);
+  --canvas-control: var(--flow-control, 28px);
 }
 .flow-container--panning :deep(.lf-canvas-overlay) {
   cursor: grabbing;
@@ -895,210 +1031,305 @@ onBeforeUnmount(() => {
   height: 100%;
 }
 .flow-controls {
+  --canvas-surface: var(--el-bg-color-overlay);
+  --canvas-border: var(--el-border-color-light);
+  --canvas-text: var(--el-text-color-primary);
+  --canvas-muted: var(--el-text-color-secondary);
+  --canvas-accent: var(--el-color-primary);
+  --canvas-hover: var(--el-color-primary-light-9);
   position: absolute;
-  top: 10px;
-  left: 10px;
+  inset-block-start: var(--canvas-inset);
+  inset-inline-end: var(--canvas-inset);
   z-index: 10;
-  background: rgba(255, 255, 255, 0.95);
-  border: 1px solid #ebeef5;
-  border-radius: 8px;
-  padding: 10px;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08);
-  max-width: 460px;
-  font-size: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  width: max-content;
+  max-width: calc(100% - 2 * var(--canvas-inset));
+  max-height: calc(100% - 48px);
+  pointer-events: none;
 }
-.flow-controls--collapsed {
-  padding: 6px;
-  max-width: 220px;
+.viewport-toolbar,
+.arrange-panel,
+.flow-container :deep(.lf-menu) {
+  box-sizing: border-box;
+  background: var(--canvas-surface);
+  border: 1px solid var(--canvas-border);
+  border-radius: var(--canvas-radius);
+  box-shadow: var(--canvas-shadow);
+  color: var(--canvas-text);
+  font-size: var(--flow-text, 13px);
+}
+.viewport-toolbar,
+.arrange-panel {
+  max-width: 100%;
+  pointer-events: auto;
+}
+.viewport-toolbar {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  padding: 4px;
+}
+.canvas-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  box-sizing: border-box;
+  height: var(--canvas-control);
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: var(--canvas-radius);
+  background: transparent;
+  color: var(--canvas-text);
+  font: inherit;
+  font-size: var(--flow-text, 13px);
+  line-height: 1;
+  cursor: pointer;
+}
+.canvas-button:hover:enabled,
+.canvas-button[aria-expanded="true"] {
+  background: var(--canvas-hover);
+  color: var(--canvas-accent);
+}
+.canvas-button:focus-visible,
+.problem-item:focus-visible {
+  outline: 1px solid var(--canvas-accent);
+  outline-offset: -1px;
+}
+.canvas-button:disabled {
+  color: var(--el-text-color-disabled, #a8abb2);
+  cursor: not-allowed;
+}
+.canvas-button svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+.canvas-icon {
+  width: var(--canvas-control);
+  padding: 0;
+}
+.zoom-value {
+  width: 52px;
+  font-variant-numeric: tabular-nums;
+}
+.toolbar-divider {
+  width: 1px;
+  height: 16px;
+  background: var(--canvas-border);
+}
+.arrange-panel {
+  width: 320px;
+  min-height: 0;
+  overflow: auto;
+  display: grid;
+  gap: 8px;
+  padding: 8px;
 }
 .control-row {
   display: flex;
-  align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
-  margin-bottom: 6px;
+  align-items: center;
+  gap: 4px 8px;
 }
-.control-header {
-  margin-bottom: 0;
+.arrange-status {
+  justify-content: space-between;
 }
-.control-row:last-child {
-  margin-bottom: 0;
+.arrange-section {
+  display: grid;
+  gap: 4px;
+  padding-top: 8px;
+  border-top: 1px solid var(--canvas-border);
 }
 .control-label {
   font-weight: 600;
-  color: #303133;
 }
 .control-buttons {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 4px;
 }
 .control-button {
-  border: 1px solid #dcdfe6;
-  background: #fff;
-  border-radius: 4px;
-  padding: 4px 8px;
-  cursor: pointer;
-  font-size: 12px;
-  color: #303133;
-}
-.control-button:hover:enabled {
-  background: #f5f7fa;
-}
-.control-button:disabled {
-  cursor: not-allowed;
-  opacity: 0.6;
+  border-color: var(--canvas-border);
 }
 .control-toggle {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: 4px;
-  color: #606266;
+  min-height: var(--canvas-control);
+  cursor: pointer;
+}
+.control-toggle input {
+  margin: 0;
+  accent-color: var(--canvas-accent);
 }
 .control-hint {
-  color: #909399;
+  color: var(--canvas-muted);
+  font-size: var(--flow-small, 12px);
 }
 .problems-dock {
   position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
+  inset: auto 0 0;
   z-index: 11;
+  display: flex;
+  flex-direction: column;
+  max-height: 65%;
   pointer-events: none;
 }
 .problems-dock-bar {
   display: flex;
+  flex: none;
   align-items: center;
-  gap: 8px;
-  height: 32px;
-  padding: 0 10px;
-  background: rgba(250, 250, 250, 0.98);
-  border-top: 1px solid #dcdfe6;
+  gap: 4px;
+  min-height: calc(var(--canvas-control) + 4px);
+  padding: 0 var(--canvas-inset);
+  background: var(--canvas-surface);
+  border-top: 1px solid var(--canvas-border);
   pointer-events: auto;
 }
-.problems-tab {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  border: 1px solid #dcdfe6;
-  background: #fff;
-  border-radius: 4px;
-  padding: 2px 10px;
-  height: 24px;
-  font-size: 12px;
-  cursor: pointer;
-  color: #303133;
-}
-.problems-tab:hover {
-  background: #f5f7fa;
+.problems-dock-bar :deep(.card-action-trigger) {
+  min-height: var(--canvas-control);
+  margin: 0;
+  border-radius: var(--canvas-radius);
+  font-size: var(--flow-text, 13px);
 }
 .problems-badge {
   min-width: 18px;
-  height: 18px;
-  border-radius: 10px;
-  background: #fde68a;
-  color: #92400e;
-  font-size: 11px;
-  font-weight: 600;
-  line-height: 18px;
-  text-align: center;
   padding: 0 4px;
   box-sizing: border-box;
+  background: var(--el-fill-color-light, #f5f7fa);
+  border-radius: 4px;
+  color: var(--canvas-muted);
+  font-size: var(--flow-small, 12px);
+  line-height: 18px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.problems-badge.has-warnings,
+.problem-severity {
+  background: var(--el-color-warning-light-9, #fdf6ec);
+  color: var(--el-color-warning-dark-2, #9a6218);
 }
 .problems-panel {
   height: 220px;
-  background: rgba(255, 255, 255, 0.98);
-  border-top: 1px solid #dcdfe6;
-  box-shadow: 0 -4px 12px rgba(0, 0, 0, 0.08);
+  min-height: 0;
+  background: var(--canvas-surface);
+  border-top: 1px solid var(--canvas-border);
+  box-shadow: var(--canvas-shadow);
   display: flex;
   flex-direction: column;
   pointer-events: auto;
 }
 .problems-header {
-  height: 32px;
-  padding: 0 12px;
-  border-bottom: 1px solid #ebeef5;
   display: flex;
+  flex: 0 0 32px;
   align-items: center;
   justify-content: space-between;
-  font-size: 12px;
-  color: #606266;
+  gap: 8px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--canvas-border);
+  color: var(--canvas-text);
+  font-size: var(--flow-text, 13px);
+  font-weight: 600;
+}
+.problems-header span + span,
+.problems-empty,
+.problem-meta {
+  color: var(--canvas-muted);
+  font-size: var(--flow-small, 12px);
+  font-weight: 400;
 }
 .problems-empty {
   flex: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: #909399;
-  font-size: 13px;
+  display: grid;
+  place-items: center;
 }
 .problems-list {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
 }
 .problem-item {
   display: flex;
-  gap: 10px;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
   padding: 8px 12px;
-  border-bottom: 1px solid #f2f3f5;
+  border: 0;
+  border-bottom: 1px solid var(--canvas-border);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
   cursor: pointer;
 }
-.problem-item:hover {
-  background: #f8fafc;
-}
-.problem-item:focus {
-  outline: none;
-  box-shadow: inset 0 0 0 1px #93c5fd;
-  background: #eff6ff;
+.problem-item:hover,
+.problem-item:focus-visible {
+  background: var(--canvas-hover);
 }
 .problem-severity {
-  width: 56px;
-  height: 20px;
-  border-radius: 10px;
-  background: #fff7ed;
-  border: 1px solid #fed7aa;
-  color: #9a3412;
-  font-size: 11px;
-  line-height: 18px;
-  text-align: center;
-  flex-shrink: 0;
+  flex: none;
+  border-radius: 4px;
+  padding: 0 4px;
+  font-size: var(--flow-small, 12px);
+  line-height: 20px;
 }
 .problem-content {
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 .problem-message {
-  color: #303133;
-  font-size: 13px;
+  display: block;
+  color: var(--canvas-text);
+  font-size: var(--flow-text, 13px);
   line-height: 1.4;
 }
 .problem-meta {
-  margin-top: 2px;
-  color: #909399;
-  font-size: 12px;
+  display: block;
+  margin-top: 4px;
   line-height: 1.3;
-  word-break: break-all;
 }
-.context-menu {
-  position: fixed;
-  background: white;
-  border: 1px solid #dcdfe6;
-  border-radius: 4px;
-  box-shadow: 0 2px 12px 0 rgba(0, 0, 0, 0.1);
-  padding: 5px 0;
-  z-index: 9999;
-  min-width: 120px;
-  user-select: none;
+.flow-container :deep(.lf-menu) {
+  width: max-content;
+  min-width: min(144px, 100% - 8px);
+  max-width: calc(100% - 8px);
+  max-height: calc(100% - 8px);
+  margin: 0;
+  padding: 4px;
+  overflow: auto;
 }
-.menu-item {
-  padding: 8px 16px;
-  cursor: pointer;
-  font-size: 14px;
-  color: #606266;
-  white-space: nowrap;
+.flow-container :deep(.lf-menu > .lf-menu-item) {
+  box-sizing: border-box;
+  min-height: var(--canvas-control);
+  padding: 4px 8px;
+  border-radius: var(--canvas-radius);
+  font-size: var(--flow-text, 13px);
+  line-height: 1.3;
 }
-.menu-item:hover {
-  background-color: #f5f7fa;
-  color: #409eff;
+.flow-container :deep(.lf-menu-item:not(.lf-menu-item__disabled):hover) {
+  background: var(--canvas-hover);
+  color: var(--canvas-accent);
+}
+.flow-container :deep(.lf-menu > .flow-menu-divider) {
+  min-height: 0;
+  height: 1px;
+  margin: 4px;
+  padding: 0;
+  border-radius: 0;
+  background: var(--canvas-border);
+  cursor: default !important;
+}
+.flow-container :deep(.lf-menu > .flow-menu-hint) {
+  background: transparent;
+  color: var(--canvas-muted);
+  font-size: var(--flow-small, 12px);
+  cursor: default !important;
 }
 
 .snapline-disabled .lf-snapline {

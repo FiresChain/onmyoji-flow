@@ -67,6 +67,9 @@ export interface NodeMeta {
   groupId?: string;
   /** Import instance, independent of editable LogicFlow groups. Absent on freehand nodes. */
   teamCardId?: string;
+  /** Generated dojo elements only. Freehand nodes have no source assignment. */
+  dojoEntryId?: string;
+  dojoShared?: boolean;
   /** A decoration hidden only because its member or image was absent. */
   hiddenByTemplateScope?: boolean;
   /** Original spacing of a repeated member. The node itself is the prototype. */

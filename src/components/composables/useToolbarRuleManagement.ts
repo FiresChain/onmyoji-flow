@@ -315,9 +315,9 @@ export function useToolbarRuleManagement(
   };
 
   const addExpressionRule = () => {
-    const newRule = createExpressionRule();
-    ruleConfigDraft.value.expressionRules.push(newRule);
-    openExpressionRuleEditor(ruleConfigDraft.value.expressionRules.length - 1);
+    editingRuleIndex.value = ruleConfigDraft.value.expressionRules.length;
+    ruleEditorDraft.value = createExpressionRule();
+    ruleEditorVisible.value = true;
     ruleManagerTab.value = "rules";
   };
 

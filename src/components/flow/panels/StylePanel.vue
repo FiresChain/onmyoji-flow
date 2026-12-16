@@ -101,11 +101,12 @@ function setFillColor(color: string | null) {
     class="style-editor"
     :class="controls === 'text' ? 'inline-style' : 'property-section'"
   >
-    <div v-if="controls !== 'text'" class="section-header">
-      {{ t("flow.style.title") }}
-    </div>
     <div class="style-body">
-      <section v-if="controls !== 'text'" class="style-grid">
+      <section
+        v-if="controls !== 'text'"
+        class="style-grid appearance-fields"
+        :aria-label="t('flow.style.title')"
+      >
         <div class="style-field style-fill">
           <span>{{ t("flow.style.fill") }}</span>
           <div class="style-inline">
@@ -176,43 +177,41 @@ function setFillColor(color: string | null) {
             @change="(value) => applyStyle({ opacity: value ?? 0 })"
           />
         </div>
-        <fieldset class="style-shadow">
-          <legend>{{ t("flow.style.shadow") }}</legend>
-          <div class="style-grid">
-            <div class="style-field">
-              <span>{{ t("flow.style.color") }}</span>
-              <el-color-picker
-                popper-class="onmyoji-flow-popper"
-                :model-value="style.shadow?.color"
-                :aria-label="t('flow.style.shadow')"
-                show-alpha
-                size="small"
-                @change="
-                  (color) =>
-                    applyStyle({ shadow: { color: color || undefined } })
-                "
-              />
-            </div>
-            <div
-              v-for="{ key, label, min, max } in shadowFields"
-              :key="key"
-              class="style-field"
-            >
-              <span>{{ t(label) }}</span>
-              <el-input-number
-                :model-value="style.shadow?.[key]"
-                :aria-label="t(label)"
-                :min="min"
-                :max="max"
-                size="small"
-                controls-position="right"
-                @change="
-                  (value) => applyStyle({ shadow: { [key]: value ?? 0 } })
-                "
-              />
-            </div>
+      </section>
+
+      <section v-if="controls !== 'text'" class="style-shadow">
+        <h4>{{ t("flow.style.shadow") }}</h4>
+        <div class="style-grid">
+          <div class="style-field">
+            <span>{{ t("flow.style.color") }}</span>
+            <el-color-picker
+              popper-class="onmyoji-flow-popper"
+              :model-value="style.shadow?.color"
+              :aria-label="t('flow.style.shadow')"
+              show-alpha
+              size="small"
+              @change="
+                (color) => applyStyle({ shadow: { color: color || undefined } })
+              "
+            />
           </div>
-        </fieldset>
+          <div
+            v-for="{ key, label, min, max } in shadowFields"
+            :key="key"
+            class="style-field"
+          >
+            <span>{{ t(label) }}</span>
+            <el-input-number
+              :model-value="style.shadow?.[key]"
+              :aria-label="t(label)"
+              :min="min"
+              :max="max"
+              size="small"
+              controls-position="right"
+              @change="(value) => applyStyle({ shadow: { [key]: value ?? 0 } })"
+            />
+          </div>
+        </div>
       </section>
 
       <section
@@ -220,9 +219,7 @@ function setFillColor(color: string | null) {
         class="style-typography"
         :aria-label="t('flow.style.typography')"
       >
-        <h4 v-if="controls === 'text' || node.type === 'textNode'">
-          {{ t("flow.style.typography") }}
-        </h4>
+        <h4>{{ t("flow.style.typography") }}</h4>
         <div class="style-grid">
           <div v-if="node.type === 'textNode'" class="style-field">
             <span>{{ t("flow.style.fontSizeColor") }}</span>
@@ -338,15 +335,11 @@ function setFillColor(color: string | null) {
 .style-body {
   display: grid;
   gap: 12px;
-  padding: 10px;
 }
 
 .inline-style {
+  padding-block-start: 8px;
   border-block-start: 1px solid var(--el-border-color-light, #ebeef5);
-}
-
-.inline-style .style-body {
-  padding: 8px 0 2px;
 }
 
 .style-grid {
@@ -359,6 +352,7 @@ function setFillColor(color: string | null) {
   display: grid;
   min-width: 0;
   gap: 4px;
+  align-content: start;
 }
 
 .style-fill {
@@ -368,17 +362,16 @@ function setFillColor(color: string | null) {
   align-items: center;
 }
 
-.style-field > span,
-.style-shadow legend {
-  font-size: 12px;
+.style-field > span {
   color: var(--el-text-color-regular, #606266);
+  font-size: var(--flow-text, 13px);
 }
 
 .style-inline {
   display: flex;
   min-width: 0;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
 }
 
 .style-inline :deep(.el-color-picker) {
@@ -393,48 +386,19 @@ function setFillColor(color: string | null) {
 
 .style-inline :deep(.el-checkbox__label) {
   padding-inline-start: 4px;
-  font-size: 12px;
+  font-size: var(--flow-small, 12px);
 }
 
-.style-body :deep(.el-input__wrapper),
-.style-body :deep(.el-select__wrapper) {
-  min-height: 32px;
+.appearance-fields + .style-shadow,
+.style-shadow + .style-typography {
+  padding-block-start: 8px;
+  border-block-start: 1px solid var(--el-border-color-light, #ebeef5);
 }
 
-.style-body :deep(.el-color-picker__trigger) {
-  width: 32px;
-  height: 32px;
-}
-
-.style-shadow {
-  grid-column: 1 / -1;
-  min-inline-size: 0;
-  margin: 0;
-  padding: 6px 8px 8px;
-  border: 1px solid var(--el-border-color, #dcdfe6);
-  border-radius: 4px;
-}
-
-.style-shadow legend {
-  padding-inline: 4px;
-}
-
-.style-typography h4 {
-  margin: 0 0 6px;
+.style-body h4 {
+  margin: 0 0 8px;
   color: var(--el-text-color-primary, #303133);
-  font-size: 13px;
+  font-size: var(--flow-text, 13px);
   font-weight: 600;
-}
-
-@media (max-width: 720px) {
-  .style-body :deep(.el-input__wrapper),
-  .style-body :deep(.el-select__wrapper),
-  .style-body :deep(.el-color-picker__trigger) {
-    min-height: 44px;
-  }
-
-  .style-body :deep(.el-input__inner) {
-    font-size: 16px;
-  }
 }
 </style>

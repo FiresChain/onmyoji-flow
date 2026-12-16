@@ -55,160 +55,111 @@ const kindOptions = computed(() => [
 </script>
 
 <template>
-  <div class="property-section">
-    <div class="section-header">{{ t("flow.vector.title") }}</div>
+  <section class="property-section">
+    <h4 class="section-header">{{ t("flow.vector.title") }}</h4>
 
-    <!-- 图形类型 -->
-    <div class="property-item">
+    <div class="property-item property-item--inline">
       <div class="property-label">{{ t("flow.vector.kind") }}</div>
-      <div class="property-value">
-        <el-select
-          popper-class="onmyoji-flow-popper"
-          v-model="form.kind"
-          size="small"
-          @change="() => applyChanges({ kind: form.kind })"
-        >
-          <el-option
-            v-for="opt in kindOptions"
-            :key="opt.value"
-            :label="opt.label"
-            :value="opt.value"
-          />
-        </el-select>
-      </div>
+      <el-select
+        popper-class="onmyoji-flow-popper"
+        v-model="form.kind"
+        size="small"
+        :aria-label="t('flow.vector.kind')"
+        @change="() => applyChanges({ kind: form.kind })"
+      >
+        <el-option
+          v-for="opt in kindOptions"
+          :key="opt.value"
+          :label="opt.label"
+          :value="opt.value"
+        />
+      </el-select>
     </div>
 
-    <!-- 平铺尺寸 -->
     <div class="property-item">
       <div class="property-label">{{ t("flow.vector.tileSize") }}</div>
-      <div class="property-value row">
+      <div class="property-pair">
         <el-input-number
           v-model="form.tileWidth"
+          :aria-label="t('nodeSize.width')"
           :min="10"
           :max="500"
           size="small"
+          controls-position="right"
           @change="() => applyChanges({ tileWidth: form.tileWidth })"
         />
-        <span>×</span>
+        <span aria-hidden="true">×</span>
         <el-input-number
           v-model="form.tileHeight"
+          :aria-label="t('nodeSize.height')"
           :min="10"
           :max="500"
           size="small"
+          controls-position="right"
           @change="() => applyChanges({ tileHeight: form.tileHeight })"
         />
       </div>
     </div>
 
-    <!-- 填充颜色 -->
-    <div class="property-item">
+    <div class="property-item property-item--inline">
       <div class="property-label">{{ t("flow.vector.fill") }}</div>
-      <div class="property-value">
-        <el-color-picker
-          popper-class="onmyoji-flow-popper"
-          v-model="form.fill"
-          size="small"
-          @change="() => applyChanges({ fill: form.fill })"
-        />
-      </div>
+      <el-color-picker
+        popper-class="onmyoji-flow-popper"
+        v-model="form.fill"
+        size="small"
+        :aria-label="t('flow.vector.fill')"
+        @change="() => applyChanges({ fill: form.fill })"
+      />
     </div>
 
-    <!-- 描边颜色 -->
-    <div class="property-item">
+    <div class="property-item property-item--inline">
       <div class="property-label">{{ t("flow.vector.stroke") }}</div>
-      <div class="property-value">
-        <el-color-picker
-          popper-class="onmyoji-flow-popper"
-          v-model="form.stroke"
-          size="small"
-          @change="() => applyChanges({ stroke: form.stroke })"
-        />
-      </div>
+      <el-color-picker
+        popper-class="onmyoji-flow-popper"
+        v-model="form.stroke"
+        size="small"
+        :aria-label="t('flow.vector.stroke')"
+        @change="() => applyChanges({ stroke: form.stroke })"
+      />
     </div>
 
-    <!-- 描边宽度 -->
-    <div class="property-item">
+    <div class="property-item property-item--inline">
       <div class="property-label">{{ t("flow.vector.strokeWidth") }}</div>
-      <div class="property-value">
-        <el-input-number
-          v-model="form.strokeWidth"
-          :min="0"
-          :max="20"
-          size="small"
-          @change="() => applyChanges({ strokeWidth: form.strokeWidth })"
-        />
-      </div>
+      <el-input-number
+        v-model="form.strokeWidth"
+        :aria-label="t('flow.vector.strokeWidth')"
+        :min="0"
+        :max="20"
+        size="small"
+        controls-position="right"
+        @change="() => applyChanges({ strokeWidth: form.strokeWidth })"
+      />
     </div>
 
-    <!-- Path 数据（仅当 kind='path' 时显示） -->
     <div v-if="form.kind === 'path'" class="property-item">
       <div class="property-label">{{ t("flow.vector.pathData") }}</div>
-      <div class="property-value">
-        <el-input
-          v-model="form.path"
-          type="textarea"
-          :rows="3"
-          size="small"
-          :placeholder="t('flow.vector.pathPlaceholder')"
-          @change="() => applyChanges({ path: form.path })"
-        />
-      </div>
+      <el-input
+        v-model="form.path"
+        type="textarea"
+        :rows="3"
+        size="small"
+        :aria-label="t('flow.vector.pathData')"
+        :placeholder="t('flow.vector.pathPlaceholder')"
+        @change="() => applyChanges({ path: form.path })"
+      />
     </div>
 
-    <!-- SVG 内容（仅当 kind='svg' 时显示） -->
     <div v-if="form.kind === 'svg'" class="property-item">
       <div class="property-label">{{ t("flow.vector.svgContent") }}</div>
-      <div class="property-value">
-        <el-input
-          v-model="form.svgContent"
-          type="textarea"
-          :rows="5"
-          size="small"
-          :placeholder="t('flow.vector.svgPlaceholder')"
-          @change="() => applyChanges({ svgContent: form.svgContent })"
-        />
-      </div>
+      <el-input
+        v-model="form.svgContent"
+        type="textarea"
+        :rows="5"
+        size="small"
+        :aria-label="t('flow.vector.svgContent')"
+        :placeholder="t('flow.vector.svgPlaceholder')"
+        @change="() => applyChanges({ svgContent: form.svgContent })"
+      />
     </div>
-  </div>
+  </section>
 </template>
-
-<style scoped>
-.property-section {
-  margin-bottom: 20px;
-  background-color: white;
-  border-radius: 4px;
-  border: 1px solid #dcdfe6;
-}
-
-.section-header {
-  font-weight: bold;
-  padding: 10px;
-  background-color: #ecf5ff;
-  border-bottom: 1px solid #dcdfe6;
-}
-
-.property-item {
-  padding: 10px;
-  border-bottom: 1px solid #f0f0f0;
-}
-
-.property-item:last-child {
-  border-bottom: none;
-}
-
-.property-label {
-  font-size: 13px;
-  color: #606266;
-  margin-bottom: 5px;
-}
-
-.property-value {
-  width: 100%;
-}
-
-.row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-</style>

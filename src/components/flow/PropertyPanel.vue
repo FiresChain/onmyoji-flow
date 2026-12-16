@@ -62,10 +62,24 @@ const panelMap: Record<string, any> = {
   propertySelect: PropertyRulePanel,
   imageNode: ImagePanel,
   textNode: TextPanel,
-  assetSelector: AssetSelectorPanel,
   vectorNode: VectorPanel,
   "dynamic-group": DynamicGroupPanel,
 };
+
+const nodeTypeLabelKeys: Record<string, string> = {
+  rect: "flow.components.rect.name",
+  ellipse: "flow.components.ellipse.name",
+  "dynamic-group": "flow.components.dynamicGroup.name",
+  assetSelector: "flow.components.assetSelector.name",
+  imageNode: "flow.components.image.name",
+  propertySelect: "yys.selector.dialogTitle",
+  textNode: "flow.components.text.name",
+  vectorNode: "flow.components.vector.name",
+};
+const nodeTypeLabel = computed(() => {
+  const key = nodeTypeLabelKeys[nodeType.value];
+  return key ? t(key) : nodeType.value;
+});
 
 const panelComponent = computed(() => panelMap[nodeType.value] || null);
 const fieldNode = selectedNode;
@@ -264,24 +278,17 @@ onBeforeUnmount(() => {
       <h3>{{ t("flow.property.title") }}</h3>
     </div>
 
-    <div v-if="!selectedNode" class="no-selection">
-      <div class="no-selection-text">
-        <p>{{ t("flow.property.empty.selectNode") }}</p>
-        <p class="no-selection-tip">
-          {{ t("flow.property.empty.assetTip") }}
-        </p>
-      </div>
-    </div>
+    <p v-if="!selectedNode" class="no-selection">
+      {{ t("flow.property.empty.selectNode") }}
+    </p>
 
     <div v-else class="property-content">
-      <!-- Tab 切换 -->
       <el-tabs v-model="activeTab" class="property-tabs">
-        <!-- 游戏属性 Tab -->
         <el-tab-pane :label="t('flow.property.tab.game')" name="game">
           <div
             v-if="showFieldEditor && fieldNode"
             :key="fieldNode.id"
-            class="property-section"
+            class="property-section binding-section"
           >
             <TeamFieldBindingEditor
               :node="fieldNode"
@@ -296,31 +303,30 @@ onBeforeUnmount(() => {
               v-if="previewTeamTemplate && showInlineTextStyle"
               class="try-field"
               plain
+              size="small"
               type="primary"
               @click="previewTeamTemplate(fieldNode.id)"
-              >试套这个字段</el-button
             >
+              试套这个字段
+            </el-button>
             <p v-if="fieldError" class="field-error" role="status">
               {{ fieldError }}
             </p>
           </div>
 
-          <!-- 节点类型切换（仅资产选择器支持） -->
-          <div v-if="supportsTypeSwitch" class="property-section">
-            <div class="section-header">
-              {{ t("flow.property.section.selectorType") }}
-            </div>
-            <div class="property-item">
+          <section v-if="supportsTypeSwitch" class="property-section">
+            <h4 class="section-header">{{ t("assetPanel.title") }}</h4>
+            <div class="property-item property-item--inline">
               <div class="property-label">
                 {{ t("flow.property.label.assetType") }}
               </div>
               <el-select
                 popper-class="onmyoji-flow-popper"
                 v-model="currentAssetLibrary"
+                size="small"
                 :aria-label="t('flow.property.label.assetType')"
                 :placeholder="t('flow.property.placeholder.assetType')"
                 :disabled="assetLibraryLocked"
-                style="width: 100%"
               >
                 <el-option
                   v-for="lib in ASSET_LIBRARIES"
@@ -330,11 +336,11 @@ onBeforeUnmount(() => {
                 />
               </el-select>
             </div>
-          </div>
+            <AssetSelectorPanel :node="selectedNode" />
+          </section>
 
-          <!-- 特定节点属性面板 -->
           <details
-            v-if="showInlineTextStyle"
+            v-else-if="showInlineTextStyle"
             :key="`text-content-${selectedNode.id}`"
             class="property-section panel-details"
           >
@@ -346,22 +352,15 @@ onBeforeUnmount(() => {
             :is="panelComponent"
             :node="selectedNode"
           />
-          <div v-else class="property-section">
-            <div class="section-header">
-              {{ t("flow.property.section.none") }}
-            </div>
-            <div class="property-item">
-              <div class="property-value">
-                {{ t("flow.property.value.none") }}
-              </div>
-            </div>
-          </div>
+          <p v-else class="property-section property-note">
+            {{ t("flow.property.value.none") }}
+          </p>
           <details class="property-section panel-details">
             <summary>{{ t("flow.property.section.basic") }}</summary>
             <dl class="node-info">
               <div>
                 <dt>{{ t("flow.property.label.nodeType") }}</dt>
-                <dd>{{ nodeType }}</dd>
+                <dd>{{ nodeTypeLabel }}</dd>
               </div>
               <div>
                 <dt>{{ t("flow.property.label.nodeId") }}</dt>
@@ -371,7 +370,6 @@ onBeforeUnmount(() => {
           </details>
         </el-tab-pane>
 
-        <!-- 图像属性 Tab -->
         <el-tab-pane :label="t('flow.property.tab.style')" name="style">
           <StylePanel
             :node="selectedNode"
@@ -384,159 +382,248 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.try-field {
-  width: 100%;
-  margin-top: 10px;
-  min-height: 34px;
-}
 .property-panel {
-  background-color: #f5f7fa;
-  border-left: 1px solid #e4e7ed;
-  flex-shrink: 0;
+  --el-border-radius-base: var(--flow-radius, 5px);
+  --el-component-size-small: var(--flow-control, 28px);
+  --el-font-size-base: var(--flow-text, 13px);
+
   display: flex;
+  flex: none;
   flex-direction: column;
+  position: relative;
   min-height: 0;
   overflow: hidden;
-  position: relative;
+  background: var(--el-bg-color, #fff);
+  border-inline-start: 1px solid var(--el-border-color-light, #ebeef5);
+  color: var(--el-text-color-primary, #303133);
+  font-size: var(--flow-text, 13px);
+  line-height: 1.45;
 }
 
 .panel-header {
-  padding: 10px;
-  border-bottom: 1px solid #e4e7ed;
-  background-color: #e4e7ed;
+  display: flex;
+  flex: none;
+  align-items: center;
+  box-sizing: border-box;
+  height: var(--flow-panel-head, 40px);
+  padding-inline: 12px;
+  border-block-end: 1px solid var(--el-border-color-light, #ebeef5);
 }
 
 .panel-header h3 {
   margin: 0;
-  font-size: 16px;
-  color: #303133;
+  font-size: var(--flow-heading, 14px);
+  font-weight: 600;
 }
 
 .no-selection {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 100%;
-  color: #909399;
-  font-size: 14px;
-  padding: 20px;
-  text-align: center;
-}
-
-.no-selection-text {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.no-selection-tip {
-  font-size: 12px;
-  color: #606266;
   margin: 0;
+  padding: 16px 12px;
+  color: var(--el-text-color-secondary, #909399);
 }
 
-.property-content {
-  padding: 10px;
+.property-content,
+.property-tabs {
+  display: flex;
   flex: 1;
+  flex-direction: column;
   min-height: 0;
   overflow: hidden;
-  display: flex;
-  flex-direction: column;
 }
 
 .property-tabs {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
+  --el-tabs-header-height: var(--flow-control, 28px);
+}
+
+.property-tabs :deep(.el-tabs__header) {
+  flex: none;
+  margin: 0;
+}
+
+.property-tabs :deep(.el-tabs__nav-scroll) {
+  padding-inline: 12px;
+}
+
+.property-tabs :deep(.el-tabs__nav-wrap::after) {
+  height: 1px;
+  background: var(--el-border-color-light, #ebeef5);
+}
+
+.property-tabs :deep(.el-tabs__item) {
+  padding-inline: 8px;
+  font-size: var(--flow-text, 13px);
 }
 
 .property-tabs :deep(.el-tabs__content) {
   flex: 1;
   min-height: 0;
-  overflow-y: auto;
+  overflow: auto;
 }
 
-.property-tabs :deep(.el-tab-pane) {
-  min-height: 0;
-}
-
-.property-section,
-.property-tabs :deep(.el-tab-pane > .property-section) {
-  margin-bottom: 8px;
-  padding: 0;
-  background: var(--el-fill-color-blank, #fff);
-  border-radius: 6px;
-  border: 1px solid var(--el-border-color, #dcdfe6);
-  overflow: hidden;
-}
-
-.section-header,
-.property-tabs :deep(.property-section > .section-header) {
+.property-content :deep(.property-section) {
+  min-width: 0;
   margin: 0;
-  font-size: 13px;
+  padding: 12px;
+  border-block-end: 1px solid var(--el-border-color-light, #ebeef5);
+}
+
+.property-content :deep(.section-header) {
+  margin: 0;
+  font-size: var(--flow-text, 13px);
   font-weight: 600;
-  padding: 8px 10px;
-  background: var(--el-fill-color-light, #f5f7fa);
-  border-bottom: 1px solid var(--el-border-color-light, #ebeef5);
 }
 
-.property-item,
-.property-tabs :deep(.property-section > .property-item) {
-  margin: 0;
-  padding: 8px 10px;
-  border-bottom: 1px solid var(--el-border-color-light, #ebeef5);
+.property-content :deep(.property-item) {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  margin-block-start: 8px;
 }
 
-.property-item:last-child,
-.property-tabs :deep(.property-section > .property-item:last-child) {
-  border-bottom: none;
+.property-content :deep(.property-item--inline) {
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  align-items: center;
+  gap: 8px;
 }
 
-.property-label {
-  font-size: 13px;
-  color: #606266;
-  margin-bottom: 5px;
+.property-content :deep(.property-label) {
+  color: var(--el-text-color-regular, #606266);
 }
 
-.property-value {
-  font-size: 14px;
-  word-break: break-all;
+.property-content :deep(.property-pair) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 4px;
+}
+
+.property-content :deep(.property-pair > span) {
+  color: var(--el-text-color-secondary, #909399);
+}
+
+.property-content :deep(.el-select),
+.property-content :deep(.el-input-number) {
+  width: 100%;
+  min-width: 0;
+}
+
+.property-content :deep(.el-input--small),
+.property-content :deep(.el-select__wrapper),
+.property-content :deep(.el-button),
+.property-content :deep(.el-radio-button__inner) {
+  font-size: var(--flow-text, 13px);
+}
+
+.property-content :deep(.el-select__wrapper) {
+  min-height: var(--flow-control, 28px);
+}
+
+.property-content :deep(.el-radio-button__inner) {
+  display: inline-flex;
+  height: var(--flow-control, 28px);
+  align-items: center;
+}
+
+.property-content :deep(.el-input-number.is-controls-right .el-input__wrapper) {
+  padding-inline: 8px 28px;
+}
+
+.property-content
+  :deep(
+    .el-input-number--small.is-controls-right
+      :is(.el-input-number__increase, .el-input-number__decrease)
+  ) {
+  --el-input-number-controls-height: calc(var(--flow-control, 28px) / 2 - 1px);
+}
+
+.property-content :deep(.el-color-picker) {
+  width: var(--flow-control, 28px);
+  height: var(--flow-control, 28px);
+}
+
+.property-content :deep(.el-button--small),
+.property-content :deep(.el-color-picker__trigger) {
+  height: var(--flow-control, 28px);
+  border-radius: var(--flow-radius, 5px);
+}
+
+.property-content :deep(.el-switch) {
+  justify-self: end;
+}
+
+.property-note,
+.field-error {
+  color: var(--el-text-color-secondary, #909399);
+  font-size: var(--flow-small, 12px);
+}
+
+.property-content .binding-section {
+  padding-block: 0;
+}
+
+.binding-section :deep(.team-field-binding > summary),
+.binding-section :deep(.field-controls) {
+  padding-inline: 0;
+}
+
+.binding-section :deep(.team-field-binding > summary > strong) {
+  font-weight: 600;
+}
+
+.binding-section :deep(.field-controls select),
+.binding-section :deep(.field-controls textarea) {
+  min-height: var(--flow-control, 28px);
+  border-radius: var(--flow-radius, 5px);
+  font-size: var(--flow-text, 13px);
+}
+
+.try-field,
+.field-error {
+  margin: 0 0 8px;
 }
 
 .field-error {
-  margin: 0 10px 10px;
   color: var(--el-color-danger, #f56c6c);
-  font-size: 12px;
+}
+
+.property-content .panel-details {
+  padding-block: 0;
 }
 
 .panel-details > summary {
-  padding: 8px 10px;
-  color: var(--el-text-color-primary, #303133);
-  font-size: 13px;
+  padding-block: 8px;
   cursor: pointer;
+  font-weight: 600;
 }
 
-.panel-details :deep(.property-section > .section-header) {
+.panel-details > summary:focus-visible {
+  color: var(--el-color-primary);
+}
+
+.panel-details :deep(.property-section) {
+  padding: 0 0 8px;
+  border: 0;
+}
+
+.panel-details :deep(.section-header) {
   display: none;
 }
 
 .node-info {
+  display: grid;
+  gap: 8px;
   margin: 0;
-  padding: 0 10px 8px;
-  font-size: 12px;
+  padding-block-end: 8px;
+  font-size: var(--flow-small, 12px);
 }
 
 .node-info > div {
-  display: flex;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
   gap: 8px;
-  justify-content: space-between;
-  padding-block: 6px;
-  border-block-start: 1px solid var(--el-border-color-light, #ebeef5);
 }
 
 .node-info dt {
-  flex: none;
   color: var(--el-text-color-regular, #606266);
 }
 
@@ -547,32 +634,11 @@ onBeforeUnmount(() => {
   user-select: text;
 }
 
-.property-tabs :deep(.size-inputs .el-input-number) {
-  width: 100% !important;
-  min-width: 0;
-}
-
-.property-tabs :deep(.upload-row) {
-  display: grid;
-}
-
-.property-tabs :deep(.upload-input) {
-  width: 100%;
-  min-width: 0;
-}
-
-@media (max-width: 720px) {
-  .panel-details > summary {
-    padding-block: 13px;
-  }
-}
-
 .resize-handle {
   position: absolute;
-  top: 0;
-  left: 0;
-  width: 8px;
-  height: 100%;
+  inset-block: 0;
+  inset-inline-start: 0;
+  width: 6px;
   cursor: col-resize;
   z-index: 20;
 }
@@ -580,17 +646,35 @@ onBeforeUnmount(() => {
 .resize-handle::before {
   content: "";
   position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 50%;
+  inset-block: 0;
+  inset-inline-start: 0;
   width: 2px;
-  transform: translateX(-50%);
-  background: transparent;
-  transition: background-color 0.2s ease;
 }
 
-.property-panel:hover .resize-handle::before,
+.resize-handle:hover::before,
 .property-panel.is-resizing .resize-handle::before {
-  background-color: #c6e2ff;
+  background: var(--el-color-primary);
+}
+
+@media (max-width: 720px) {
+  .property-panel {
+    --el-component-size-small: 36px;
+    --flow-control: 36px;
+  }
+
+  .property-tabs {
+    --el-tabs-header-height: 36px;
+  }
+
+  .binding-section :deep(.field-controls select),
+  .binding-section :deep(.field-controls textarea),
+  .property-content :deep(.el-input__inner),
+  .property-content :deep(.el-textarea__inner) {
+    font-size: 16px;
+  }
+
+  .panel-details > summary {
+    padding-block: 12px;
+  }
 }
 </style>

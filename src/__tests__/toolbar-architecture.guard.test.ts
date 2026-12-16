@@ -232,6 +232,7 @@ describe("Toolbar architecture guard", () => {
   it("keeps import/export implementations in useToolbarImportExportCommands", () => {
     const toolbarWiringSnippets = [
       '@click="openImportDialog"',
+      '@click="openWorkspaceFile"',
       '@click="handleExport"',
       '@click="handlePreviewData"',
       '@click="triggerJsonFileImport"',
@@ -281,10 +282,14 @@ describe("Toolbar architecture guard", () => {
       expect(toolbarSource).not.toMatch(pattern);
     });
 
+    // Allow optional snapshot bounds without coupling ownership to line breaks.
+    expect(importExportCommandsSource).toMatch(
+      /const addWatermarkToImage\s*=\s*\(\s*base64:\s*string,\s*watermark:\s*WatermarkSettings\b[^)]*\)\s*=>\s*\{/,
+    );
     const composableRequiredSnippets = [
       "convertTeamCodeToRootDocument",
       "const withDynamicGroupsHiddenForSnapshot = async <T>(",
-      "const addWatermarkToImage = (base64: string, watermark: WatermarkSettings) => {",
+      "const downloadPages = async () => {",
       "const handleJsonImport = () => {",
       "const handleTeamCodeImport = async () => {",
       "const handleTeamCodeQrImport = async (event: Event) => {",
@@ -330,6 +335,18 @@ describe("Toolbar architecture guard", () => {
     );
     expect(importDialogTemplateMatch).toBeTruthy();
     const importDialogTemplateSource = importDialogTemplateMatch![0];
+    expect(importDialogTemplateSource).toMatch(
+      /<el-dialog(?=[^>]*v-if="props.isEmbed")[^>]*>/,
+    );
+    expect(toolbarTemplateSource).toMatch(
+      /<el-dropdown-item(?=[^>]*v-if="props.isEmbed")(?=[^>]*@click="openImportDialog")[^>]*>/,
+    );
+    expect(toolbarTemplateSource).toMatch(
+      /<el-dropdown-item(?=[^>]*v-else)(?=[^>]*@click="openWorkspaceFile")[^>]*>/,
+    );
+    expect(toolbarTemplateSource).toMatch(
+      /<el-button(?=[^>]*v-if="props.isEmbed")(?=[^>]*@click="startTeamImport")[^>]*>/,
+    );
     const importSourceModelBindings = Array.from(
       importDialogTemplateSource.matchAll(/v-model="importSource"/g),
     );
@@ -1029,8 +1046,7 @@ describe("Toolbar architecture guard", () => {
     const toolbarWiringSnippets = [
       '@click="showUpdateLog"',
       '@click="showFeedbackForm"',
-      '@click="openWatermarkDialog"',
-      "mountDialogState();",
+      '@click="openPreferences"',
     ];
     expectSourceContainsAll(toolbarSource, toolbarWiringSnippets);
 
@@ -1049,12 +1065,11 @@ describe("Toolbar architecture guard", () => {
       "state.showUpdateLogDialog = !state.showUpdateLogDialog;",
       "state.showFeedbackFormDialog = !state.showFeedbackFormDialog;",
       "localStorage.setItem('watermark.text', watermark.text);",
-      "localStorage.setItem('appVersion', currentAppVersion);",
-      "const mountDialogState = () => {",
     ];
     expectSourceContainsAllIgnoringQuoteStyle(
       dialogStateSource,
       composableRequiredSnippets,
     );
+    expect(dialogStateSource).not.toContain("appVersion");
   });
 });

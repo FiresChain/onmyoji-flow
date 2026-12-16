@@ -39,6 +39,12 @@ html:root[data-tools-theme="dark"] {
    Do not place them on html/body, the embed root, or the LogicFlow canvas. */
 html:root:not([data-tools-theme="original"])
   :is(
+    .flow-rail,
+    .flow-left,
+    .workspace-tree-menu,
+    .onmyoji-flow-editor .flow-controls,
+    .onmyoji-flow-editor .problems-dock,
+    .onmyoji-flow-editor .context-menu,
     .onmyoji-flow-toolbar,
     .onmyoji-flow-components,
     .onmyoji-flow-properties,
@@ -46,7 +52,7 @@ html:root:not([data-tools-theme="original"])
     .onmyoji-flow-popper,
     html:has(.onmyoji-flow-app) .el-message,
     html:has(.onmyoji-flow-app) .my-message-box,
-    .onmyoji-flow-app .workspace > .demo-tabs
+    .onmyoji-flow-app .workspace > .demo-tabs > .el-tabs__header
   ) {
   --el-color-primary: var(--fc-accent);
   --el-color-primary-light-3: color-mix(
@@ -146,10 +152,7 @@ html:root:not([data-tools-theme="original"])
 
 html:root:not([data-tools-theme="original"])
   :is(
-    .onmyoji-flow-toolbar,
-    .onmyoji-flow-components,
-    .onmyoji-flow-properties,
-    .onmyoji-flow-app .workspace > .demo-tabs,
+    .onmyoji-flow-app .workspace > .demo-tabs > .el-tabs__header,
     .yys-editor-embed:not(.preview-mode)
   ) {
   background-color: var(--fc-bg);
@@ -158,10 +161,12 @@ html:root:not([data-tools-theme="original"])
 
 html:root:not([data-tools-theme="original"])
   :is(
+    .onmyoji-flow-toolbar,
+    .onmyoji-flow-components,
+    .onmyoji-flow-properties,
+    .onmyoji-flow-properties .panel-header,
     .onmyoji-flow-components .component-item,
     .onmyoji-flow-properties .property-section,
-    .onmyoji-flow-editor .flow-controls,
-    .onmyoji-flow-editor .flow-controls .control-button,
     .onmyoji-flow-editor .problems-dock .problems-tab,
     .onmyoji-flow-editor .problems-dock .problems-panel,
     .onmyoji-flow-editor .context-menu,
@@ -178,7 +183,6 @@ html:root:not([data-tools-theme="original"])
 
 html:root:not([data-tools-theme="original"])
   :is(
-    .onmyoji-flow-properties .panel-header,
     .onmyoji-flow-editor .problems-dock .problems-dock-bar,
     .onmyoji-flow-dialog .variable-item,
     .onmyoji-flow-dialog .rule-docs pre,
@@ -214,9 +218,7 @@ html:root:not([data-tools-theme="original"])
 html:root:not([data-tools-theme="original"])
   :is(
     .onmyoji-flow-components .component-icon,
-    .onmyoji-flow-properties .section-header,
     .onmyoji-flow-components .component-item:hover,
-    .onmyoji-flow-editor .flow-controls .control-button:hover:enabled,
     .onmyoji-flow-editor .problems-dock .problems-tab:hover,
     .onmyoji-flow-editor .problems-dock .problem-item:hover,
     .onmyoji-flow-editor .problems-dock .problem-item:focus,
@@ -244,8 +246,6 @@ html:root:not([data-tools-theme="original"])
   :is(
     .onmyoji-flow-components .group-title,
     .onmyoji-flow-properties .panel-header h3,
-    .onmyoji-flow-editor .flow-controls .control-label,
-    .onmyoji-flow-editor .flow-controls .control-button,
     .onmyoji-flow-editor .problems-dock .problems-tab,
     .onmyoji-flow-editor .problems-dock .problem-message,
     .yys-editor-embed .team-code-copy-button,
@@ -301,9 +301,7 @@ html:root:not([data-tools-theme="original"])
 
 html:root:not([data-tools-theme="original"])
   :is(
-    .onmyoji-flow-components:hover,
     .onmyoji-flow-components.is-resizing,
-    .onmyoji-flow-properties:hover,
     .onmyoji-flow-properties.is-resizing
   )
   .resize-handle::before {
@@ -326,7 +324,7 @@ html:root:not([data-tools-theme="original"])
 
 html:root:not([data-tools-theme="original"])
   :is(
-    .onmyoji-flow-editor .problems-dock .problems-badge,
+    .onmyoji-flow-editor .problems-dock .problems-badge.has-warnings,
     .onmyoji-flow-editor .problems-dock .problem-severity,
     .onmyoji-flow-dialog .severity-select--warning .el-input__wrapper
   ) {
@@ -520,4 +518,181 @@ html:root:not([data-tools-theme="original"])
   .el-switch__core
   .el-switch__action {
   background-color: var(--fc-on-accent);
+}
+
+/* Editor chrome only. Text in diagrams, templates and exports has its own typography. */
+:where(
+  .onmyoji-flow-app,
+  .yys-editor-embed,
+  .onmyoji-flow-dialog,
+  .onmyoji-flow-popper,
+  .workspace-tree-menu,
+  .my-message-box
+) {
+  --flow-font:
+    -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+    "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+  --flow-text: 13px;
+  --flow-small: 12px;
+  --flow-heading: 14px;
+  --flow-control: 28px;
+  --flow-radius: 5px;
+  --flow-panel-head: 40px;
+}
+:is(
+  .onmyoji-flow-toolbar,
+  .onmyoji-flow-dialog,
+  .onmyoji-flow-properties,
+  .onmyoji-flow-components,
+  .onmyoji-flow-popper,
+  .workspace-tree-menu,
+  .flow-rail,
+  .flow-left,
+  .workspace > .demo-tabs > .el-tabs__header,
+  .onmyoji-flow-editor .flow-controls,
+  .onmyoji-flow-editor .problems-dock,
+  .onmyoji-flow-editor .context-menu,
+  .my-message-box
+) {
+  --el-font-family: var(--flow-font);
+  --el-font-size-base: var(--flow-text);
+  --el-font-size-small: var(--flow-small);
+  --el-font-size-medium: var(--flow-heading);
+  --el-component-size-small: var(--flow-control);
+  --el-component-size: 32px;
+  --el-border-radius-base: var(--flow-radius);
+  font-family: var(--flow-font);
+  font-size: var(--flow-text);
+  line-height: 1.5;
+  color: var(--el-text-color-primary);
+}
+:is(
+    .onmyoji-flow-toolbar,
+    .flow-left,
+    .flow-rail,
+    .onmyoji-flow-dialog,
+    .onmyoji-flow-properties,
+    .workspace-tree-menu,
+    .onmyoji-flow-editor .flow-controls
+  )
+  :is(input, textarea, button, select) {
+  font-family: inherit;
+}
+:is(
+    .onmyoji-flow-dialog,
+    .flow-left,
+    .onmyoji-flow-properties,
+    .onmyoji-flow-toolbar,
+    .onmyoji-flow-components
+  )
+  :is(
+    .el-button,
+    .el-input__inner,
+    .el-input-number,
+    .el-form-item__label,
+    .el-checkbox__label,
+    .el-radio__label,
+    .el-select__wrapper,
+    .el-switch__label *,
+    .el-textarea__inner,
+    .el-tabs__item
+  ),
+.onmyoji-flow-popper :is(.el-dropdown-menu__item, .el-select-dropdown__item) {
+  font-size: var(--flow-text);
+}
+:is(
+    .onmyoji-flow-dialog,
+    .flow-left,
+    .onmyoji-flow-properties,
+    .onmyoji-flow-toolbar,
+    .onmyoji-flow-components
+  )
+  .el-button--small {
+  height: var(--flow-control);
+  border-radius: var(--flow-radius);
+  padding-inline: 10px;
+}
+:is(
+    .onmyoji-flow-dialog,
+    .flow-left,
+    .onmyoji-flow-properties,
+    .onmyoji-flow-toolbar,
+    .onmyoji-flow-components
+  )
+  .el-select__wrapper--small {
+  min-height: var(--flow-control);
+}
+:is(
+    .onmyoji-flow-dialog,
+    .flow-left,
+    .onmyoji-flow-properties,
+    .onmyoji-flow-toolbar,
+    .onmyoji-flow-components
+  )
+  .el-input--small {
+  --el-input-height: var(--flow-control);
+}
+:is(
+    .onmyoji-flow-dialog,
+    .flow-left,
+    .onmyoji-flow-properties,
+    .onmyoji-flow-toolbar,
+    .flow-rail,
+    .workspace-tree-menu
+  )
+  button:focus-visible {
+  outline: 2px solid var(--el-color-primary);
+  outline-offset: -2px;
+}
+.onmyoji-flow-dialog.el-dialog {
+  max-width: calc(100vw - 24px);
+  --el-dialog-title-font-size: 16px;
+  --el-dialog-border-radius: 10px;
+  --el-dialog-padding-primary: 20px;
+  --el-dialog-margin-top: 7vh;
+}
+.onmyoji-flow-dialog.el-dialog .el-dialog__title {
+  font-weight: 600;
+  font-size: 16px;
+  line-height: 24px;
+}
+.onmyoji-flow-dialog.el-dialog .el-dialog__headerbtn {
+  width: 44px;
+  height: 44px;
+  top: 6px;
+  right: 6px;
+}
+.onmyoji-flow-popper.el-popper {
+  border-radius: 7px;
+  overflow: hidden;
+}
+.onmyoji-flow-popper .el-dropdown-menu {
+  padding: 4px;
+  min-width: 164px;
+}
+.onmyoji-flow-popper .el-dropdown-menu__item {
+  min-height: 32px;
+  padding: 5px 12px;
+  line-height: 20px;
+  border-radius: 4px;
+}
+.onmyoji-flow-popper .el-dropdown-menu__item.danger-command {
+  color: var(--el-color-danger);
+}
+.onmyoji-flow-popper .el-dropdown-menu__item.danger-command:hover {
+  background: var(--el-color-danger-light-9);
+}
+@media (max-width: 720px) {
+  .onmyoji-flow-dialog.el-dialog {
+    --el-dialog-padding-primary: 14px;
+    --el-dialog-margin-top: 4vh;
+  }
+  .onmyoji-flow-popper .el-dropdown-menu__item {
+    min-height: 38px;
+  }
+}
+
+html:root[data-tools-theme="dark"]
+  :is(.flow-left, .workspace-tree-menu, .onmyoji-flow-dialog) {
+  color-scheme: dark;
 }

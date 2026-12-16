@@ -1,0 +1,102 @@
+import ink from "@/configs/originals/art/ink.webp?inline";
+import moon from "@/configs/originals/art/moon.webp?inline";
+import palace from "@/configs/originals/art/palace.webp?inline";
+import pulse from "@/configs/originals/art/pulse.webp?inline";
+import sakura from "@/configs/originals/art/sakura.webp?inline";
+import white from "@/configs/originals/art/white.webp?inline";
+import { sans, serif } from "@/configs/originals/card";
+
+const themes = {
+  "builtin-sakura": {
+    art: sakura,
+    artName: "春枝与绯伞",
+    paper: "#fff6f5",
+    surface: "#fffaf7",
+    tint: "#f9e8e9",
+    line: "#ddb4bc",
+    ink: "#2c2228",
+    accent: "#86294f",
+    banner: "#59283d",
+    bannerText: "#fff7ed",
+    table: "#a84568",
+    font: serif,
+  },
+  "builtin-moon": {
+    art: moon,
+    artName: "月下鸟居与灯影",
+    paper: "#0c1d35",
+    surface: "#152b45",
+    tint: "#203951",
+    line: "#52677a",
+    ink: "#fff7e6",
+    accent: "#f3d395",
+    banner: "#284766",
+    bannerText: "#fff7e6",
+    table: "#244868",
+    font: serif,
+  },
+  "builtin-ink": {
+    art: ink,
+    artName: "云山松鹤",
+    paper: "#f3ecda",
+    surface: "#f8f3e6",
+    tint: "#e9e6d6",
+    line: "#b4af96",
+    ink: "#232e2a",
+    accent: "#8a372d",
+    banner: "#32413b",
+    bannerText: "#faf4e4",
+    table: "#4d5d50",
+    font: serif,
+  },
+  "builtin-palace": {
+    art: palace,
+    artName: "绯月灯市",
+    paper: "#fff0d7",
+    surface: "#fff8e9",
+    tint: "#f7e5c8",
+    line: "#d2a478",
+    ink: "#422526",
+    accent: "#8b3520",
+    banner: "#813c30",
+    bannerText: "#fff0c9",
+    table: "#9b503d",
+    font: serif,
+  },
+  "builtin-white": {
+    art: white,
+    artName: "金风与鹤",
+    paper: "#fbfbf8",
+    surface: "#ffffff",
+    tint: "#fff4bf",
+    line: "#cebf7d",
+    ink: "#111820",
+    accent: "#a3371e",
+    banner: "#f9db34",
+    bannerText: "#111820",
+    table: "#f9db34",
+    font: sans,
+  },
+  "builtin-pulse": {
+    art: pulse,
+    artName: "星宿与狐面",
+    paper: "#101026",
+    surface: "#1a1b37",
+    tint: "#252442",
+    line: "#55537d",
+    ink: "#f5f4ff",
+    accent: "#71fbe2",
+    banner: "#343063",
+    bannerText: "#f5f4ff",
+    table: "#3c3675",
+    font: sans,
+  },
+};
+
+export type LinkedTeamTheme = (typeof themes)[keyof typeof themes];
+
+export function linkedTeamTheme(id: string): LinkedTeamTheme {
+  return Object.prototype.hasOwnProperty.call(themes, id)
+    ? themes[id as keyof typeof themes]
+    : themes["builtin-sakura"];
+}

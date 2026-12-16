@@ -64,7 +64,7 @@ export function setCardTitle(graph: GraphDocument, title: string) {
 
 type Point = { x: number; y: number };
 type Box = { left: number; right: number; top: number; bottom: number };
-function bounds(graph: GraphDocument): Box | undefined {
+export function bounds(graph: GraphDocument): Box | undefined {
   let left = Infinity,
     right = -Infinity,
     top = Infinity,
@@ -100,7 +100,7 @@ function bounds(graph: GraphDocument): Box | undefined {
 }
 
 // LogicFlow stores labels and routed edge bends in absolute canvas coordinates.
-function forEachPoint(element: object, fn: (p: Point) => void) {
+export function forEachPoint(element: object, fn: (p: Point) => void) {
   const e = element as {
     text?: Point | string;
     startPoint?: Point;
@@ -118,7 +118,11 @@ function forEachPoint(element: object, fn: (p: Point) => void) {
   }
 }
 
-export function stackTeamCards(base: GraphDocument, incoming: GraphDocument[]) {
+export function stackTeamCards(
+  base: GraphDocument,
+  incoming: GraphDocument[],
+  pageGap = 24,
+) {
   if (!incoming.length) throw new Error("请至少选择一套有效阵容");
   const graph = { nodes: [...base.nodes], edges: [...base.edges] };
   const previous = bounds(base);
@@ -153,7 +157,10 @@ export function stackTeamCards(base: GraphDocument, incoming: GraphDocument[]) {
     if (!box) throw new Error("阵容卡片没有可展示的内容");
     left ??= box.left;
     const dx = left - box.left;
-    const dy = bottom == null ? 0 : Math.ceil(bottom + 24 - box.top);
+    const dy =
+      bottom == null
+        ? 0
+        : Math.ceil(bottom + (added.nodes.length ? pageGap : 24) - box.top);
     const move = (p: Point) => {
       p.x += dx;
       p.y += dy;

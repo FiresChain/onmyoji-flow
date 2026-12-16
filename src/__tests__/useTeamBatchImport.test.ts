@@ -10,6 +10,7 @@ import {
 vi.mock("@/utils/teamCodeService", () => ({
   decodeTeamCodeFromQrImage: vi.fn(),
   fetchTeamCodeImportSource: vi.fn(),
+  createTeamCodeBatchDecoder: () => fetchTeamCodeImportSource,
 }));
 
 const qrFile = (name: string) => new File([], name, { type: "image/png" });
@@ -118,14 +119,58 @@ describe("batch team-code QR preview", () => {
     formationValidation.value = true;
     expect(batch.canConfirm.value).toBe(false);
     await flushPromises();
-    expect(fetchTeamCodeImportSource).toHaveBeenLastCalledWith("same code", {
-      formationValidation: true,
-    });
+    expect(fetchTeamCodeImportSource).toHaveBeenLastCalledWith(
+      "same code",
+      expect.objectContaining({
+        formationValidation: true,
+      }),
+    );
     formationValidation.value = false;
     await flushPromises();
     expect(fetchTeamCodeImportSource).toHaveBeenCalledTimes(2);
     expect(decodeTeamCodeFromQrImage).toHaveBeenCalledTimes(2);
     expect(batch.rows.value[1].title).toBe("Keep this title");
+  });
+
+  it("accepts individual dojo inputs and preserves the selected role across retry, regrouping and reorder", async () => {
+    const { batch, apply } = setup();
+    expect(batch.selectFiles([qrFile("bad.png")], "config")).toBe(true);
+    batch.addCode("#TA#abc", "battle");
+    await flushPromises();
+    expect(batch.configCount.value).toBe(1);
+    expect(batch.battleCount.value).toBe(1);
+    expect(batch.canConfirm.value).toBe(false);
+    const [a, b] = batch.rows.value;
+    batch.retry(a.id, qrFile("new.png"));
+    await flushPromises();
+    batch.move(b.id, -1);
+    expect(batch.rows.value.map((r) => r.role)).toEqual(["battle", "config"]);
+    batch.setRole(a.id, "battle");
+    expect(batch.battleCount.value).toBe(2);
+    expect(batch.canConfirm.value).toBe(true);
+    expect(fetchTeamCodeImportSource).toHaveBeenCalledTimes(2);
+    expect(apply).not.toHaveBeenCalled();
+  });
+
+  it("appends another selection without rereading the batch and cancels queued work on close", async () => {
+    const { batch, active } = setup();
+    batch.selectFiles([qrFile("a.png"), qrFile("b.png")]);
+    await flushPromises();
+    batch.updateTitle(batch.rows.value[0].id, "Renamed");
+    expect(batch.selectFiles([qrFile("c.png")])).toBe(true);
+    await flushPromises();
+    expect(batch.rows.value.map((r) => r.filename)).toEqual([
+      "a.png",
+      "b.png",
+      "c.png",
+    ]);
+    expect(batch.rows.value[0].title).toBe("Renamed");
+    expect(fetchTeamCodeImportSource).toHaveBeenCalledTimes(3);
+    const signal = vi.mocked(fetchTeamCodeImportSource).mock.calls[2][1]
+      ?.signal;
+    expect(signal?.aborted).toBe(false);
+    active.value = false;
+    expect(signal?.aborted).toBe(true);
   });
 
   it("drops stale decodes after closing and guards against overlapping with single QR scanning", async () => {

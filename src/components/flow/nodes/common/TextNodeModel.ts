@@ -47,22 +47,23 @@ const normalizeTextProperty = (rawText: any) => {
 
 class TextNodeModel extends HtmlNodeModel {
   initNodeData(data: any) {
+    // Initialize the properties together. Calling setProperty three times on
+    // each text node emits hundreds of edits while the old graph is still live.
+    const properties = data.properties ?? {};
+    const width = parseSize(properties.width, 200);
+    const height = parseSize(properties.height, 120);
+    data.properties = {
+      ...properties,
+      width,
+      height,
+      text: normalizeTextProperty(properties.text),
+      ...(!Object.prototype.hasOwnProperty.call(properties, "style")
+        ? { style: { ...DEFAULT_TEXT_STYLE } }
+        : {}),
+    };
     super.initNodeData(data);
-
-    this.width = parseSize(data?.properties?.width, 200);
-    this.height = parseSize(data?.properties?.height, 120);
-
-    this.setProperty("width", this.width);
-    this.setProperty("height", this.height);
-    this.setProperty("text", normalizeTextProperty(data?.properties?.text));
-
-    const hasStyle = Object.prototype.hasOwnProperty.call(
-      data?.properties || {},
-      "style",
-    );
-    if (!hasStyle) {
-      this.setProperty("style", DEFAULT_TEXT_STYLE);
-    }
+    this.width = width;
+    this.height = height;
   }
 
   setAttributes() {

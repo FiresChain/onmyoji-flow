@@ -3,6 +3,7 @@ import { setActivePinia, createPinia } from "pinia";
 import * as ts from "typescript";
 import { useFilesStore } from "../ts/useStore";
 import useStoreSourceCode from "../ts/useStore.ts?raw";
+import { emptyDojo } from "../utils/dojoProject";
 
 const logicFlowMocks = vi.hoisted(() => ({
   getGraphRawData: vi.fn(() => ({
@@ -215,7 +216,7 @@ describe("useFilesStore 数据操作测试", () => {
     store.initializeWithPrompt();
 
     expect(store.fileList.length).toBeGreaterThan(0);
-    expect(store.fileList[0].name).toBe("File 1");
+    expect(store.fileList[0].name).toBe("画布 1");
     expect(store.fileList[0].type).toBe("FLOW");
     expect(logicFlowMocks.getGraphRawData).not.toHaveBeenCalled();
   });
@@ -279,8 +280,107 @@ describe("useFilesStore 数据操作测试", () => {
     await new Promise((resolve) => setTimeout(resolve, 50));
 
     expect(store.fileList.length).toBe(initialLength + 1);
-    expect(store.fileList[store.fileList.length - 1].name).toContain("File");
+    expect(store.fileList[store.fileList.length - 1].name).toBe("画布 2");
   });
+
+  it("普通画布和道馆使用同一套可用编号，显式命名的模板副本保留名称", async () => {
+    const store = useFilesStore();
+    store.initializeWithPrompt();
+    const blank = { nodes: [], edges: [] };
+
+    const dojoId = store.addGraphTab(blank, undefined, emptyDojo());
+    const templateId = store.addGraphTab(blank, "画布 3");
+    store.addTab();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    expect(store.getTab(dojoId)?.name).toBe("画布 2");
+    expect(store.getTab()?.name).toBe("画布 4");
+    store.nameFromFirstTeam(templateId, "阵容标题");
+    expect(store.getTab(templateId)?.name).toBe("画布 3");
+  });
+
+  it.each(["File 1", "画布 1", "道馆 1"])(
+    "保留旧空白文件名 %s，直到首次导入阵容",
+    (name) => {
+      const store = useFilesStore();
+      const root = createSampleRootDocument();
+      const file = {
+        ...root.fileList[0],
+        name,
+        label: name,
+        graphRawData: { nodes: [], edges: [] },
+      };
+      store.importData({ ...root, fileList: [file], activeFile: name });
+
+      expect(store.getTab()?.name).toBe(name);
+      store.nameFromFirstTeam(file.id, "  阵容标题  ");
+
+      expect(store.getTab()).toMatchObject({
+        name: "阵容标题",
+        label: "阵容标题",
+      });
+      expect(logicFlowMocks.getGraphRawData).not.toHaveBeenCalled();
+    },
+  );
+
+  it("保留旧有内容的名称及其他类型文件的名称", () => {
+    const store = useFilesStore();
+    const root = createSampleRootDocument();
+    root.fileList[1].type = "OTHER";
+    root.fileList[1].graphRawData.nodes = [];
+    store.importData(root);
+
+    store.nameFromFirstTeam("file-1", "阵容标题");
+    store.nameFromFirstTeam("file-2", "阵容标题");
+
+    expect(store.fileList.map(({ name }) => name)).toEqual([
+      "File 1",
+      "File 2",
+    ]);
+    expect(logicFlowMocks.getGraphRawData).not.toHaveBeenCalled();
+  });
+
+  it.each(["手动改名", "首次导入命名"])(
+    "%s使用默认格式时也应在重开后保留命名",
+    (method) => {
+      vi.useFakeTimers();
+      try {
+        const store = useFilesStore();
+        store.initializeWithPrompt();
+        const id = store.activeFileId;
+        const name = "画布 5";
+        logicFlowMocks.getGraphRawData.mockReturnValueOnce({
+          nodes: [],
+          edges: [],
+        });
+        if (method === "手动改名") {
+          store.renameFile(id, name);
+        } else {
+          store.nameFromFirstTeam(id, " ");
+          store.nameFromFirstTeam(id, name);
+          store.nameFromFirstTeam(id, "第二支阵容");
+          expect(store.getTab()?.name).toBe(name);
+          expect(logicFlowMocks.getGraphRawData).not.toHaveBeenCalled();
+          store.updateTab(id);
+        }
+        vi.advanceTimersByTime(1100);
+
+        setActivePinia(createPinia());
+        const reopened = useFilesStore();
+        reopened.initializeWithPrompt();
+        reopened.nameFromFirstTeam(id, "第二支阵容");
+
+        expect(reopened.getTab()).toMatchObject({
+          name,
+          label: name,
+          graphRawData: { nodes: [], edges: [] },
+        });
+        expect(logicFlowMocks.getGraphRawData).toHaveBeenCalledOnce();
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
 
   it("删除文件应该减少文件列表长度", async () => {
     const store = useFilesStore();
@@ -603,7 +703,7 @@ describe("useFilesStore 数据操作测试", () => {
     store.resetWorkspace();
 
     expect(store.fileList.length).toBe(1);
-    expect(store.fileList[0].name).toBe("File 1");
+    expect(store.fileList[0].name).toBe("画布 1");
     expect(logicFlowMocks.getGraphRawData).not.toHaveBeenCalled();
   });
 

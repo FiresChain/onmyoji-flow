@@ -1,5 +1,7 @@
 import { defineStore } from "pinia";
-import { ref, computed } from "vue";
+import { ref, computed, markRaw } from "vue";
+import type { DojoProject } from "@/types/dojo";
+import { restoreDojo } from "@/utils/dojoProject";
 // import type { Edge, Node, ViewportTransform } from '@vue-flow/core';
 import { ElMessageBox } from "element-plus";
 import { useGlobalMessage } from "./useGlobalMessage";
@@ -18,13 +20,17 @@ const { showMessage } = useGlobalMessage();
 // localStorage 防抖定时器
 let localStorageDebounceTimer: NodeJS.Timeout | null = null;
 const LOCALSTORAGE_DEBOUNCE_DELAY = 1000; // 1秒防抖
+const DEFAULT_FIRST_TAB_NAME = "画布 1";
+const DEFAULT_TAB_NAME_PATTERN = /^(?:File|画布|道馆) [1-9]\d*$/;
 
 type PersistedRoot = RootDocument;
 
 interface FlowFile {
+  teamOutput?: DojoProject;
   id: string; // stable identity, do not rely on name for selection
   label: string;
   name: string;
+  isDefaultName: boolean;
   visible: boolean;
   type: string;
   graphRawData?: object;
@@ -43,8 +49,9 @@ function getDefaultState() {
     fileList: [
       {
         id: id,
-        label: "File 1",
-        name: "File 1",
+        label: DEFAULT_FIRST_TAB_NAME,
+        name: DEFAULT_FIRST_TAB_NAME,
+        isDefaultName: true,
         visible: true,
         type: "FLOW",
         graphRawData: {
@@ -60,7 +67,7 @@ function getDefaultState() {
       },
     ],
     // legacy: kept for compatibility, actual selection uses activeFileId
-    activeFile: "File 1",
+    activeFile: DEFAULT_FIRST_TAB_NAME,
     activeFileId: id,
   } as any;
 }
@@ -123,20 +130,39 @@ export const useFilesStore = defineStore("files", () => {
 
   // 根据传入列表补全缺省字段并补齐 id
   const normalizeList = (list: any[]): FlowFile[] => {
-    return (list || []).map((f: any, i: number) => ({
-      id: f?.id || genId(),
-      label: f?.label ?? f?.name ?? `File ${i + 1}`,
-      name: f?.name ?? f?.label ?? `File ${i + 1}`,
-      visible: f?.visible ?? true,
-      type: f?.type ?? "FLOW",
-      graphRawData: normalizeGraphRawDataSchema(f?.graphRawData),
-      transform: f?.transform ?? {
-        SCALE_X: 1,
-        SCALE_Y: 1,
-        TRANSLATE_X: 0,
-        TRANSLATE_Y: 0,
-      },
-    }));
+    return (list || []).map((f: any, i: number) => {
+      const name = f?.name ?? f?.label ?? `画布 ${i + 1}`;
+      const label = f?.label ?? name;
+      const type = f?.type ?? "FLOW";
+      const graphRawData = normalizeGraphRawDataSchema(f?.graphRawData);
+      const teamOutput = restoreDojo(f?.teamOutput ?? f?.dojo);
+      // Old files did not record renames. Infer defaults only for blank canvases.
+      const legacyBlank =
+        !graphRawData.nodes.length &&
+        !graphRawData.edges.length &&
+        !teamOutput?.entries.length;
+      const isDefaultName =
+        type === "FLOW" &&
+        name === label &&
+        DEFAULT_TAB_NAME_PATTERN.test(name) &&
+        (typeof f?.isDefaultName === "boolean" ? f.isDefaultName : legacyBlank);
+      return {
+        id: f?.id || genId(),
+        name,
+        label,
+        isDefaultName,
+        visible: f?.visible ?? true,
+        type,
+        graphRawData,
+        ...(teamOutput ? { teamOutput } : {}),
+        transform: f?.transform ?? {
+          SCALE_X: 1,
+          SCALE_Y: 1,
+          TRANSLATE_X: 0,
+          TRANSLATE_Y: 0,
+        },
+      };
+    });
   };
 
   const findById = (id?: string) => fileList.value.find((f) => f.id === id);
@@ -167,7 +193,7 @@ export const useFilesStore = defineStore("files", () => {
   const resolveActiveNameById = (normalized: FlowFile[], activeId?: string) =>
     normalized.find((file) => file.id === activeId)?.name ||
     normalized[0]?.name ||
-    "File 1";
+    DEFAULT_FIRST_TAB_NAME;
   const validateRootDocumentOrThrow = (
     root: PersistedRoot,
     context: string,
@@ -394,17 +420,27 @@ export const useFilesStore = defineStore("files", () => {
     return true;
   };
 
+  const nextDefaultTabName = () => {
+    const usedNames = new Set(
+      fileList.value.flatMap(({ name, label }) => [name, label]),
+    );
+    let index = 1;
+    while (usedNames.has(`画布 ${index}`)) index++;
+    return `画布 ${index}`;
+  };
+
   // 添加新文件
   const addTab = () => {
     // 添加文件前先保存
     updateTab();
 
     requestAnimationFrame(() => {
-      const newFileName = `File ${fileList.value.length + 1}`;
+      const newFileName = nextDefaultTabName();
       const newFile: FlowFile = {
         id: genId(),
         label: newFileName,
         name: newFileName,
+        isDefaultName: true,
         visible: true,
         type: "FLOW",
         graphRawData: {
@@ -423,23 +459,30 @@ export const useFilesStore = defineStore("files", () => {
     });
   };
 
-  // Open a template design as a new file without replacing the workspace.
-  const addGraphTab = (graphRawData: object, name: string): string => {
+  // Open a drawing as a new file without replacing the workspace.
+  const addGraphTab = (
+    graphRawData: object,
+    name?: string,
+    teamOutput?: DojoProject,
+  ): string => {
     const id = genId();
+    const tabName = name ?? nextDefaultTabName();
     const file: FlowFile = {
       id,
-      name,
-      label: name,
+      name: tabName,
+      label: tabName,
+      isDefaultName: name === undefined,
       type: "FLOW",
       visible: true,
       graphRawData: normalizeGraphRawDataSchema(graphRawData),
+      ...(teamOutput ? { teamOutput: markRaw(teamOutput) } : {}),
       transform: { SCALE_X: 1, SCALE_Y: 1, TRANSLATE_X: 0, TRANSLATE_Y: 0 },
     };
     validateRootDocumentOrThrow(
       {
         schemaVersion: CURRENT_SCHEMA_VERSION,
         fileList: [file] as any,
-        activeFile: name,
+        activeFile: tabName,
         activeFileId: id,
       },
       "template",
@@ -465,8 +508,7 @@ export const useFilesStore = defineStore("files", () => {
       switchActiveFile(fallbackId, { allowEmptyTarget: true });
     }
 
-    // 关闭文件后立即更新
-    // updateTab();
+    persistState();
   };
 
   // 兼容旧组件 API：通过 id/name 设置活动文件
@@ -530,6 +572,7 @@ export const useFilesStore = defineStore("files", () => {
     const isTargetActive = activeFileId.value === targetId;
     file.name = nextName;
     file.label = nextName;
+    file.isDefaultName = false;
 
     // 非活动文件仅更新元数据并持久化，避免把当前画布数据串写到目标文件
     if (!isTargetActive) {
@@ -537,6 +580,15 @@ export const useFilesStore = defineStore("files", () => {
       return;
     }
     updateTab(targetId);
+  };
+
+  const nameFromFirstTeam = (fileId: string, title: string) => {
+    const file = findById(fileId);
+    const nextName = title.trim();
+    if (!file?.isDefaultName || !nextName) return;
+    file.name = nextName;
+    file.label = nextName;
+    file.isDefaultName = false;
   };
 
   // 同步 LogicFlow 画布数据到 store 的内部方法
@@ -598,6 +650,7 @@ export const useFilesStore = defineStore("files", () => {
     setVisible,
     deleteFile,
     renameFile,
+    nameFromFirstTeam,
     bindLogicFlowScope,
 
     fileList,

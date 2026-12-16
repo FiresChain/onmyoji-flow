@@ -254,9 +254,9 @@ onBeforeUnmount(() => {
           <img :src="fieldIcons[field.type]" alt="" draggable="false" />
           <span class="field-text">
             <span>{{ field.label }}</span>
-            <small v-if="field.sample !== field.label">{{
-              field.sample
-            }}</small>
+            <small v-if="field.sample !== field.label" :title="field.sample">
+              {{ field.sample }}
+            </small>
           </span>
           <span class="field-add" aria-hidden="true">+</span>
         </button>
@@ -279,7 +279,7 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .template-field-shelf {
-  font-size: 13px;
+  font-size: var(--flow-text, 13px);
 }
 
 .slot-options {
@@ -290,38 +290,46 @@ onBeforeUnmount(() => {
 
 button {
   box-sizing: border-box;
-  min-height: 32px;
-  border: 1px solid #dcdfe6;
-  border-radius: 4px;
-  background: #fff;
-  color: #303133;
+  min-height: var(--flow-control, 28px);
+  border: 1px solid transparent;
+  border-radius: var(--flow-radius, 5px);
+  background: var(--el-bg-color);
+  color: var(--el-text-color-regular);
   font: inherit;
   cursor: pointer;
 }
 
-button:hover,
-button[aria-pressed="true"] {
-  border-color: #a0cfff;
-  background: #ecf5ff;
-  color: #17579a;
+button:hover {
+  background: var(--el-fill-color-light);
 }
 
 button:focus-visible {
-  outline: 2px solid #409eff;
+  outline: 2px solid var(--el-color-primary);
   outline-offset: -2px;
 }
 
 .slot-options button {
-  padding: 3px 2px;
+  padding: 4px 2px;
+  border-color: var(--el-border-color);
   white-space: nowrap;
+}
+
+.slot-options button[aria-pressed="true"],
+.member-insert:hover {
+  border-color: var(--el-color-primary-light-5);
+  background: var(--el-color-primary-light-9);
+  color: var(--el-color-primary);
+}
+
+.slot-options button[aria-pressed="true"] {
+  font-weight: 600;
 }
 
 .member-insert {
   width: 100%;
-  min-height: 36px;
   margin-top: 8px;
-  border-color: #a0cfff;
-  color: #17579a;
+  border-color: var(--el-color-primary-light-5);
+  color: var(--el-color-primary);
   font-weight: 600;
   cursor: grab;
   user-select: none;
@@ -332,22 +340,24 @@ button:focus-visible {
 }
 
 .field-status {
-  margin: 8px 0 6px;
-  color: #606266;
-  font-size: 12px;
+  margin: 8px 0 4px;
+  color: var(--el-text-color-secondary);
+  font-size: var(--flow-small, 12px);
+  line-height: 1.5;
 }
 
 .field-list {
-  display: grid;
-  gap: 4px;
   padding: 0;
-  margin: 0 0 8px;
+  margin: 0;
   list-style: none;
 }
 
 .field-list li {
   display: flex;
+  align-items: center;
   gap: 4px;
+  padding-block: 2px;
+  border-bottom: 1px solid var(--el-border-color-lighter);
 }
 
 .field-button {
@@ -355,9 +365,8 @@ button:focus-visible {
   align-items: center;
   flex: 1;
   min-width: 0;
-  min-height: 38px;
   gap: 8px;
-  padding: 5px 8px;
+  padding: 4px;
   text-align: left;
   user-select: none;
 }
@@ -372,26 +381,28 @@ button:focus-visible {
   display: grid;
   flex: 1;
   min-width: 0;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
 }
 
 .field-text small {
   overflow: hidden;
-  color: #606266;
-  font-size: 11px;
+  color: var(--el-text-color-secondary);
+  font-size: var(--flow-small, 12px);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .field-add {
-  color: #35618d;
+  color: var(--el-text-color-secondary);
 }
 
 .field-locate {
   flex: none;
   min-width: 44px;
-  padding: 4px 6px;
-  color: #35618d;
-  font-size: 12px;
+  padding: 4px 8px;
+  color: var(--el-text-color-regular);
+  font-size: var(--flow-small, 12px);
 }
 
 @media (pointer: coarse) {
