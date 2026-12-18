@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref } from "vue";
-import { ElMessageBox } from "element-plus";
+import { confirmFlowAction } from "@/utils/flowConfirm";
 import { useSafeI18n } from "@/ts/useSafeI18n";
 import { useGlobalMessage } from "@/ts/useGlobalMessage";
 import { useLogicFlowScope, getLogicFlowInstance } from "@/ts/useLogicFlow";
@@ -22,10 +22,12 @@ async function apply(remove: boolean) {
   if (remove) {
     open.value = false;
     try {
-      await ElMessageBox.confirm(t("card.deleteHint"), t("card.delete"), {
-        type: "warning",
-        confirmButtonText: t("card.delete"),
-        cancelButtonText: t("common.cancel"),
+      await confirmFlowAction({
+        title: t("card.delete"),
+        message: t("card.deleteHint"),
+        action: t("card.delete"),
+        cancel: t("common.cancel"),
+        destructive: true,
       });
     } catch {
       return;
@@ -82,7 +84,7 @@ async function apply(remove: boolean) {
     "
   >
     <template #reference
-      ><el-button class="card-action-trigger" size="small">{{
+      ><el-button class="flow-action card-action-trigger" size="small">{{
         t("card.actions")
       }}</el-button></template
     >

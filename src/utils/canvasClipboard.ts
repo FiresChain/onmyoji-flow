@@ -32,6 +32,8 @@ function selectionForTab(lf: LogicFlow, selected: GraphData): GraphData {
     delete meta.teamCardId;
     delete meta.dojoEntryId;
     delete meta.dojoShared;
+    delete meta.compactGuide;
+    delete meta.matchupGuide;
     if (!ids.has(meta.groupId)) delete meta.groupId;
     if (meta.assetNameOwnerId && !ids.has(meta.assetNameOwnerId)) {
       delete meta.assetNameOwnerId;

@@ -1,4 +1,5 @@
-import { ElMessageBox } from "element-plus";
+import { confirmFlowAction } from "@/utils/flowConfirm";
+import { useSafeI18n } from "@/ts/useSafeI18n";
 import { getLogicFlowInstance, type LogicFlowScope } from "@/ts/useLogicFlow";
 
 type MessageType = "success" | "warning" | "info" | "error";
@@ -6,7 +7,7 @@ type MessageType = "success" | "warning" | "info" | "error";
 type ShowMessage = (type: MessageType, message: string) => void;
 
 interface ToolbarWorkspaceFileLike {
-  teamOutput?: import("@/types/dojo").DojoProject;
+  teamOutput?: import("@/types/guideDocument").TeamOutput;
   graphRawData?: unknown;
   transform?: {
     SCALE_X: number;
@@ -36,12 +37,15 @@ export function useToolbarWorkspaceCommands(
 ) {
   const { filesStore, logicFlowScope, showMessage, refreshLogicFlowCanvas } =
     options;
+  const { t } = useSafeI18n();
 
   const loadExample = () => {
-    ElMessageBox.confirm("加载样例会覆盖当前数据，是否覆盖？", "提示", {
-      confirmButtonText: "覆盖",
-      cancelButtonText: "取消",
-      type: "warning",
+    confirmFlowAction({
+      title: t("loadExample"),
+      message: t("confirm.load"),
+      action: t("loadExample"),
+      cancel: t("common.cancel"),
+      destructive: true,
     })
       .then(() => {
         const defaultState = {
@@ -77,10 +81,12 @@ export function useToolbarWorkspaceCommands(
   };
 
   const handleResetWorkspace = () => {
-    ElMessageBox.confirm("确定重置当前工作区？该操作不可撤销", "提示", {
-      confirmButtonText: "重置",
-      cancelButtonText: "取消",
-      type: "warning",
+    confirmFlowAction({
+      title: t("resetWorkspace"),
+      message: t("confirm.reset"),
+      action: t("resetWorkspace"),
+      cancel: t("common.cancel"),
+      destructive: true,
     })
       .then(() => {
         filesStore.resetWorkspace();
@@ -91,15 +97,25 @@ export function useToolbarWorkspaceCommands(
   };
 
   const handleClearCanvas = () => {
-    ElMessageBox.confirm("仅清空当前画布，不影响其他文件，确定继续？", "提示", {
-      confirmButtonText: "清空",
-      cancelButtonText: "取消",
-      type: "warning",
+    const activeId = filesStore.activeFileId;
+    const activeFile = filesStore.getTab(activeId);
+    confirmFlowAction({
+      title: t("clearCanvas"),
+      message: t("confirm.clear"),
+      action: t("clearCanvas"),
+      cancel: t("common.cancel"),
+      destructive: true,
     })
       .then(() => {
+        // A replaced workspace can reuse the same file ID.
+        if (
+          filesStore.activeFileId !== activeId ||
+          filesStore.getTab(activeId) !== activeFile
+        ) {
+          showMessage("info", "画布已切换，已取消清空操作");
+          return;
+        }
         const lfInstance = getLogicFlowInstance(logicFlowScope) as any;
-        const activeId = filesStore.activeFileId;
-        const activeFile = filesStore.getTab(activeId);
 
         if (lfInstance) {
           lfInstance.clearData();
@@ -111,7 +127,15 @@ export function useToolbarWorkspaceCommands(
           if (activeFile.teamOutput)
             activeFile.teamOutput = {
               ...activeFile.teamOutput,
-              entries: [],
+              ...(activeFile.teamOutput.version === 3
+                ? {
+                    matchups: [],
+                    configs: [],
+                    onmyoji: [],
+                    unresolved: [],
+                    importInfo: undefined,
+                  }
+                : { entries: [], guide: undefined }),
               origin: undefined,
               title: "",
               note: "",

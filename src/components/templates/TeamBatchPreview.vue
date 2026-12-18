@@ -7,7 +7,7 @@
       <h3>
         {{
           linked
-            ? "道馆排版预览"
+            ? "PVP 排版预览"
             : cover
               ? "封面标题"
               : t("importDialog.batchPreview")
@@ -45,16 +45,6 @@
             maxlength="50"
             placeholder="总标题（选填）"
             clearable
-          />
-          <el-input
-            v-model="note"
-            type="textarea"
-            :autosize="{ minRows: 1, maxRows: 3 }"
-            :disabled="applying"
-            aria-label="注意事项"
-            @focus="page = 0"
-            maxlength="500"
-            placeholder="首图注意事项（选填）"
           />
           <div class="linked-style">
             <el-radio-group
@@ -181,6 +171,7 @@
                     >{{ t("importDialog.batchRetry") }}</el-button
                   >
                   <el-button
+                    class="flow-action"
                     size="small"
                     :disabled="applying"
                     @click="chooseReplacement(row.id)"
@@ -332,7 +323,6 @@ const emit = defineEmits<{
 const { t } = useSafeI18n();
 const {
   title,
-  note,
   theme,
   mode,
   shortNames,
@@ -377,7 +367,7 @@ function confirm() {
   if (!props.canConfirm) return;
   if (!props.linked) emit("confirm");
   else if (pages.value.length)
-    emit("linkedConfirm", pages.value, title.value.trim() || "道馆阵容");
+    emit("linkedConfirm", pages.value, title.value.trim() || "阵容攻略");
 }
 const countLabel = (key: string, count: number) =>
   t(key, { count }).replace("{count}", String(count));
@@ -515,7 +505,7 @@ const replaceFile = (event: Event) => {
   gap: 8px;
   margin-bottom: 10px;
 }
-.linked-controls > :nth-child(n + 3) {
+.linked-controls > .linked-style {
   grid-column: 1/-1;
 }
 .linked-columns .batch-rows {

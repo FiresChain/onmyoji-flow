@@ -7,11 +7,15 @@ import { resolveAssetUrl } from "@/utils/assetUrl";
 const props = defineProps<{
   data: TeamTemplateData;
   modelValue: number | null;
+  hideTeam?: boolean;
+  buildLabels?: Record<number, string>;
 }>();
 const emit = defineEmits<{ "update:modelValue": [slot: number | null] }>();
 const strip = ref<HTMLElement>();
 const slots = computed(() => [
-  { slot: null, label: "整队", name: "整队", status: "", avatar: "" },
+  ...(props.hideTeam
+    ? []
+    : [{ slot: null, label: "整队", name: "整队", status: "", avatar: "" }]),
   ...props.data.members.slice(0, 7).map((member, slot) => {
     const label = slot === 0 ? "阴阳师" : `${slot}号位`;
     const name = member.occupied
@@ -28,7 +32,7 @@ const slots = computed(() => [
       slot,
       label,
       name,
-      status,
+      status: props.buildLabels?.[slot] || status,
       avatar: member.occupied ? imageUrl(member.main?.avatar) : "",
     };
   }),

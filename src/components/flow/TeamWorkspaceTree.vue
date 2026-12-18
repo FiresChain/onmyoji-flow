@@ -8,8 +8,13 @@ export type WorkspaceRoot = {
     title: string;
     role?: "config" | "battle";
     filename?: string;
+    configSize?: number;
+    configGroup?: { id: string; title: string };
     canConfigure?: boolean;
     managed?: boolean;
+    edited?: boolean;
+    manual?: boolean;
+    focusItem?: import("@/utils/guideLab/guideProject").GuideEntry["focusItem"];
   }[];
 };
 </script>
@@ -32,19 +37,23 @@ import {
   Folder,
   FolderOpened,
   Link,
-  MoreFilled,
   Plus,
-  Rank,
   Tickets,
   Upload,
 } from "@element-plus/icons-vue";
 import { ElIcon } from "element-plus";
 import { useTeamWorkspaceDrag } from "@/components/flow/composables/useTeamWorkspaceDrag";
+import {
+  textBuildGroup,
+  skillGroup,
+  configGroupRows,
+} from "@/utils/guideLab/configGroups";
 import type { TeamTransfer } from "@/types/dojo";
 import { pastedTeamInputs } from "@/utils/teamCodeClipboard";
 import type { LinkedRole } from "@/utils/linkedTeams";
 
 type WorkspaceEntry = WorkspaceRoot["entries"][number];
+type TreeRow = WorkspaceEntry & { range?: string; members?: WorkspaceEntry[] };
 type ImportTarget = { rootId: string; role?: LinkedRole };
 type ImportArgs = [
   rootId: string,
@@ -54,13 +63,19 @@ type ImportArgs = [
 type MenuTarget = {
   root?: WorkspaceRoot;
   role?: LinkedRole;
-  entry?: WorkspaceEntry;
+  entry?: TreeRow;
 };
 type MenuAction = {
   key?: string;
   label: string;
-  run: () => void;
   disabledReason?: string;
+} & ({ run: () => void } | { submenu: MenuAction[] });
+type MenuState = {
+  label: string;
+  actions: MenuAction[];
+  x: number;
+  y: number;
+  parent?: MenuState;
 };
 
 const props = defineProps<{
@@ -75,6 +90,7 @@ const emit = defineEmits<{
   "update:pasteNew": [value: boolean];
   activate: [rootId: string, entryId?: string];
   create: [dojo: boolean];
+  edit: [rootId: string, entryId?: string];
   rename: [rootId: string, entryId: string | null, value: string];
   move: [rootId: string, entryId: string, offset: -1 | 1];
   role: [rootId: string, entryId: string, role: LinkedRole];
@@ -87,7 +103,8 @@ const emit = defineEmits<{
   remove: [rootId: string, entryId: string];
 }>();
 
-const groupRoles: LinkedRole[] = ["config", "battle"];
+const groupRoles: LinkedRole[] = ["battle", "config"];
+const groupLabel = { config: "配置", battle: "翻牌" };
 const roleLabel = { config: "配置码", battle: "翻牌码" };
 const textEditor = "input, textarea, select, [contenteditable]";
 
@@ -117,25 +134,77 @@ const workspaceDrag = useTeamWorkspaceDrag({
     openRoots.add(toRoot);
     if (role) groupStates.set(groupKey(toRoot, role), true);
   },
-  transfer: (transfer) => emit("transfer", transfer),
+  start: () => {
+    dragging.value = undefined;
+    closeMenu();
+  },
+  transfer: (request) => {
+    const row = configRows.value
+      .get(request.fromRoot)
+      ?.find((item) => item.id === request.entryId);
+    emit(
+      "transfer",
+      row?.focusItem?.kind === "build"
+        ? { ...request, buildGroup: true }
+        : request,
+    );
+  },
 });
 const { dragSource, dropTarget } = workspaceDrag;
 
-const menu = shallowRef<{
-  label: string;
-  actions: MenuAction[];
-  x: number;
-  y: number;
-}>();
+const menu = shallowRef<MenuState>();
 const menuElement = ref<HTMLElement | null>(null);
 let menuTrigger: HTMLElement | undefined;
 
 const renaming = ref<{ rootId: string; entryId?: string; value: string }>();
 
-function groupEntries(root: WorkspaceRoot, role?: LinkedRole) {
-  return root.dojo
-    ? root.entries.filter((entry) => (entry.role ?? "battle") === role)
-    : root.entries;
+function groups(root: WorkspaceRoot): (LinkedRole | undefined)[] {
+  return root.dojo ? groupRoles : [undefined];
+}
+
+const configRows = computed(() => {
+  const rows = new Map<string, TreeRow[]>();
+  for (const root of props.roots) {
+    if (!root.dojo) continue;
+    const groups = configGroupRows(
+      root.entries.filter((e) => e.role === "config"),
+      (entry) => {
+        const item = entry.focusItem;
+        if (item?.kind === "build")
+          return entry.configGroup ?? textBuildGroup(item.index);
+        if (item?.kind === "onmyoji") return { ...skillGroup, master: true };
+        return {
+          id: "team:" + entry.id,
+          title: entry.title,
+          size: entry.configSize ?? 0,
+        };
+      },
+    );
+    rows.set(
+      root.id,
+      groups.map(({ title, range, items }) => ({
+        ...items[0],
+        title,
+        range,
+        members: items,
+      })),
+    );
+  }
+  return rows;
+});
+
+function groupEntries(root: WorkspaceRoot, role?: LinkedRole): TreeRow[] {
+  if (!root.dojo) return root.entries;
+  if (role === "config") return configRows.value.get(root.id) ?? [];
+  return root.entries.filter((entry) => (entry.role ?? "battle") === role);
+}
+
+function selectedRow(root: WorkspaceRoot, entry: TreeRow) {
+  return (
+    root.id === highlightedRoot.value &&
+    (entry.id === treeEntryId.value ||
+      !!entry.members?.some((item) => item.id === treeEntryId.value))
+  );
 }
 
 function groupKey(rootId: string, role: LinkedRole) {
@@ -194,6 +263,7 @@ watch(
     () => activeRoot.value?.id,
     () => activeEntry.value?.id,
     () => activeEntry.value?.role,
+    () => activeEntry.value?.focusItem?.index,
   ],
   followEditor,
   { immediate: true },
@@ -227,6 +297,12 @@ function chooseImport(root: WorkspaceRoot, role?: LinkedRole) {
   if (props.busy) return;
   pickerTarget = { rootId: root.id, role };
   picker.value?.click();
+}
+
+function openRootAction(root: WorkspaceRoot) {
+  if (props.busy) return;
+  if (root.dojo) emit("edit", root.id);
+  else chooseImport(root);
 }
 
 function openWorkspace() {
@@ -264,7 +340,11 @@ function transferTarget(event: Event): ImportTarget | undefined {
   if (rootId)
     return {
       rootId,
-      role: role === "config" || role === "battle" ? role : undefined,
+      role:
+        props.roots.find((r) => r.id === rootId)?.dojo &&
+        (role === "config" || role === "battle")
+          ? role
+          : undefined,
     };
 }
 
@@ -291,7 +371,6 @@ function onPaste(event: ClipboardEvent) {
 }
 
 function onDragOver(event: DragEvent) {
-  if (workspaceDrag.onOver(event)) return;
   const transfer = event.dataTransfer;
   if (!transfer?.types.includes("Files")) return;
   const target = transferTarget(event);
@@ -308,12 +387,10 @@ function onDragLeave(event: DragEvent) {
   )
     return;
   dragging.value = undefined;
-  workspaceDrag.clearTarget();
 }
 
 function onDrop(event: DragEvent) {
   dragging.value = undefined;
-  if (workspaceDrag.onDrop(event)) return;
   const transfer = event.dataTransfer;
   const target = transferTarget(event);
   if (!transfer || !target || !transfer.files.length) return;
@@ -334,10 +411,22 @@ function isDragging(root: WorkspaceRoot, role?: LinkedRole) {
   return dragging.value?.rootId === root.id && dragging.value.role === role;
 }
 
-function startTeamDrag(event: DragEvent, rootId: string, entryId: string) {
-  dragging.value = undefined;
-  closeMenu();
-  workspaceDrag.start(event, { fromRoot: rootId, entryId });
+function canEditEntry(entry: WorkspaceEntry) {
+  return entry.managed || !!entry.focusItem;
+}
+
+function canDragEntry(entry: WorkspaceEntry) {
+  return canEditEntry(entry) && entry.focusItem?.kind !== "onmyoji";
+}
+
+function pressEntry(
+  event: PointerEvent,
+  root: WorkspaceRoot,
+  entry: WorkspaceEntry,
+) {
+  if (canDragEntry(entry)) {
+    workspaceDrag.pressPointer(event, { fromRoot: root.id, entryId: entry.id });
+  }
 }
 
 function isTeamDrop(rootId: string, role?: LinkedRole, entryId?: string) {
@@ -383,13 +472,80 @@ function createRoot(dojo: boolean) {
   if (!props.busy) emit("create", dojo);
 }
 
+function moveRowActions(
+  root: WorkspaceRoot,
+  role: LinkedRole | undefined,
+  entry: TreeRow,
+): MenuAction[] {
+  const entries = groupEntries(root, role).filter(canDragEntry);
+  const index = entries.indexOf(entry);
+  if (index === -1) return [];
+  return ([-1, 1] as const).flatMap((offset) => {
+    const anchor = entries[index + offset];
+    if (!anchor) return [];
+    const source = { fromRoot: root.id, entryId: entry.id };
+    const destination = {
+      toRoot: root.id,
+      role,
+      anchorId: anchor.id,
+      side: offset === -1 ? ("before" as const) : ("after" as const),
+    };
+    const mixed = entry.focusItem || anchor.focusItem;
+    if (mixed && !workspaceDrag.canTransfer(source, destination)) return [];
+    return [
+      {
+        label: offset === -1 ? "上移" : "下移",
+        run: () =>
+          mixed
+            ? workspaceDrag.move(source, destination)
+            : emit("move", root.id, entry.id, offset),
+      },
+    ];
+  });
+}
+
 function menuActions({ root, role, entry }: MenuTarget): MenuAction[] {
   if (!root)
     return [
       { label: "新建空白画布", run: () => createRoot(false) },
-      { label: "新建道馆画布", run: () => createRoot(true) },
+      { label: "新建 PVP 画布", run: () => createRoot(true) },
     ];
 
+  if (entry?.focusItem) {
+    const kind = entry.focusItem.kind;
+    const actions: MenuAction[] = [
+      { label: "编辑阵容", run: () => emit("edit", root.id, entry.id) },
+      ...moveRowActions(root, role, entry),
+    ];
+    if (entry.members) {
+      const all = root.entries.filter((item) => item.focusItem?.kind === kind);
+      if (all.length > 1) {
+        const submenu = entry.members.map((member) => {
+          const index = all.indexOf(member);
+          const moves: MenuAction[] = [];
+          for (const offset of [-1, 1] as const) {
+            const neighbor = all[index + offset];
+            if (neighbor)
+              moves.push({
+                label: offset === -1 ? "上移" : "下移",
+                run: () =>
+                  emit("transfer", {
+                    fromRoot: root.id,
+                    toRoot: root.id,
+                    entryId: member.id,
+                    role,
+                    anchorId: neighbor.id,
+                    side: offset === -1 ? "before" : "after",
+                  }),
+              });
+          }
+          return { key: member.id, label: member.title, submenu: moves };
+        });
+        actions.push({ label: "调整成员顺序", submenu });
+      }
+    }
+    return actions;
+  }
   const actions: MenuAction[] = [
     {
       label: role ? `导入${roleLabel[role]}…` : "导入阵容码…",
@@ -397,30 +553,32 @@ function menuActions({ root, role, entry }: MenuTarget): MenuAction[] {
     },
   ];
   if (!entry && !role) {
+    if (root.dojo)
+      actions.unshift({ label: "编辑攻略", run: () => emit("edit", root.id) });
     actions.push(
       { label: "重命名画布", run: () => startRename(root) },
       { label: "删除画布", run: () => emit("delete-root", root.id) },
       {
-        label: root.dojo ? "切换为常规" : "切换为道馆",
+        label: root.dojo ? "切换为常规" : "切换为 PVP",
         disabledReason: props.modeSwitchDisabledReason(root.id),
         run: () => emit("switch-mode", root.id),
       },
     );
   } else if (entry) {
+    if (entry.managed) {
+      actions.unshift({
+        label: "编辑阵容",
+        run: () => emit("edit", root.id, entry.id),
+      });
+      const destinations = moveMenuActions(root, entry);
+      if (destinations.length)
+        actions.push({ label: "移动到", submenu: destinations });
+    }
     actions.push({
       label: "重命名阵容",
       run: () => startRename(root, entry),
     });
-    const entries = groupEntries(root, role);
-    const index = entries.indexOf(entry);
-    for (const offset of [-1, 1] as const) {
-      if (entries[index + offset]) {
-        actions.push({
-          label: offset === -1 ? "上移" : "下移",
-          run: () => emit("move", root.id, entry.id, offset),
-        });
-      }
-    }
+    actions.push(...moveRowActions(root, role, entry));
     const nextRole = role === "config" ? "battle" : "config";
     if (role && (nextRole === "battle" || entry.canConfigure)) {
       actions.push({
@@ -437,13 +595,78 @@ function menuActions({ root, role, entry }: MenuTarget): MenuAction[] {
 }
 
 function showMenu(event: MouseEvent, target: MenuTarget = {}) {
+  if (event.type === "contextmenu" && workspaceDrag.suppressContextMenu(event))
+    return;
   if (
     event.type === "contextmenu" &&
     event.target instanceof Element &&
     event.target.closest(textEditor)
   )
     return;
-  void openMenu(event, "画布与阵容操作", () => menuActions(target));
+  if (event.type === "contextmenu") workspaceDrag.end();
+  event.preventDefault();
+  event.stopPropagation();
+  const origin = event.currentTarget as HTMLElement;
+  const trigger =
+    (event.target instanceof Element ? event.target.closest("button") : null) ??
+    origin.querySelector<HTMLButtonElement>(".workspace-tree-label") ??
+    origin.querySelector<HTMLButtonElement>("button");
+  const point =
+    event.type === "contextmenu" && (event.clientX || event.clientY)
+      ? event
+      : undefined;
+  showActions(target, trigger ?? origin, point);
+}
+
+function showActions(
+  target: MenuTarget,
+  trigger: HTMLElement,
+  point?: { clientX: number; clientY: number },
+) {
+  if (props.busy) return;
+  const actions = menuActions(target);
+  if (!actions.length) return;
+  menuTrigger = trigger;
+  const rect = trigger.getBoundingClientRect();
+  void openMenu({
+    label: "画布与阵容操作",
+    actions,
+    x: point?.clientX ?? rect.left,
+    y: point?.clientY ?? rect.bottom + 3,
+  });
+}
+
+function pressMenu(event: TouchEvent, target: MenuTarget) {
+  const trigger = event.currentTarget as HTMLElement;
+  const { root, entry } = target;
+  if (entry && !canEditEntry(entry)) return;
+  const source =
+    root && entry && canDragEntry(entry)
+      ? { fromRoot: root.id, entryId: entry.id }
+      : undefined;
+  workspaceDrag.pressTouch(event, source, (point) =>
+    showActions(target, trigger, point),
+  );
+}
+
+function onRowKey(event: KeyboardEvent, target: MenuTarget) {
+  if (props.busy) return;
+  const { root, entry } = target;
+  if (entry && !canEditEntry(entry)) return;
+  if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
+    event.preventDefault();
+    event.stopPropagation();
+    showActions(target, event.currentTarget as HTMLElement);
+  } else if (
+    event.key === "F2" &&
+    root &&
+    (entry ? canEditEntry(entry) : root.dojo && !target.role)
+  ) {
+    event.preventDefault();
+    event.stopPropagation();
+    if (entry) emit("edit", root.id, entry.id);
+    else emit("edit", root.id);
+  }
 }
 
 function moveMenuActions(
@@ -457,7 +680,7 @@ function moveMenuActions(
     )
       ? `${target.label}（标签 ${index + 1}）`
       : target.label;
-    return (target.dojo ? groupRoles : [undefined]).flatMap((role) => {
+    return groups(target).flatMap((role) => {
       const destination = role
         ? { toRoot: target.id, role }
         : { toRoot: target.id };
@@ -478,29 +701,7 @@ function moveMenuActions(
   });
 }
 
-async function openMenu(
-  event: MouseEvent,
-  label: string,
-  buildActions: () => MenuAction[],
-) {
-  event.preventDefault();
-  event.stopPropagation();
-  if (props.busy) return;
-  const actions = buildActions();
-  if (!actions.length) return;
-  const origin = event.currentTarget as HTMLElement;
-  const clicked =
-    event.target instanceof Element ? event.target.closest("button") : null;
-  menuTrigger = clicked ?? origin.querySelector("button") ?? undefined;
-  const rect = (menuTrigger ?? origin).getBoundingClientRect();
-  const usePointer =
-    event.type === "contextmenu" && (event.clientX || event.clientY);
-  const current = {
-    label,
-    actions,
-    x: usePointer ? event.clientX : rect.left,
-    y: usePointer ? event.clientY : rect.bottom + 3,
-  };
+async function openMenu(current: MenuState) {
   menu.value = current;
 
   await nextTick();
@@ -542,6 +743,11 @@ function onMenuKey(event: KeyboardEvent) {
     if (event.key === "Escape") event.preventDefault();
     return;
   }
+  if (event.key === "ArrowLeft" && menu.value?.parent) {
+    event.preventDefault();
+    void openMenu(menu.value.parent);
+    return;
+  }
   if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
   const buttons = Array.from(
     menuElement.value?.querySelectorAll("button") ?? [],
@@ -563,9 +769,18 @@ function onMenuKey(event: KeyboardEvent) {
 }
 
 function runMenuAction(action: MenuAction) {
-  if (action.disabledReason) return;
+  if (props.busy || action.disabledReason) return;
+  if ("submenu" in action && menu.value) {
+    void openMenu({
+      ...menu.value,
+      label: action.label,
+      actions: action.submenu,
+      parent: menu.value,
+    });
+    return;
+  }
   closeMenu(true);
-  if (!props.busy) action.run();
+  if ("run" in action) action.run();
 }
 
 function onWindowResize() {
@@ -644,6 +859,9 @@ onBeforeUnmount(() => {
       class="workspace-tree-content"
       aria-label="画布与阵容"
       tabindex="0"
+      @pointerdown.capture="workspaceDrag.allowClick"
+      @click.capture="workspaceDrag.suppressClick"
+      @dblclick.capture="workspaceDrag.suppressClick"
       @click.self="deselectFile"
       @keydown.enter.self.prevent="deselectFile"
       @keydown.esc="emit('update:pasteNew', false)"
@@ -651,7 +869,7 @@ onBeforeUnmount(() => {
       @dragover="onDragOver"
       @dragleave="onDragLeave"
       @drop="onDrop"
-      @dragend="workspaceDrag.end"
+      @dragstart.prevent
       @contextmenu.self="showMenu($event)"
     >
       <section
@@ -697,46 +915,37 @@ onBeforeUnmount(() => {
             class="workspace-tree-label"
             type="button"
             :aria-current="root.id === highlightedRoot ? 'true' : undefined"
+            aria-haspopup="menu"
             :title="root.label"
-            @click="activate(root)"
+            @touchstart.passive="pressMenu($event, { root })"
+            @click="$event.detail < 2 && activate(root)"
+            @dblclick="openRootAction(root)"
+            @keydown="onRowKey($event, { root })"
           >
             <ElIcon><Document /></ElIcon>
             <span class="workspace-tree-name">{{ root.label }}</span>
-            <small v-if="root.dojo" class="workspace-tree-badge">道馆</small>
-          </button>
-          <button
-            v-if="root.entries.length || !openRoots.has(root.id)"
-            class="workspace-tree-icon"
-            type="button"
-            :aria-label="'导入到' + root.label"
-            :title="'导入到' + root.label"
-            :disabled="busy"
-            @click="chooseImport(root)"
-          >
-            <ElIcon><Upload /></ElIcon>
-          </button>
-          <button
-            class="workspace-tree-icon"
-            type="button"
-            :aria-label="root.label + '的操作'"
-            :title="root.label + '的操作'"
-            aria-haspopup="menu"
-            :disabled="busy"
-            @click="showMenu($event, { root })"
-          >
-            <ElIcon><MoreFilled /></ElIcon>
+            <small v-if="root.dojo" class="workspace-tree-badge">PVP</small>
           </button>
         </div>
         <div v-if="openRoots.has(root.id)" class="workspace-tree-branch">
-          <div v-if="!root.entries.length" class="workspace-tree-empty">
-            <span>粘贴阵容码或二维码</span>
-            <button type="button" :disabled="busy" @click="chooseImport(root)">
-              导入阵容码
-            </button>
-          </div>
+          <button
+            v-if="!root.entries.length"
+            class="workspace-tree-empty"
+            type="button"
+            title="双击导入阵容码"
+            aria-label="导入阵容码或二维码"
+            aria-haspopup="menu"
+            :disabled="busy"
+            @touchstart.passive="pressMenu($event, { root })"
+            @keydown="onRowKey($event, { root })"
+            @click="$event.detail === 0 && chooseImport(root)"
+            @dblclick="chooseImport(root)"
+          >
+            粘贴阵容码或二维码
+          </button>
           <template v-if="root.dojo || root.entries.length">
             <div
-              v-for="role in root.dojo ? groupRoles : [undefined]"
+              v-for="role in groups(root)"
               :key="role ?? 'normal'"
               :data-group-role="role"
               class="workspace-tree-group"
@@ -753,27 +962,23 @@ onBeforeUnmount(() => {
                   class="workspace-tree-label"
                   type="button"
                   :aria-expanded="groupOpen(root, role)"
-                  @click="toggleGroup(root, role)"
+                  aria-haspopup="menu"
+                  @touchstart.passive="pressMenu($event, { root, role })"
+                  @keydown="onRowKey($event, { root, role })"
+                  @click="$event.detail < 2 && toggleGroup(root, role)"
+                  @dblclick="chooseImport(root, role)"
                 >
                   <ElIcon class="workspace-tree-chevron"
                     ><component
                       :is="groupOpen(root, role) ? ArrowDown : ArrowRight"
                   /></ElIcon>
                   <ElIcon><Folder /></ElIcon>
-                  <span class="workspace-tree-name">{{ roleLabel[role] }}</span>
+                  <span class="workspace-tree-name">{{
+                    groupLabel[role]
+                  }}</span>
                   <small class="workspace-tree-badge">{{
                     groupEntries(root, role).length
                   }}</small>
-                </button>
-                <button
-                  class="workspace-tree-icon"
-                  type="button"
-                  :aria-label="'导入' + roleLabel[role]"
-                  :title="'导入' + roleLabel[role]"
-                  :disabled="busy"
-                  @click="chooseImport(root, role)"
-                >
-                  <ElIcon><Plus /></ElIcon>
                 </button>
               </div>
               <div
@@ -787,8 +992,7 @@ onBeforeUnmount(() => {
                   :data-entry-id="entry.id"
                   class="workspace-tree-row workspace-tree-entry"
                   :class="{
-                    'is-selected':
-                      root.id === highlightedRoot && entry.id === treeEntryId,
+                    'is-selected': selectedRow(root, entry),
                     'is-team-drag-source':
                       dragSource?.fromRoot === root.id &&
                       dragSource.entryId === entry.id,
@@ -799,7 +1003,7 @@ onBeforeUnmount(() => {
                       : undefined
                   "
                   @contextmenu.stop="
-                    (role || entry.managed) &&
+                    canEditEntry(entry) &&
                     showMenu($event, { root, role, entry })
                   "
                 >
@@ -822,56 +1026,40 @@ onBeforeUnmount(() => {
                     class="workspace-tree-label"
                     type="button"
                     :aria-current="
-                      root.id === highlightedRoot && entry.id === treeEntryId
-                        ? 'true'
-                        : undefined
+                      selectedRow(root, entry) ? 'true' : undefined
                     "
                     :title="entry.filename || entry.title"
-                    :draggable="entry.managed && !busy"
-                    @dragstart="
-                      entry.managed && startTeamDrag($event, root.id, entry.id)
+                    :aria-haspopup="canEditEntry(entry) ? 'menu' : undefined"
+                    @pointerdown="pressEntry($event, root, entry)"
+                    @touchstart.passive="
+                      pressMenu($event, { root, role, entry })
                     "
+                    @keydown="onRowKey($event, { root, role, entry })"
                     @click="activate(root, entry)"
+                    @dblclick="
+                      canEditEntry(entry) &&
+                      !busy &&
+                      emit('edit', root.id, entry.id)
+                    "
                   >
                     <ElIcon><Tickets /></ElIcon>
                     <span class="workspace-tree-name">{{ entry.title }}</span>
-                  </button>
-                  <button
-                    v-if="
-                      entry.managed &&
-                      !(
-                        renaming?.rootId === root.id &&
-                        renaming.entryId === entry.id
-                      )
-                    "
-                    data-team-drag-handle
-                    class="workspace-tree-icon workspace-tree-drag-handle"
-                    type="button"
-                    :aria-label="'移动' + entry.title"
-                    title="拖动阵容，或点击选择移动到"
-                    aria-haspopup="menu"
-                    :disabled="busy"
-                    :draggable="!busy"
-                    @dragstart="startTeamDrag($event, root.id, entry.id)"
-                    @click="
-                      openMenu($event, '移动到', () =>
-                        moveMenuActions(root, entry),
-                      )
-                    "
-                  >
-                    <ElIcon><Rank /></ElIcon>
-                  </button>
-                  <button
-                    v-if="role || entry.managed"
-                    class="workspace-tree-icon"
-                    type="button"
-                    :aria-label="entry.title + '的操作'"
-                    :title="entry.title + '的操作'"
-                    aria-haspopup="menu"
-                    :disabled="busy"
-                    @click="showMenu($event, { root, role, entry })"
-                  >
-                    <ElIcon><MoreFilled /></ElIcon>
+                    <small
+                      v-if="entry.range"
+                      class="workspace-tree-badge"
+                      aria-hidden="true"
+                      >{{ entry.range }}</small
+                    >
+                    <small
+                      v-if="entry.edited"
+                      class="workspace-tree-badge"
+                      :title="
+                        entry.manual
+                          ? '手动创建的阵容'
+                          : '内容已修改，原二维码已隐藏'
+                      "
+                      >{{ entry.manual ? "手动" : "已改" }}</small
+                    >
                   </button>
                 </div>
               </div>
@@ -910,6 +1098,7 @@ onBeforeUnmount(() => {
           role="menuitem"
           tabindex="-1"
           :aria-label="action.label"
+          :aria-haspopup="'submenu' in action ? 'menu' : undefined"
           :aria-disabled="action.disabledReason ? true : undefined"
           :aria-description="action.disabledReason"
           @click="runMenuAction(action)"
@@ -993,7 +1182,7 @@ onBeforeUnmount(() => {
 
 .workspace-tree-icon,
 .workspace-tree-label,
-.workspace-tree-empty button {
+.workspace-tree-empty {
   color: inherit;
   font: inherit;
   border: 0;
@@ -1099,12 +1288,20 @@ onBeforeUnmount(() => {
   outline-offset: -1px;
 }
 
-.workspace-tree-entry [draggable="true"] {
-  cursor: grab;
+.workspace-tree-row [aria-haspopup="menu"],
+.workspace-tree-empty {
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .workspace-tree-row.is-team-drag-source {
   opacity: 0.5;
+}
+
+.workspace-tree-content:has(.is-team-drag-source),
+.workspace-tree-content:has(.is-team-drag-source) button {
+  cursor: grabbing;
 }
 
 .workspace-tree-row[data-team-drop-side]::after {
@@ -1140,26 +1337,16 @@ onBeforeUnmount(() => {
 }
 
 .workspace-tree-empty {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0 4px;
-  padding: 4px 8px;
+  display: block;
+  width: 100%;
+  padding: 6px 8px;
+  text-align: left;
   color: var(--el-text-color-secondary);
   font-size: var(--flow-small, 12px);
 }
 
-.workspace-tree-empty button {
-  display: inline-flex;
-  justify-content: center;
-  align-items: center;
-  min-height: var(--flow-control, 28px);
-  padding-inline: 8px;
-  color: var(--el-color-primary);
-}
-
-.workspace-tree-empty button:hover:enabled {
-  background: var(--el-color-primary-light-9);
+.workspace-tree-empty:hover:enabled {
+  background: var(--el-fill-color-light);
 }
 
 .team-workspace-tree button:disabled {

@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, reactive, watch } from "vue";
 import { getLogicFlowInstance, useLogicFlowScope } from "@/ts/useLogicFlow";
-import { normalizeNodeStyle } from "@/ts/nodeStyle";
 import { IMAGE_EFFECTS, type ImageEffect } from "@/ts/schema";
 import { useSafeI18n } from "@/ts/useSafeI18n";
 
@@ -21,56 +20,27 @@ type ImageForm = {
   url: string;
   fit: FitMode;
   effect: ImageDisplayEffect;
-  width: number;
-  height: number;
 };
 
 const imageForm = reactive<ImageForm>({
   url: "",
   fit: "contain",
   effect: "plain",
-  width: 180,
-  height: 120,
 });
 
-const parseNumber = (value: any, fallback: number) => {
-  const num = Number(value);
-  return Number.isFinite(num) ? num : fallback;
-};
-
-const getImageProps = (node?: any): ImageForm => {
-  const props = node?.properties ?? {};
-  const style = normalizeNodeStyle(props.style, {
-    width: props.width ?? node?.width,
-    height: props.height ?? node?.height,
-  });
+const getImageProps = (props: any = {}): ImageForm => {
   return {
     url: props.image?.url ?? props.url ?? "",
     fit: (props.image?.fit ?? props.fit ?? "contain") as FitMode,
     effect:
       IMAGE_EFFECTS.find((value) => value === props.image?.effect) ?? "plain",
-    width: parseNumber(style.width, 180),
-    height: parseNumber(style.height, 120),
   };
 };
 
 watch(
   () => props.node,
   (node) => {
-    if (!node) {
-      imageForm.url = "";
-      imageForm.fit = "contain";
-      imageForm.effect = "plain";
-      imageForm.width = 180;
-      imageForm.height = 120;
-      return;
-    }
-    const next = getImageProps(node);
-    imageForm.url = next.url || "";
-    imageForm.fit = next.fit;
-    imageForm.effect = next.effect;
-    imageForm.width = next.width;
-    imageForm.height = next.height;
+    Object.assign(imageForm, getImageProps(node?.properties));
   },
   { immediate: true, deep: true },
 );
@@ -80,17 +50,10 @@ const applyImageChanges = (partial: Partial<ImageForm>) => {
   const node = props.node;
   if (!lf || !node) return;
 
-  const baseProps = node.properties || {};
-  const merged = { ...getImageProps(node), ...partial };
+  const baseProps =
+    lf.getNodeModelById?.(node.id)?.getProperties() ?? node.properties ?? {};
+  const merged = { ...getImageProps(baseProps), ...partial };
   const { effect, ...settings } = merged;
-  const currentStyle = normalizeNodeStyle(baseProps.style, {
-    width: baseProps.width ?? node.width,
-    height: baseProps.height ?? node.height,
-  });
-  const nextStyle = normalizeNodeStyle(
-    { ...currentStyle, width: merged.width, height: merged.height },
-    { width: merged.width, height: merged.height },
-  );
 
   const image = { ...baseProps.image, url: settings.url, fit: settings.fit };
   if (partial.effect !== undefined) {
@@ -101,9 +64,6 @@ const applyImageChanges = (partial: Partial<ImageForm>) => {
   const nextProps = {
     ...baseProps,
     ...settings,
-    style: nextStyle,
-    width: nextStyle.width,
-    height: nextStyle.height,
     image,
   };
 
@@ -128,10 +88,6 @@ const handleImageUpload = (e: Event) => {
 
 const handleImageUrlChange = () => {
   applyImageChanges({ url: imageForm.url });
-};
-
-const handleSizeChange = () => {
-  applyImageChanges({ width: imageForm.width, height: imageForm.height });
 };
 
 const handleFitChange = (val: FitMode) => {
@@ -161,7 +117,7 @@ const handleEffectChange = (effect: ImageDisplayEffect) => {
     <div class="property-item">
       <div class="property-label">{{ t("flow.image.upload") }}</div>
       <input
-        class="upload-input"
+        class="upload-input flow-action-file"
         type="file"
         accept="image/*"
         :aria-label="t('flow.image.upload')"
@@ -202,31 +158,6 @@ const handleEffectChange = (effect: ImageDisplayEffect) => {
       </el-select>
     </div>
 
-    <div class="property-item">
-      <div class="property-label">{{ t("flow.image.size") }}</div>
-      <div class="property-pair">
-        <el-input-number
-          v-model="imageForm.width"
-          :aria-label="t('nodeSize.width')"
-          :min="40"
-          :max="4096"
-          size="small"
-          controls-position="right"
-          @change="handleSizeChange"
-        />
-        <span aria-hidden="true">×</span>
-        <el-input-number
-          v-model="imageForm.height"
-          :aria-label="t('nodeSize.height')"
-          :min="40"
-          :max="4096"
-          size="small"
-          controls-position="right"
-          @change="handleSizeChange"
-        />
-      </div>
-    </div>
-
     <div v-if="imageForm.url" class="property-item">
       <div class="property-label">{{ t("flow.image.preview") }}</div>
       <div class="image-preview">
@@ -248,10 +179,8 @@ const handleEffectChange = (effect: ImageDisplayEffect) => {
   height: var(--flow-control, 28px);
   margin-inline-end: 8px;
   padding-inline: 8px;
-  border: 1px solid var(--el-border-color, #dcdfe6);
+  border: 1px solid transparent;
   border-radius: var(--flow-radius, 5px);
-  background: var(--el-fill-color-blank, #fff);
-  color: var(--el-text-color-primary, #303133);
   font: inherit;
   cursor: pointer;
 }

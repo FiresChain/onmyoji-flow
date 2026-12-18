@@ -44,6 +44,16 @@ describe("useToolbarDialogState", () => {
     expect(context.state.showFeedbackFormDialog).toBe(false);
   });
 
+  it("opens the requested service without changing the normal settings entry", () => {
+    const { state, composable } = createContext();
+    composable.openAISettings("custom-sample");
+    expect(state.showPreferences).toBe(true);
+    expect(composable.aiSettingsTarget.value).toBe("custom-sample");
+    state.showPreferences = false;
+    composable.openPreferences();
+    expect(composable.aiSettingsTarget.value).toBeUndefined();
+  });
+
   it("openPreferences and applyWatermarkSettings keep open-persist-close behavior", () => {
     const context = createContext();
 

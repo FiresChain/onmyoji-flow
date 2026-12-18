@@ -1,6 +1,7 @@
 import { sans, type Rect } from "@/configs/originals/card";
 import { normalizePropertiesWithStyle } from "@/ts/nodeStyle";
 import type { GraphDocument, GraphNode, NodeStyle } from "@/ts/schema";
+import { BUILD_GROUP_SIZE } from "./guideLab/configGroups";
 import { guideEscape } from "./guidePhrases";
 import { linkedTeamTheme, type LinkedTeamTheme } from "./linkedTeamArt";
 import type { LinkedGroup, LinkedMember, LinkedResult } from "./linkedTeams";
@@ -30,7 +31,10 @@ export type LinkedQr = { url: string; modules?: number };
 export type LinkedPageOptions = {
   theme: string;
   title: string;
-  note: string;
+  /** Reproduce the original geometry for the three-way merge of saved drawings. */
+  legacyNote?: string;
+  legacyDetails?: boolean;
+  legacyConfigPages?: boolean;
   showNames?: boolean;
   showSpeed?: boolean;
   qrImages?: ReadonlyMap<LinkedGroup, LinkedQr>;
@@ -42,11 +46,15 @@ export function linkedPage(
   theme: LinkedTeamTheme,
   firstGroup: LinkedGroup,
   placeNode?: (placement: LinkedNodePlacement) => void,
+  legacyDetails = false,
 ) {
   const graph: GraphDocument = { nodes: [], edges: [] };
   let owner = firstGroup;
   let scope = "page";
-  function section(group: LinkedGroup, key: "page" | "battle" | "config") {
+  function section(
+    group: LinkedGroup,
+    key: "page" | "battle" | "config" | "skill" | "unresolved",
+  ) {
     owner = group;
     scope = key;
   }
@@ -151,6 +159,7 @@ export function linkedPage(
     item.properties.text = { content: value, rich: options.rich ?? false };
   }
   function portrait(key: string, member: LinkedMember, rect: Rect) {
+    if (member.missingPortrait) return;
     const item = node("assetSelector", key, `${member.name}头像`, rect, 5, {
       fill: theme.tint,
       stroke: theme.line,
@@ -307,10 +316,44 @@ export function linkedPage(
     item.properties.templateBinding = { kind: "teamQr" };
     return Math.ceil(top) + size + 24;
   }
-  return { node, box, text, portrait, ornament, header, qr, section, finish };
+  return {
+    node,
+    box,
+    text,
+    portrait,
+    ornament,
+    header,
+    qr,
+    section,
+    finish,
+    legacyDetails,
+  };
 }
 
 export type Page = ReturnType<typeof linkedPage>;
+
+function legacyBuildDetails(
+  member: LinkedMember,
+  showSpeed: boolean,
+  expanded: boolean,
+) {
+  return [
+    member.sets || member.twoPiece,
+    showSpeed ? (member.speed ?? "") : "",
+    ...(expanded
+      ? [
+          member.sets ? member.twoPiece : "",
+          member.mainStats,
+          member.metric,
+          ...member.requirements
+            .split("\n")
+            .filter((value) => value !== member.speed),
+        ]
+      : []),
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
 
 const textUnits = (value: string) =>
   Array.from(value).reduce(
@@ -347,7 +390,43 @@ export function textHeight(value: string, width: number, fontSize: number) {
   return Math.ceil(lines * fontSize * lineHeight) + 17;
 }
 
-function notice(c: Page, y: number, note: string, theme: LinkedTeamTheme) {
+// A pick is a pointer to the full build table. Prose and stat requirements
+// belong there, especially when two candidates share one hand's width.
+function pickSummary(
+  member: LinkedMember,
+  showSpeed: boolean,
+  width: number,
+  font: number,
+) {
+  const raw = (member.sets.trim() || member.twoPiece.trim()).replace(
+    /\s*\n\s*/g,
+    " / ",
+  );
+  const limit = Math.max(3, Math.floor(((width - 16) * 0.92) / font) * 2);
+  const suit =
+    textUnits(raw) > limit
+      ? Array.from(raw)
+          .slice(0, limit - 1)
+          .join("") + "…"
+      : raw;
+  const speed = showSpeed
+    ? member.speed
+        ?.trim()
+        .match(
+          /^速度\s*([≥>=]?)\s*(\d+(?:\.\d+)?)(?:\s*[-~–—]\s*\d+(?:\.\d+)?)?$/,
+        )
+    : undefined;
+  const floor = speed ? (speed[1] || "≥") + speed[2] : "";
+  const speedLabel = floor && (width < 105 ? floor : "速度 " + floor);
+  return [suit, speedLabel].filter(Boolean).join("\n");
+}
+
+function legacyNotice(
+  c: Page,
+  y: number,
+  note: string,
+  theme: LinkedTeamTheme,
+) {
   if (!note) return y;
   const contentWidth = bodyWidth - 50;
   const noteHeight = textHeight(note, contentWidth, 25);
@@ -390,21 +469,32 @@ export function memberStrip(
   theme: LinkedTeamTheme,
   showNames: boolean,
   continuous = false,
+  showSpeed = true,
 ) {
+  if (!group.members.length) return y;
+  if (group.alternatives)
+    return alternativeStrip(c, y, group, theme, showNames, showSpeed);
   const columnWidth = bodyWidth / Math.max(1, group.members.length);
   const avatarSize =
     (group.members.length > 6 ? 98 : 108) + (continuous ? 10 : 0);
-  const detail = group.members.map(
-    (member) =>
-      (continuous && member.asset.library === "onmyoji"
-        ? ""
-        : member.skills.trim()) ||
-      member.sets.trim() ||
-      member.twoPiece.trim(),
+  const detail = group.members.map((member) =>
+    member.distinguishBuild
+      ? c.legacyDetails
+        ? legacyBuildDetails(member, showSpeed, true)
+        : pickSummary(member, showSpeed, columnWidth - 16, continuous ? 22 : 19)
+      : (continuous && member.asset.library === "onmyoji"
+          ? ""
+          : member.skills.trim()) ||
+        member.sets.trim() ||
+        member.twoPiece.trim(),
   );
   const nameWidth = columnWidth - 4;
   const names = group.members.map((member) => {
-    return showNames || member.asset.library !== "shikigami" ? member.name : "";
+    return showNames ||
+      member.missingPortrait ||
+      member.asset.library !== "shikigami"
+      ? member.name
+      : "";
   });
   const nameSizes = names.map((name) =>
     oneLineSize(name, nameWidth, continuous ? 26 : 24, continuous ? 19 : 17),
@@ -456,6 +546,105 @@ export function memberStrip(
     );
   });
   return y + avatarSize + nameHeight + detailHeight + 24;
+}
+
+function alternativeStrip(
+  c: Page,
+  top: number,
+  group: LinkedGroup,
+  theme: LinkedTeamTheme,
+  showNames: boolean,
+  showSpeed: boolean,
+) {
+  const columnWidth = bodyWidth / group.members.length;
+  let bottom = top;
+  group.members.forEach((primary, index) => {
+    const slot = group.memberSlots![index];
+    const left = inset + index * columnWidth;
+    const alternatives = group.alternatives?.[String(slot)] ?? [];
+    const picks = [{ ...primary, key: `member_${index}` }, ...alternatives];
+    c.text(
+      `hand_${slot}`,
+      "翻牌手位",
+      [left, top, columnWidth, 29],
+      slot ? `${slot} 手` : "阴阳师",
+      20,
+      { align: "center", color: theme.accent, weight: 720 },
+    );
+    let y = top + 35;
+    const cellWidth = Math.min(134, columnWidth - 10);
+    for (let offset = 0; offset < picks.length; offset += 2) {
+      const row = picks.slice(offset, offset + 2);
+      const labelWidth =
+        row.length === 1 ? cellWidth : Math.min(102, (columnWidth - 14) / 2);
+      const size =
+        row.length === 1
+          ? Math.min(106, labelWidth)
+          : Math.min(90, labelWidth + 9);
+      const center = left + columnWidth / 2;
+      let rowHeight = 0;
+      row.forEach((member, i) => {
+        const x = center + (i - (row.length - 1) / 2) * labelWidth;
+        const name =
+          showNames || !slot || !member.asset.avatar ? member.name : "";
+        const repeated = picks.some(
+          (other) =>
+            other !== member &&
+            (member.asset.id
+              ? other.asset.id === member.asset.id
+              : other.name === member.name),
+        );
+        const details = slot
+          ? !c.legacyDetails
+            ? pickSummary(member, showSpeed, labelWidth, 17)
+            : legacyBuildDetails(
+                member,
+                showSpeed,
+                repeated || !!member.distinguishBuild,
+              )
+          : member.skills;
+        const font = oneLineSize(name, labelWidth, 22, 17);
+        const nameHeight = name ? textHeight(name, labelWidth, font) : 0;
+        const detailHeight = details ? textHeight(details, labelWidth, 17) : 0;
+        const portrait: Rect = [x - size / 2, y, size, size];
+        if (!member.missingPortrait)
+          c.portrait(member.key + "_portrait", member, portrait);
+        else
+          c.box(
+            member.key + "_fallback",
+            "候选头像底色",
+            portrait,
+            theme.tint,
+            { radius: size / 2 },
+          );
+        c.text(
+          member.key + "_name",
+          "成员姓名",
+          [x - labelWidth / 2, y + size + 6, labelWidth, nameHeight],
+          name,
+          font,
+          { align: "center", weight: 710 },
+        );
+        c.text(
+          member.key + "_detail",
+          slot ? "候选配装" : "阴阳师技能",
+          [
+            x - labelWidth / 2,
+            y + size + nameHeight + 9,
+            labelWidth,
+            detailHeight,
+          ],
+          details,
+          17,
+          { align: "center", color: theme.accent, weight: 610 },
+        );
+        rowHeight = Math.max(rowHeight, size + nameHeight + detailHeight);
+      });
+      y += rowHeight + 19;
+    }
+    bottom = Math.max(bottom, y);
+  });
+  return bottom + 9;
 }
 
 function battle(
@@ -512,7 +701,7 @@ function battle(
   c.box("headingRule", "阵容分隔线", [inset, y, bodyWidth, 1.5], theme.line);
   y += 28;
 
-  y = memberStrip(c, y, group, theme, showNames);
+  y = memberStrip(c, y, group, theme, showNames, false, showSpeed);
 
   const labelWidth = 128;
   const valueWidth = bodyWidth - labelWidth - 24;
@@ -597,12 +786,14 @@ function mainStatLines(value: string) {
 function configuration(
   c: Page,
   y: number,
-  group: LinkedGroup,
+  groups: LinkedGroup[],
   start: number,
   theme: LinkedTeamTheme,
   showNames: boolean,
 ) {
-  if (!group.members.length) {
+  const [first] = groups;
+  c.section(first, "config");
+  if (!first.members.length) {
     const height = 66;
     c.text(
       "empty",
@@ -642,80 +833,122 @@ function configuration(
   }
   const top = y;
   y += headerHeight;
-  group.members.forEach((member, index) => {
-    const row = `member_${index}`;
-    const requirements = member.requirements || member.skills;
-    const texts = [
-      String(start + index),
-      member.name,
-      member.sets,
-      member.twoPiece.replace(/(?:加成)?两件套(?=\n|$)/g, ""),
-      member.metric,
-      mainStatLines(member.mainStats),
-      requirements,
-    ];
-    const sideInset = (i: number) => (i === 1 ? 54 : i === 6 ? 8 : 4);
-    const textWidth = (i: number) => columns[i].width - sideInset(i) - 4;
-    const cellSize = (i: number) => {
-      if (i === 1) return oneLineSize(texts[i], textWidth(i), 24, 17);
-      if (i === 5)
-        return Math.min(
-          ...texts[i]
-            .split("\n")
-            .map((value) => oneLineSize(value, textWidth(i), 22, 17)),
-        );
-      return 22;
-    };
-    const height = Math.max(
-      84,
-      ...texts.map(
-        (value, i) => textHeight(value, textWidth(i), cellSize(i)) + 22,
-      ),
-    );
-    c.box(
-      row + "_paper",
-      "配装行底色",
-      [inset, y, bodyWidth, height],
-      index % 2 ? theme.tint : theme.surface,
-    );
-    c.box(
-      row + "_rule",
-      "配装行底线",
-      [inset, y + height, bodyWidth, 1],
-      theme.line,
-      {},
-      -7,
-    );
-    let x = inset;
-    texts.forEach((value, i) => {
-      const { key, label, width } = columns[i];
-      if (key === "name") {
-        const avatarOffset = showNames ? 9 : (width - 46) / 2;
-        c.portrait(row + "_portrait", member, [
-          x + avatarOffset,
-          y + (height - 46) / 2,
-          46,
-          46,
-        ]);
+  let number = start;
+  for (const group of groups) {
+    c.section(group, "config");
+    group.members.forEach((member, index) => {
+      const row = `member_${index}`;
+      const requirements = member.requirements || member.skills;
+      // Retain short thresholds in their column; let longer guidance use
+      // the width of the row rather than stretching every other cell.
+      const short: string[] = [];
+      const long: string[] = [];
+      const requirementWidth = columns[6].width - 12;
+      const maxHeight = textHeight("1\n2\n3\n4", requirementWidth, 22);
+      for (const part of requirements.split("\n")) {
+        if (
+          !c.legacyDetails &&
+          textHeight([...short, part].join("\n"), requirementWidth, 22) >
+            maxHeight
+        )
+          long.push(part);
+        else short.push(part);
       }
-      if (key !== "name" || showNames) {
+      const extra = long.join("　·　");
+      const extraWidth = bodyWidth - 48;
+      const extraHeight = extra ? textHeight(extra, extraWidth, 22) + 10 : 0;
+      const texts = [
+        String(number++),
+        member.name,
+        member.sets,
+        member.twoPiece.replace(/(?:加成)?两件套(?=\n|$)/g, ""),
+        member.metric,
+        mainStatLines(member.mainStats),
+        short.join("\n") || (extra ? "见下行" : ""),
+      ];
+      const sideInset = (i: number) => (i === 1 ? 54 : i === 6 ? 8 : 4);
+      const textWidth = (i: number) => columns[i].width - sideInset(i) - 4;
+      const cellSize = (i: number) => {
+        if (i === 1) return oneLineSize(texts[i], textWidth(i), 24, 17);
+        if (i === 5)
+          return Math.min(
+            ...texts[i]
+              .split("\n")
+              .map((value) => oneLineSize(value, textWidth(i), 22, 17)),
+          );
+        return 22;
+      };
+      const height = Math.max(
+        84,
+        ...texts.map(
+          (value, i) => textHeight(value, textWidth(i), cellSize(i)) + 22,
+        ),
+      );
+      c.box(
+        row + "_paper",
+        "配装行底色",
+        [inset, y, bodyWidth, height + extraHeight],
+        index % 2 ? theme.tint : theme.surface,
+      );
+      c.box(
+        row + "_rule",
+        "配装行底线",
+        [inset, y + height + extraHeight, bodyWidth, 1],
+        theme.line,
+        {},
+        -7,
+      );
+      let x = inset;
+      texts.forEach((value, i) => {
+        const { key, label, width } = columns[i];
+        if (key === "name") {
+          const avatarOffset = showNames ? 9 : (width - 46) / 2;
+          c.portrait(row + "_portrait", member, [
+            x + avatarOffset,
+            y + (height - 46) / 2,
+            46,
+            46,
+          ]);
+        }
+        if (key !== "name" || showNames || member.missingPortrait) {
+          c.text(
+            row + "_" + key,
+            `${member.name} · ${label}`,
+            [x + sideInset(i), y + 6, textWidth(i), height - 12],
+            value || "—",
+            cellSize(i),
+            {
+              align: i === 1 || i === 6 ? "left" : "center",
+              color: i === 0 ? theme.accent : theme.ink,
+              weight: i <= 1 ? 730 : 565,
+            },
+          );
+        }
+        x += width;
+      });
+      y += height;
+      if (extra) {
+        c.box(
+          row + "_noteBand",
+          "配装说明底色",
+          [inset + 1, y, bodyWidth - 2, extraHeight],
+          theme.tint,
+          {},
+          -6,
+        );
         c.text(
-          row + "_" + key,
-          `${member.name} · ${label}`,
-          [x + sideInset(i), y + 6, textWidth(i), height - 12],
-          value || "—",
-          cellSize(i),
-          {
-            align: i === 1 || i === 6 ? "left" : "center",
-            color: i === 0 ? theme.accent : theme.ink,
-            weight: i <= 1 ? 730 : 565,
-          },
+          row + "_noteText",
+          member.name + " · 配装说明",
+          [inset + 24, y + 5, extraWidth, extraHeight - 10],
+          extra,
+          22,
+          { color: theme.ink, weight: 565 },
         );
+        y += extraHeight;
       }
-      x += width;
     });
-    y += height;
-  });
+  }
+  c.section(first, "config");
   x = inset;
   for (const { key, width } of columns) {
     c.box(
@@ -739,6 +972,54 @@ function configuration(
   return y + 1;
 }
 
+export function guideSkillRows(
+  c: Page,
+  y: number,
+  groups: LinkedGroup[],
+  theme: LinkedTeamTheme,
+) {
+  for (const group of groups) {
+    const [member] = group.members;
+    const left = inset + (member.missingPortrait ? 16 : 110);
+    const width = pageWidth - inset - left - 16;
+    const title = [member.name, member.skills].filter(Boolean).join("　");
+    const titleHeight = textHeight(title, width, 28);
+    const sceneHeight = group.scene ? textHeight(group.scene, width, 24) : 0;
+    const height = Math.max(94, titleHeight + sceneHeight + 20);
+    const top = y + (height - titleHeight - sceneHeight) / 2;
+    c.section(group, "skill");
+    c.portrait("portrait", member, [inset + 15, y + (height - 72) / 2, 72, 72]);
+    c.text("detail", "阴阳师技能", [left, top, width, titleHeight], title, 28, {
+      weight: 710,
+    });
+    c.text(
+      "scene",
+      "适用场景",
+      [left, top + titleHeight, width, sceneHeight],
+      group.scene,
+      24,
+    );
+    c.box(
+      "rule",
+      "技能分隔线",
+      [inset, y + height - 1, bodyWidth, 1],
+      theme.line,
+    );
+    y += height;
+  }
+  return y;
+}
+
+export function unresolvedRows(c: Page, y: number, groups: LinkedGroup[]) {
+  for (const group of groups) {
+    c.section(group, "unresolved");
+    const h = textHeight(group.operation, bodyWidth, 26);
+    c.text("text", "待核实", [inset, y, bodyWidth, h], group.operation, 26);
+    y += h + 12;
+  }
+  return y;
+}
+
 export const BATTLES_PER_PAGE = 2;
 export function createLinkedPages(
   result: LinkedResult,
@@ -747,7 +1028,7 @@ export function createLinkedPages(
   const { showNames = true, showSpeed = true, qrImages, placeNode } = options;
   const theme = linkedTeamTheme(options.theme);
   const title = cleanTeamText(options.title);
-  const note = cleanTeamText(options.note);
+  const note = cleanTeamText(options.legacyNote);
   const pages: GraphDocument[] = [];
   for (
     let index = 0;
@@ -755,7 +1036,7 @@ export function createLinkedPages(
     index += BATTLES_PER_PAGE
   ) {
     const groups = result.battles.slice(index, index + BATTLES_PER_PAGE);
-    const c = linkedPage(theme, groups[0], placeNode);
+    const c = linkedPage(theme, groups[0], placeNode, options.legacyDetails);
     const subsection =
       groups.length === 1
         ? `第 ${index + 1} 套`
@@ -764,7 +1045,7 @@ export function createLinkedPages(
       title || "出战阵容",
       title ? `出战阵容 · ${subsection}` : subsection,
     );
-    if (index === 0) y = notice(c, y, note, theme);
+    if (index === 0) y = legacyNotice(c, y, note, theme);
     groups.forEach((group, offset) => {
       if (offset) y += 32;
       c.section(group, "battle");
@@ -775,19 +1056,59 @@ export function createLinkedPages(
   }
 
   let nextMember = 1;
+  const configPages: LinkedGroup[][] = [];
   for (const group of result.configs) {
     if (!group.members.length && !options.showEmptyConfigs) continue;
-    const c = linkedPage(theme, group, placeNode);
-    let y = c.header(
-      group.title || "式神配装",
-      title ? `配装表 · ${title}` : "配装表",
-    );
-    if (!pages.length) y = notice(c, y, note, theme);
+    const page = configPages[configPages.length - 1];
+    const used = page?.reduce((n, item) => n + item.members.length, 0) ?? 0;
+    // Keep imported teams intact and start a new page for each editor group.
+    const fits = options.legacyConfigPages
+      ? used > 0 && used < 6
+      : !group.startsGroup && page?.[0]?.textConfig && used < BUILD_GROUP_SIZE;
+    if (group.textConfig && page && fits) page.push(group);
+    else configPages.push([group]);
+  }
+  for (const groups of configPages) {
+    const [group] = groups;
+    const c = linkedPage(theme, group, placeNode, options.legacyDetails);
+    const configTitle =
+      (groups.length === 1 && !group.textConfig && group.title) || "式神配装";
+    let y = c.header(configTitle, title ? `配装表 · ${title}` : "配装表");
+    if (!pages.length) y = legacyNotice(c, y, note, theme);
     c.section(group, "config");
-    y = configuration(c, y, group, nextMember, theme, showNames);
-    y = c.qr(y, qrImages?.get(group));
-    pages.push(c.finish(group.title || "式神配装", y));
-    nextMember += group.members.length;
+    y = configuration(c, y, groups, nextMember, theme, showNames);
+    const image = qrImages?.get(group);
+    y = c.qr(y, image);
+    if (image && groups.length > 1) {
+      const h = textHeight(group.title, bodyWidth, 24);
+      c.text(
+        "qrCaption",
+        "阵容码标题",
+        [inset, y, bodyWidth, h],
+        group.title,
+        24,
+        {
+          align: "center",
+        },
+      );
+      y += h;
+    }
+    pages.push(c.finish(configTitle, y));
+    nextMember += groups.reduce((n, item) => n + item.members.length, 0);
+  }
+  for (const [groups, section, render] of [
+    [result.skills, "阴阳师技能", guideSkillRows],
+    [result.unresolved, "待核实", unresolvedRows],
+  ] as const) {
+    if (!groups?.length) continue;
+    for (let index = 0; index < groups.length; index += 8) {
+      const batch = groups.slice(index, index + 8);
+      const c = linkedPage(theme, batch[0], placeNode);
+      let y = c.header(title || section, title ? section : "");
+      if (!pages.length) y = legacyNotice(c, y, note, theme);
+      y = render(c, y, batch, theme);
+      pages.push(c.finish(section, y));
+    }
   }
   return pages;
 }

@@ -51,7 +51,6 @@ html:root:not([data-tools-theme="original"])
     .onmyoji-flow-dialog,
     .onmyoji-flow-popper,
     html:has(.onmyoji-flow-app) .el-message,
-    html:has(.onmyoji-flow-app) .my-message-box,
     .onmyoji-flow-app .workspace > .demo-tabs > .el-tabs__header
   ) {
   --el-color-primary: var(--fc-accent);
@@ -526,8 +525,7 @@ html:root:not([data-tools-theme="original"])
   .yys-editor-embed,
   .onmyoji-flow-dialog,
   .onmyoji-flow-popper,
-  .workspace-tree-menu,
-  .my-message-box
+  .workspace-tree-menu
 ) {
   --flow-font:
     -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
@@ -551,8 +549,7 @@ html:root:not([data-tools-theme="original"])
   .workspace > .demo-tabs > .el-tabs__header,
   .onmyoji-flow-editor .flow-controls,
   .onmyoji-flow-editor .problems-dock,
-  .onmyoji-flow-editor .context-menu,
-  .my-message-box
+  .onmyoji-flow-editor .context-menu
 ) {
   --el-font-family: var(--flow-font);
   --el-font-size-base: var(--flow-text);
@@ -644,6 +641,35 @@ html:root:not([data-tools-theme="original"])
   outline: 2px solid var(--el-color-primary);
   outline-offset: -2px;
 }
+/* A local action opens a picker or editor. The primary color marks submission. */
+:is(.onmyoji-flow-app, .yys-editor-embed, .onmyoji-flow-dialog)
+  :is(button.flow-action:enabled, button > .flow-action),
+.onmyoji-flow-properties .flow-action-file::file-selector-button {
+  background: var(--fc-ink, #202938);
+  border-color: transparent;
+  color: var(--fc-surface, #fff);
+  font-weight: 600;
+}
+:is(.onmyoji-flow-app, .yys-editor-embed, .onmyoji-flow-dialog)
+  button.flow-action:enabled:not(.is-loading):is(:hover, :active),
+.onmyoji-flow-dialog button:enabled:is(:hover, .is-dragging) > .flow-action,
+.onmyoji-flow-properties .flow-action-file::file-selector-button:hover {
+  background: var(--fc-accent, #315edb);
+  border-color: transparent;
+  color: var(--fc-on-accent, #fff);
+}
+:is(.onmyoji-flow-app, .yys-editor-embed, .onmyoji-flow-dialog)
+  button.flow-action:is(:disabled, .is-loading) {
+  background: var(--fc-soft, #edf1f6);
+  border-color: transparent;
+  color: var(--fc-muted, #606c7d);
+  opacity: 1;
+}
+:is(.onmyoji-flow-app, .yys-editor-embed, .onmyoji-flow-dialog)
+  button.flow-action:focus-visible {
+  outline: 2px solid var(--fc-accent, #315edb);
+  outline-offset: 2px;
+}
 .onmyoji-flow-dialog.el-dialog {
   max-width: calc(100vw - 24px);
   --el-dialog-title-font-size: 16px;
@@ -661,6 +687,58 @@ html:root:not([data-tools-theme="original"])
   height: 44px;
   top: 6px;
   right: 6px;
+}
+.flow-confirm.el-message-box {
+  max-width: min(400px, calc(100vw - 28px));
+  padding: 0;
+  border: 1px solid var(--el-border-color-light);
+  border-radius: 10px;
+  box-shadow: 0 12px 36px rgb(15 23 42 / 14%);
+}
+.flow-confirm .el-message-box__header {
+  padding: 18px 52px 0 20px;
+}
+.flow-confirm .el-message-box__title {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 24px;
+  color: var(--el-text-color-primary);
+}
+.flow-confirm .el-message-box__headerbtn {
+  top: 8px;
+  right: 6px;
+  width: 44px;
+  height: 44px;
+}
+.flow-confirm .el-message-box__content {
+  padding: 10px 20px 20px;
+  max-height: 50dvh;
+  overflow: auto;
+}
+.flow-confirm .el-message-box__message p {
+  color: var(--el-text-color-secondary);
+  font-size: var(--flow-text);
+  line-height: 1.7;
+  word-break: normal;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+.flow-confirm .el-message-box__btns {
+  padding: 12px 20px;
+  border-top: 1px solid var(--el-border-color-lighter);
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.flow-confirm .el-message-box__btns .el-button {
+  margin: 0;
+  min-width: 64px;
+  height: 32px;
+  padding-inline: 14px;
+}
+@media (max-width: 480px) {
+  .flow-confirm .el-message-box__btns .el-button {
+    min-height: 38px;
+  }
 }
 .onmyoji-flow-popper.el-popper {
   border-radius: 7px;

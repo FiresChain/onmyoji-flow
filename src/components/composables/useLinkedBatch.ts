@@ -17,7 +17,6 @@ export function useLinkedBatch(props: {
   pending: boolean;
 }) {
   const title = ref("");
-  const note = ref("");
   const theme = ref("builtin-sakura");
   const mode = ref<GuideMode>("suggested");
   const shortNames = ref(false);
@@ -71,7 +70,6 @@ export function useLinkedBatch(props: {
     result.value
       ? createLinkedPages(result.value, {
           title: title.value,
-          note: note.value,
           theme: theme.value,
         })
       : [],
@@ -113,7 +111,6 @@ export function useLinkedBatch(props: {
   }
   return {
     title,
-    note,
     theme,
     mode,
     shortNames,

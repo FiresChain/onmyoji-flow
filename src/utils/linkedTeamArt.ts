@@ -52,6 +52,8 @@ const themes = {
   "builtin-palace": {
     art: palace,
     artName: "绯月灯市",
+    titleFade:
+      "linear-gradient(90deg,#fff0d7f5 0%,#fff0d7db 40%,#fff0d700 76%)",
     paper: "#fff0d7",
     surface: "#fff8e9",
     tint: "#f7e5c8",
@@ -66,6 +68,8 @@ const themes = {
   "builtin-white": {
     art: white,
     artName: "金风与鹤",
+    titleFade:
+      "linear-gradient(90deg,#fbfbf8ef 0%,#fbfbf8bc 40%,#fbfbf800 72%)",
     paper: "#fbfbf8",
     surface: "#ffffff",
     tint: "#fff4bf",

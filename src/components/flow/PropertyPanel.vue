@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import PropertyRulePanel from "./panels/PropertyRulePanel.vue";
 import ImagePanel from "./panels/ImagePanel.vue";
+import NodeGeometryPanel from "./panels/NodeGeometryPanel.vue";
 import TextPanel from "./panels/TextPanel.vue";
 import StylePanel from "./panels/StylePanel.vue";
 import AssetSelectorPanel from "./panels/AssetSelectorPanel.vue";
@@ -16,6 +17,7 @@ import type {
 } from "@/types/teamTemplate";
 import { getLogicFlowInstance, useLogicFlowScope } from "@/ts/useLogicFlow";
 import { useSafeI18n } from "@/ts/useSafeI18n";
+import { templateAuthoringEnabled } from "@/utils/templateAuthoring";
 import {
   canEditTeamField,
   isAssetNameLabel,
@@ -84,11 +86,20 @@ const nodeTypeLabel = computed(() => {
 const panelComponent = computed(() => panelMap[nodeType.value] || null);
 const fieldNode = selectedNode;
 const showFieldEditor = computed(
-  () => fieldNode.value && canEditTeamField(fieldNode.value),
+  () =>
+    templateAuthoringEnabled &&
+    fieldNode.value &&
+    canEditTeamField(fieldNode.value),
 );
 const showInlineTextStyle = computed(() => {
   const node = fieldNode.value;
-  if (!node || node.type !== "textNode" || isAssetNameLabel(node)) return false;
+  if (
+    !showFieldEditor.value ||
+    !node ||
+    node.type !== "textNode" ||
+    isAssetNameLabel(node)
+  )
+    return false;
   const field = node.properties.templateBinding;
   return field?.kind === "text" || field?.kind === "display";
 });
@@ -283,6 +294,7 @@ onBeforeUnmount(() => {
     </p>
 
     <div v-else class="property-content">
+      <NodeGeometryPanel :key="selectedNode.id" :node="selectedNode" />
       <el-tabs v-model="activeTab" class="property-tabs">
         <el-tab-pane :label="t('flow.property.tab.game')" name="game">
           <div
@@ -301,10 +313,8 @@ onBeforeUnmount(() => {
             </TeamFieldBindingEditor>
             <el-button
               v-if="previewTeamTemplate && showInlineTextStyle"
-              class="try-field"
-              plain
+              class="flow-action try-field"
               size="small"
-              type="primary"
               @click="previewTeamTemplate(fieldNode.id)"
             >
               试套这个字段

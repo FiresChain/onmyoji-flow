@@ -212,6 +212,77 @@ it("accepts identical repeated builds and leaves conflicting builds unlinked", (
   });
 });
 
+it("uses the selected configuration entry and slot despite competing builds for the same ID", () => {
+  const first = {
+    ...entry("同名配置", [
+      { id: 389, enabled: true, groups: [[47]] },
+      {
+        id: 389,
+        enabled: true,
+        groups: [[48]],
+        target: { ranges: [speed(210, 214)] },
+      },
+    ]),
+    id: "first-config",
+  };
+  const second = {
+    ...entry("同名配置", [
+      null,
+      {
+        id: 389,
+        enabled: true,
+        groups: [[47]],
+        target: { ranges: [speed(240, 244)] },
+      },
+    ]),
+    id: "second-config",
+  };
+  const battle = {
+    ...entry("出战", [{ id: 389, enabled: false }]),
+    buildRefs: { "1": { entryId: first.id, slot: 2 } },
+  };
+
+  const result = linkTeams([second, battle, first]);
+  expect(result).toMatchObject({ matched: 1, total: 1, warnings: [] });
+  expect(result.battles[0].members[1]).toMatchObject({
+    sets: "荒骷髅",
+    requirements: "速度 210–214",
+    sourceTitle: "同名配置",
+  });
+
+  const invalidFirstSources: LinkedEntry[][] = [
+    [],
+    [{ ...first, role: "battle" }],
+    [{ ...first, ...entry("同名配置", [{ id: 389, enabled: true }]) }],
+    [
+      {
+        ...first,
+        ...entry("同名配置", [null, { id: 999, enabled: true }]),
+      },
+    ],
+    [
+      {
+        ...first,
+        ...entry("同名配置", [null, { id: 389, enabled: false }]),
+        role: "config",
+      },
+    ],
+    [first, first],
+  ];
+  for (const stale of invalidFirstSources) {
+    const invalid = linkTeams([...stale, second, battle]);
+    expect(invalid.warnings).toContainEqual(
+      expect.stringContaining("指定的配装已失效"),
+    );
+    const member = invalid.battles[invalid.battles.length - 1]?.members[1];
+    expect(member).toMatchObject({
+      sets: "",
+      requirements: "",
+    });
+    expect(member?.sourceTitle).toBeUndefined();
+  }
+});
+
 it("retains locally enabled slots in mixed teams and honors explicit role and notes", () => {
   const donor = entry("配装", [
     { id: 389, enabled: true, groups: [[47]] },
@@ -279,11 +350,19 @@ it("does not apply a speed marker or its position-bound range to a different for
     { id: 372, enabled: false },
     { id: 389, enabled: false },
   ]);
-  const result = linkTeams([donor, battle]);
-  expect(result.configs[0].members[0].requirements).toContain("速度最高");
-  expect(result.battles[0].speed).toBe("建议 须佐（160–175）");
-  expect(result.battles[0].members[1].requirements).toBe("");
-  expect(result.battles[0].members[2].requirements).toBe("速度 160–175");
+  for (const buildRefs of [
+    undefined,
+    { "1": { entryId: "donor", slot: 2 }, "2": { entryId: "donor", slot: 1 } },
+  ]) {
+    const result = linkTeams([
+      { ...donor, id: "donor" },
+      { ...battle, buildRefs },
+    ]);
+    expect(result.configs[0].members[0].requirements).toContain("速度最高");
+    expect(result.battles[0].speed).toBe("建议 须佐（160–175）");
+    expect(result.battles[0].members[1].requirements).toBe("");
+    expect(result.battles[0].members[2].requirements).toBe("速度 160–175");
+  }
 });
 
 it("keeps display overrides on the intended row across reordering and repeated titles", async () => {

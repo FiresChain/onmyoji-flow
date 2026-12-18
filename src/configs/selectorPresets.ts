@@ -63,14 +63,11 @@ const buildGroupsFromField = (
   }));
 };
 
-const buildShikigamiPreset = (
-  localeInput: unknown,
+export const shikigamiRarityGroups = (
+  dataSource: { rarity?: string }[],
   t?: TranslateFn,
-): SelectorConfig => {
-  const dataSource = getAssetDataSource("shikigami", localeInput) as Array<
-    Record<string, any>
-  >;
-  const groups = buildGroupsFromField(dataSource, "rarity", {
+) =>
+  buildGroupsFromField(dataSource, "rarity", {
     order: ["UR", "SP", "SSR", "SR", "R", "N", "L", "G"],
     labelMap: {
       UR: "UR",
@@ -83,6 +80,15 @@ const buildShikigamiPreset = (
       G: translate(t, "selector.group.rarity.G", "呱太"),
     },
   });
+
+const buildShikigamiPreset = (
+  localeInput: unknown,
+  t?: TranslateFn,
+): SelectorConfig => {
+  const dataSource = getAssetDataSource("shikigami", localeInput) as Array<
+    Record<string, any>
+  >;
+  const groups = shikigamiRarityGroups(dataSource, t);
   return {
     title: translate(t, "selector.title.shikigami", "请选择式神"),
     dataSource,

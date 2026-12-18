@@ -27,6 +27,17 @@ At the start of each new task:
    - `/docs/2design/Refactory.md`
    - `/docs/1management/refactory-session-log.md` (latest entries only)
 
+### Local development server
+
+- Reuse the existing Flow development server at `http://localhost:5173/` for edits and browser checks. Prefer Vite hot reload. Do not start extra servers or silently switch ports.
+- By default use the deployed team-code decoder. Unless local API testing is requested, start Flow from this directory with:
+
+  ```bash
+  VITE_TEAM_CODE_SERVICE_URL=https://api.fireschain.org/onmyoji/v1/team-code/decode npm run dev -- --port 5173 --strictPort
+  ```
+
+- If 5173 is in use, check the project and the active decoder URL before restarting. Restart only Flow on the same port when needed. Leave unrelated processes alone.
+
 ## 3. Documentation Lookup
 
 When documentation lookup is required:
@@ -59,6 +70,13 @@ For reviews:
 3. Avoid introducing new global singletons unless required.
 4. Keep runtime behavior backward-compatible unless task explicitly allows breaking change.
 5. For refactor tasks, preserve existing behavior first; optimize second.
+
+### 编辑器交互分工
+
+- 左侧工作区用于浏览、定位、选择、拖动和触发操作。出图预设以点选和开关为主。避免在每行重复摆放按钮，或让用户在左侧填写文案、精调数值和样式。右键重命名画布或阵容时可就地输入名称。
+- 画布元素的文字、位置、尺寸和样式等精细调整统一放在右侧属性栏。选中不同元素时，显示对应的编辑控件。
+- AI 助手可输入原文和指令。草稿与攻略的阵容编辑窗口可填写对局适用条件、阵容名称和文字说明。配置页仍使用素材选择、开关和数值控件，搜索仅用于筛选，不把搜索词写成配置。
+- 新增入口时先检查已有的双击、右键菜单和属性栏操作，出图预设不再提供「编辑攻略」「编辑文案」或同类重复表单。
 
 ## 6. Quality Gates
 

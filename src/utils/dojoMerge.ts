@@ -206,11 +206,50 @@ function edgeRoute({ startPoint, endPoint, pointsList, text }: RoutedEdge) {
   return { startPoint, endPoint, pointsList, text };
 }
 
+// The old text-only canvas used a different title ID. Match its editable
+// heading once, so a hand-written title and its styling survive the first reflow.
+function rekeyHeading(
+  graph: GraphDocument,
+  from: string,
+  to: string,
+): GraphDocument {
+  return {
+    nodes: graph.nodes.map((node) =>
+      node.id === from ? { ...node, id: to } : node,
+    ),
+    edges: graph.edges.map((edge) => ({
+      ...edge,
+      sourceNodeId: edge.sourceNodeId === from ? to : edge.sourceNodeId,
+      targetNodeId: edge.targetNodeId === from ? to : edge.targetNodeId,
+    })),
+  };
+}
+
 export function mergeDojoGraph(
   previous: GraphDocument,
   live: GraphDocument,
   next: GraphDocument,
 ): GraphDocument {
+  const oldTitle = previous.nodes.find(
+    (node) =>
+      node.id.startsWith("guide_") && node.properties.meta?.name === "攻略标题",
+  );
+  if (oldTitle) {
+    const heading = next.nodes.find(
+      (node) =>
+        node.type === oldTitle.type &&
+        (node.properties.meta?.name === "攻略标题" ||
+          node.properties.meta?.name === "画页标题"),
+    );
+    if (
+      heading &&
+      heading.id !== oldTitle.id &&
+      !previous.nodes.some((node) => node.id === heading.id)
+    ) {
+      previous = rekeyHeading(previous, oldTitle.id, heading.id);
+      live = rekeyHeading(live, oldTitle.id, heading.id);
+    }
+  }
   const before = elementIndex(normalizeGraphRawDataSchema(previous));
   const current = elementIndex(normalizeGraphRawDataSchema(live));
   const proposed = elementIndex(next);

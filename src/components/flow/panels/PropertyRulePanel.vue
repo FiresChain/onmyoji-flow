@@ -26,6 +26,8 @@ const handleOpenDialog = () => {
 
 <template>
   <section class="property-section">
-    <el-button size="small" @click="handleOpenDialog">设置属性</el-button>
+    <el-button class="flow-action" size="small" @click="handleOpenDialog"
+      >设置属性</el-button
+    >
   </section>
 </template>

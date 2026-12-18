@@ -1,4 +1,8 @@
 import type { DojoEntry, DojoProject, DojoInput } from "@/types/dojo";
+import {
+  restoreGuideProject,
+  type GuideProject,
+} from "./guideLab/guideProject";
 import { validatePresentation } from "@/utils/guidePresentation";
 import {
   cleanTeamText,
@@ -8,8 +12,13 @@ import { validateTeamTemplate } from "./teamTemplate";
 import { DEFAULT_TEAM_TEMPLATE_ID } from "@/configs/teamTemplates";
 import { readTeamTemplateLibrary } from "./teamTemplateStorage";
 import { isOriginalDesign } from "@/configs/originals";
-import type { LinkedRole } from "./linkedTeams";
-import { detectLinkedRole } from "./linkedTeams";
+import type { LinkedRole, TeamBuildRef } from "./linkedTeams";
+import {
+  detectLinkedRole,
+  linkedEntryIdPattern,
+  readDojoAlternatives,
+  readTeamBuildRef,
+} from "./linkedTeams";
 
 const emptyProject = (): DojoProject => ({
   version: 1,
@@ -28,6 +37,19 @@ export const emptyDojo = (): DojoProject => ({
   layout: "dojo",
   dojoLayout: "long",
 });
+
+export function projectFromGuide(guide: GuideProject): DojoProject {
+  return {
+    ...emptyDojo(),
+    title: guide.draft.title,
+    theme: guide.theme,
+    guide,
+  };
+}
+
+export function hasProjectContent(project?: DojoProject) {
+  return !!(project?.entries.length || project?.guide);
+}
 
 export function emptyRegular(): DojoProject {
   const project: DojoProject = {
@@ -100,7 +122,7 @@ const fields = [
   "scope",
   "excludeOccupied",
 ];
-function displaySource(raw: Record<string, unknown>) {
+export function displaySource(raw: Record<string, unknown>, validate = true) {
   const { teamName, slotCount, formation, entities, editableTargets } = raw;
   const source = JSON.parse(
     JSON.stringify(
@@ -115,12 +137,32 @@ function displaySource(raw: Record<string, unknown>) {
       ],
     ),
   );
-  resolveTeamCodeFormation(source);
+  if (validate) resolveTeamCodeFormation(source);
   return source;
 }
+
+function displayBuildRefs(input: unknown, slotCount: number) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return;
+  const refs: Record<string, TeamBuildRef> = {};
+  for (let index = 1; index < slotCount; index++) {
+    const key = String(index);
+    const ref = readTeamBuildRef((input as Record<string, unknown>)[key]);
+    if (ref) refs[key] = ref;
+  }
+  // Keep a well-formed reference even if its source is no longer in the dojo.
+  return Object.keys(refs).length ? refs : undefined;
+}
+
 export function dojoEntry(input: Omit<DojoInput, "code">): DojoEntry {
   const source = displaySource(input.source);
-  const role: LinkedRole = input.role ?? detectLinkedRole(source);
+  const buildRefs = displayBuildRefs(input.buildRefs, source.slotCount);
+  const alternatives = readDojoAlternatives(
+    input.alternatives,
+    source,
+    buildRefs,
+  );
+  const role: LinkedRole =
+    input.role ?? (alternatives ? "battle" : detectLinkedRole(source));
   return {
     id: crypto.randomUUID(),
     role,
@@ -135,6 +177,12 @@ export function dojoEntry(input: Omit<DojoInput, "code">): DojoEntry {
     ...(typeof input.operation === "string"
       ? { operation: cleanTeamText(input.operation) }
       : {}),
+    ...(buildRefs ? { buildRefs } : {}),
+    ...(alternatives ? { alternatives, edited: true } : {}),
+    ...(typeof input.matchupId === "string" &&
+    linkedEntryIdPattern.test(input.matchupId)
+      ? { matchupId: input.matchupId }
+      : {}),
   };
 }
 
@@ -145,11 +193,21 @@ export function restoreDojo(input: unknown): DojoProject | undefined {
   try {
     const layout = p.layout ?? "dojo";
     if (!["portrait", "cover", "dojo"].includes(layout)) return;
-    const ids = new Set<string>();
+    const guide = layout === "dojo" ? restoreGuideProject(p.guide) : undefined;
+    const ids = new Set<string>(
+      guide
+        ? [
+            ...guide.keys.matchups.map((m) => m.id),
+            ...guide.keys.builds,
+            ...guide.keys.onmyoji,
+            ...guide.keys.unresolved,
+          ]
+        : [],
+    );
     const entries = p.entries.map((row) => {
       if (
         typeof row.id !== "string" ||
-        !/^[a-zA-Z0-9_-]{1,96}$/.test(row.id) ||
+        !linkedEntryIdPattern.test(row.id) ||
         ids.has(row.id) ||
         !["config", "battle"].includes(row.role)
       )
@@ -158,6 +216,7 @@ export function restoreDojo(input: unknown): DojoProject | undefined {
       return {
         ...dojoEntry(row),
         id: row.id,
+        ...(row.edited === true ? { edited: true as const } : {}),
         ...(typeof row.qrModules === "number" &&
         row.qrModules >= 29 &&
         row.qrModules <= 185 &&
@@ -177,6 +236,7 @@ export function restoreDojo(input: unknown): DojoProject | undefined {
     return {
       ...emptyProject(),
       entries,
+      ...(guide && { guide }),
       layout,
       ...(layout === "dojo"
         ? { dojoLayout: p.dojoLayout === "long" ? "long" : "pages" }

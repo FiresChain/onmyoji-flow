@@ -2,6 +2,7 @@ import { getAssetDataSource } from "@/configs/assetCatalog";
 import type { AssetLibraryId } from "@/types/assets";
 import type { TeamTemplateData } from "@/types/teamTemplate";
 import type { GraphNode, RootDocument } from "@/ts/schema";
+import { effectLabel } from "@/utils/formationDictionary";
 import {
   formatShikigamiConstraints,
   type DecodedTarget,
@@ -41,15 +42,6 @@ type DecodedResponse = {
   };
 };
 
-const TWO_PIECE_NAMES: Record<number, string> = {
-  0: "攻击加成",
-  1: "暴击",
-  2: "暴击伤害",
-  4: "效果命中",
-  5: "效果抵抗",
-  6: "生命加成",
-  7: "防御加成",
-};
 const SHIKIGAMI_SCOPE = ["shikigami-yuhun", "shikigami-shikigami"];
 const TEAM_SCOPE = ["team-shikigami", "team-yuhun", "team-shikigami-yuhun"];
 const id = (prefix: string) => `${prefix}_${crypto.randomUUID()}`;
@@ -83,7 +75,7 @@ const catalogAsset = (
 };
 
 const makeMainAsset = (
-  member: DecodedMember,
+  member: Pick<DecodedMember, "id">,
   library: "onmyoji" | "shikigami",
   catalog: Map<string, CatalogAsset>,
 ) =>
@@ -109,7 +101,7 @@ const knownName = (catalog: Map<string, CatalogAsset>, id: string) => {
 };
 
 const onmyojiSkills = (
-  member: DecodedMember,
+  member: Pick<DecodedMember, "id" | "skills">,
   catalog: Map<string, CatalogAsset>,
 ): SelectedAsset[] => {
   const seen = new Set<string>();
@@ -140,6 +132,39 @@ const onmyojiSkills = (
     },
   );
 };
+
+const onmyojiSkillFields = (
+  skills: SelectedAsset[],
+  catalog: Map<string, CatalogAsset>,
+) => {
+  const names = skills.flatMap((skill) =>
+    knownName(catalog, skill.id) && skill.name ? [skill.name] : [],
+  );
+  return names.length ? { fields: { skills: names.join("\n") } } : {};
+};
+
+export function createTeamCodePortraitResolver() {
+  const catalogs = {
+    onmyoji: catalogMap("onmyoji"),
+    shikigami: catalogMap("shikigami"),
+  };
+  const skillCatalog = catalogMap("onmyojiSkill");
+  return (
+    id: number,
+    kind: "onmyoji" | "shikigami",
+    skills: DecodedMember["skills"] = [],
+  ): TeamTemplateData["members"][number] => {
+    const skill =
+      kind === "onmyoji" ? onmyojiSkills({ id, skills }, skillCatalog) : [];
+    return {
+      occupied: true,
+      main: makeMainAsset({ id }, kind, catalogs[kind]),
+      skill,
+      yuhun: [],
+      ...onmyojiSkillFields(skill, skillCatalog),
+    };
+  };
+}
 
 const shikigamiYuhun = (
   member: DecodedMember,
@@ -177,7 +202,7 @@ const shikigamiYuhun = (
     ? member.twoPieceEffectIds
     : [];
   for (const effectId of new Set(effects)) {
-    const name = TWO_PIECE_NAMES[effectId];
+    const name = effectLabel(effectId);
     if (!name) continue;
     assets.push({
       id: `team-code-two-piece-effect-${effectId}`,
@@ -203,14 +228,8 @@ const memberDetails = (
   },
 ): Pick<TeamTemplateData["members"][number], "fields" | "suitCounts"> => {
   if (!member.occupied) return {};
-  if (member.kind === "onmyoji") {
-    const names = skills.flatMap((skill) =>
-      knownName(catalog.onmyojiSkill, skill.id) && skill.name
-        ? [skill.name]
-        : [],
-    );
-    return names.length ? { fields: { skills: names.join("\n") } } : {};
-  }
+  if (member.kind === "onmyoji")
+    return onmyojiSkillFields(skills, catalog.onmyojiSkill);
 
   const entity = Array.isArray(source.entities)
     ? source.entities.find((item) => item?.index === member.index)
@@ -256,7 +275,7 @@ const memberDetails = (
     ? member.twoPieceEffectIds
     : [];
   for (const effectId of new Set(effects)) {
-    const name = TWO_PIECE_NAMES[effectId];
+    const name = effectLabel(effectId);
     if (typeof name === "string") sets.push(`${name}两件套`);
   }
   if (sets.length) fields.sets = sets.join("\n");

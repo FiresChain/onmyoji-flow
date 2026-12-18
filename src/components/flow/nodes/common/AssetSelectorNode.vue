@@ -12,6 +12,7 @@ const currentAsset = ref({
   library: "shikigami",
 });
 const boundPlaceholder = ref("");
+const cover = ref(false);
 const getNode = inject("getNode") as (() => any) | undefined;
 const zIndex = ref(1);
 let intervalId: number | null = null;
@@ -40,6 +41,7 @@ onBeforeUnmount(() => {
 
 const { containerStyle, textStyle, style } = useNodeAppearance({
   onPropsChange(props) {
+    cover.value = props.assetFit === "cover";
     boundPlaceholder.value = templateAssetPlaceholder(props.templateBinding);
     if (props.selectedAsset) {
       currentAsset.value = props.selectedAsset;
@@ -78,6 +80,7 @@ const normalizedAvatar = computed(
       :src="normalizedAvatar"
       :alt="currentAsset.name"
       class="asset-image"
+      :class="{ cover }"
       draggable="false"
     />
     <div v-else class="placeholder-text" :style="placeholderTextStyle">
@@ -105,6 +108,10 @@ const normalizedAvatar = computed(
   width: 85%;
   height: 85%;
   object-fit: cover;
+}
+.asset-image.cover {
+  width: 100%;
+  height: 100%;
 }
 .placeholder-text {
   color: #909399;

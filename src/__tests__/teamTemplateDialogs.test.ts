@@ -11,6 +11,9 @@ import type { GraphDocument } from "@/ts/schema";
 import { fetchTeamCodeImportSource } from "@/utils/teamCodeService";
 import { createLegacyTemplates } from "./fixtures/legacyTemplates";
 
+vi.mock("@/utils/templateAuthoring", () => ({
+  templateAuthoringEnabled: true,
+}));
 vi.mock("@/ts/useLogicFlow", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/ts/useLogicFlow")>()),
   getLogicFlowInstance: vi.fn(),

@@ -208,9 +208,9 @@ describe("Toolbar architecture guard", () => {
     expectSourceContainsAll(toolbarSource, toolbarWiringSnippets);
 
     const toolbarShouldNotContainWorkspaceImplementations = [
-      "加载样例会覆盖当前数据，是否覆盖？",
-      "确定重置当前工作区？该操作不可撤销",
-      "仅清空当前画布，不影响其他文件，确定继续？",
+      't("confirm.load")',
+      't("confirm.reset")',
+      't("confirm.clear")',
     ];
     expectSourceNotContainsAll(
       toolbarSource,
@@ -218,9 +218,9 @@ describe("Toolbar architecture guard", () => {
     );
 
     const composableRequiredSnippets = [
-      "加载样例会覆盖当前数据，是否覆盖？",
-      "确定重置当前工作区？该操作不可撤销",
-      "仅清空当前画布，不影响其他文件，确定继续？",
+      't("confirm.load")',
+      't("confirm.reset")',
+      't("confirm.clear")',
       "showMessage('success', '当前画布已清空');",
     ];
     expectSourceContainsAllIgnoringQuoteStyle(
@@ -1021,7 +1021,7 @@ describe("Toolbar architecture guard", () => {
       "readSharedGroupRulesConfig",
       "writeSharedGroupRulesConfig",
       "normalizeImportedExpressionRules",
-      "恢复默认会覆盖当前规则和变量，是否继续？",
+      't("confirm.restore")',
     ];
     expectSourceNotContainsAll(
       toolbarSource,
@@ -1033,7 +1033,7 @@ describe("Toolbar architecture guard", () => {
       "writeSharedGroupRulesConfig",
       "const normalizeImportedExpressionRules = (",
       "value: unknown",
-      "恢复默认会覆盖当前规则和变量，是否继续？",
+      't("confirm.restore")',
       "const applyRuleManagerConfig = () => {",
     ];
     expectSourceContainsAllIgnoringQuoteStyle(

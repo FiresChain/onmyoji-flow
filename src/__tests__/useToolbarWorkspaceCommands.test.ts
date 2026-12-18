@@ -139,6 +139,14 @@ describe("useToolbarWorkspaceCommands", () => {
     context.commands.handleResetWorkspace();
     await flushMicrotasks();
 
+    expect(ElMessageBox.confirm).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.any(String),
+      expect.objectContaining({
+        confirmButtonType: "danger",
+        autofocus: false,
+      }),
+    );
     expect(context.filesStore.resetWorkspace).toHaveBeenCalledTimes(1);
   });
 
@@ -183,6 +191,28 @@ describe("useToolbarWorkspaceCommands", () => {
       "当前画布已清空",
     );
   });
+
+  it.each(["切换标签页", "载入同 ID 的工作区"])(
+    "确认清空前%s时不清空新画布",
+    async (change) => {
+      const context = createContext();
+      const clearData = vi.fn();
+      vi.mocked(getLogicFlowInstance).mockReturnValue({ clearData } as never);
+      vi.mocked(ElMessageBox.confirm).mockResolvedValue("confirm" as never);
+
+      context.commands.handleClearCanvas();
+      if (change === "切换标签页") context.filesStore.activeFileId = "file-b";
+      else context.filesStore.getTab.mockReturnValue({ ...context.activeFile });
+      await flushMicrotasks();
+
+      expect(clearData).not.toHaveBeenCalled();
+      expect(context.filesStore.updateTab).not.toHaveBeenCalled();
+      expect(context.activeFile?.graphRawData).toEqual({
+        nodes: [{ id: "n1" }],
+        edges: [],
+      });
+    },
+  );
 
   it("handleClearCanvas keeps cancel-noop behavior", async () => {
     const context = createContext();

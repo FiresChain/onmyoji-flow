@@ -1,9 +1,14 @@
 import { defineStore } from "pinia";
-import { ref, computed, markRaw } from "vue";
+import { ref, computed, markRaw, onScopeDispose } from "vue";
 import type { DojoProject } from "@/types/dojo";
-import { restoreDojo } from "@/utils/dojoProject";
-// import type { Edge, Node, ViewportTransform } from '@vue-flow/core';
-import { ElMessageBox } from "element-plus";
+import type { TeamOutput } from "@/types/guideDocument";
+import {
+  restoreTeamOutput,
+  teamOutputFor,
+  workspaceProject,
+} from "@/utils/guideDocument";
+import { hasProjectContent } from "@/utils/dojoProject";
+import { downloadWorkspace, useWorkspaceStorage } from "./workspaceStorage";
 import { useGlobalMessage } from "./useGlobalMessage";
 import { getLogicFlowInstance, type LogicFlowScope } from "./useLogicFlow";
 import {
@@ -17,16 +22,13 @@ import { normalizeGraphRawDataSchema } from "@/utils/graphSchema";
 
 const { showMessage } = useGlobalMessage();
 
-// localStorage 防抖定时器
-let localStorageDebounceTimer: NodeJS.Timeout | null = null;
-const LOCALSTORAGE_DEBOUNCE_DELAY = 1000; // 1秒防抖
 const DEFAULT_FIRST_TAB_NAME = "画布 1";
-const DEFAULT_TAB_NAME_PATTERN = /^(?:File|画布|道馆) [1-9]\d*$/;
+const DEFAULT_TAB_NAME_PATTERN = /^(?:File|画布|道馆|攻略) [1-9]\d*$/;
 
 type PersistedRoot = RootDocument;
 
 interface FlowFile {
-  teamOutput?: DojoProject;
+  teamOutput?: TeamOutput;
   id: string; // stable identity, do not rely on name for selection
   label: string;
   name: string;
@@ -72,43 +74,40 @@ function getDefaultState() {
   } as any;
 }
 
-function clearFilesStoreLocalStorage() {
-  localStorage.removeItem("filesStore");
-}
-
-function loadStateFromLocalStorage() {
-  try {
-    const data = localStorage.getItem("filesStore");
-    return data ? JSON.parse(data) : null;
-  } catch (error) {
-    console.error("从 localStorage 加载数据失败:", error);
-    return null;
+// Old schema-less documents pass through the graph migrator, which only
+// knows graph fields. Keep the original rows for the separate team migration.
+function workspaceInput(data: any) {
+  const sources = Array.isArray(data) ? data : data?.fileList;
+  if (!Array.isArray(sources) || !sources.length) throw Error("工作区缺少画布");
+  if (
+    data?.schemaVersion != null &&
+    data.schemaVersion !== CURRENT_SCHEMA_VERSION
+  )
+    throw Error("无法识别工作区版本");
+  for (const file of sources) {
+    if (!file || typeof file !== "object" || Array.isArray(file))
+      throw Error("画布数据无效");
+    const graph = file.graphRawData;
+    if (
+      graph != null &&
+      (typeof graph !== "object" ||
+        Array.isArray(graph) ||
+        (graph.nodes !== undefined && !Array.isArray(graph.nodes)) ||
+        (graph.edges !== undefined && !Array.isArray(graph.edges)))
+    )
+      throw Error("画布节点或连线无效");
   }
-}
-
-function saveStateToLocalStorage(state: any) {
-  // 清除之前的防抖定时器
-  if (localStorageDebounceTimer) {
-    clearTimeout(localStorageDebounceTimer);
-  }
-
-  // 设置新的防抖定时器
-  localStorageDebounceTimer = setTimeout(() => {
-    try {
-      localStorage.setItem("filesStore", JSON.stringify(state));
-      console.log("数据已防抖保存到 localStorage");
-    } catch (error) {
-      console.error("保存到 localStorage 失败:", error);
-      // A long poster may exceed quota. Keep the last successful snapshot intact.
-      showMessage(
-        "warning",
-        "工作区未能自动保存，请通过文件菜单导出 JSON 备份",
-      );
-    }
-  }, LOCALSTORAGE_DEBOUNCE_DELAY);
+  const root: PersistedRoot =
+    data?.schemaVersion != null ? data : migrateToV1(data);
+  return { root, sources };
 }
 
 export const useFilesStore = defineStore("files", () => {
+  const storage = useWorkspaceStorage();
+  let rendered: { id: string; graph: string; transform: string } | undefined;
+  let autosave: ReturnType<typeof setInterval> | undefined;
+  onScopeDispose(() => clearInterval(autosave));
+
   const boundLogicFlowScope = ref<LogicFlowScope | null>(null);
 
   const bindLogicFlowScope = (scope?: LogicFlowScope) => {
@@ -129,18 +128,37 @@ export const useFilesStore = defineStore("files", () => {
   });
 
   // 根据传入列表补全缺省字段并补齐 id
-  const normalizeList = (list: any[]): FlowFile[] => {
+  const normalizeList = (
+    list: any[],
+    sources = list,
+    protectLocal = false,
+  ): FlowFile[] => {
     return (list || []).map((f: any, i: number) => {
       const name = f?.name ?? f?.label ?? `画布 ${i + 1}`;
       const label = f?.label ?? name;
       const type = f?.type ?? "FLOW";
       const graphRawData = normalizeGraphRawDataSchema(f?.graphRawData);
-      const teamOutput = restoreDojo(f?.teamOutput ?? f?.dojo);
+      const source = sources[i];
+      const raw = source?.teamOutput ?? source?.dojo;
+      const teamOutput = restoreTeamOutput(
+        raw,
+        source?.guideOutput,
+        graphRawData.nodes.some(
+          (node) =>
+            typeof node?.id === "string" &&
+            node.id.startsWith("guide_") &&
+            node.id.includes("_cover_"),
+        ),
+      );
+      if (!teamOutput && (raw != null || source?.guideOutput != null)) {
+        if (!protectLocal) throw Error("阵容或攻略数据无法完整读取");
+        storage.protect("部分阵容或攻略未能完整读取，已保留原存档。");
+      }
       // Old files did not record renames. Infer defaults only for blank canvases.
       const legacyBlank =
         !graphRawData.nodes.length &&
         !graphRawData.edges.length &&
-        !teamOutput?.entries.length;
+        !hasProjectContent(workspaceProject(teamOutput));
       const isDefaultName =
         type === "FLOW" &&
         name === label &&
@@ -154,7 +172,7 @@ export const useFilesStore = defineStore("files", () => {
         visible: f?.visible ?? true,
         type,
         graphRawData,
-        ...(teamOutput ? { teamOutput } : {}),
+        ...(teamOutput ? { teamOutput: markRaw(teamOutput) } : {}),
         transform: f?.transform ?? {
           SCALE_X: 1,
           SCALE_Y: 1,
@@ -217,13 +235,8 @@ export const useFilesStore = defineStore("files", () => {
   // 导入数据（兼容旧格式 activeFile/name）
   const importData = (data: any) => {
     try {
-      // 如果已有 schemaVersion，则视为 v1 RootDocument；否则通过迁移器补齐
-      const root: PersistedRoot =
-        data && typeof data === "object" && (data as any).schemaVersion
-          ? (data as PersistedRoot)
-          : (migrateToV1(data) as PersistedRoot);
-
-      const normalized = normalizeList(root.fileList || []);
+      const { root, sources } = workspaceInput(data);
+      const normalized = normalizeList(root.fileList, sources);
       const resolvedActiveId = resolvePreferredActiveId(normalized, {
         activeFileId: (data as any).activeFileId ?? root.activeFileId,
         activeFile: (data as any).activeFile ?? root.activeFile,
@@ -239,9 +252,11 @@ export const useFilesStore = defineStore("files", () => {
       );
 
       // 导入装载属于初始化路径，不经过运行时切换入口
+      storage.cancel();
+      rendered = undefined;
       fileList.value = normalized;
       setActiveFileForBootstrap(resolvedActiveId);
-
+      persistState();
       showMessage("success", "数据导入成功");
       return true;
     } catch (error) {
@@ -262,16 +277,10 @@ export const useFilesStore = defineStore("files", () => {
         activeFile: activeName || resolveActiveNameById(fileList.value),
       };
       validateRootDocumentOrThrow(payload, "export");
-      const dataStr = JSON.stringify(payload, null, 2);
-      const blob = new Blob([dataStr], {
-        type: "application/json;charset=utf-8",
-      });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = "onmyoji-flow-files.json";
-      link.click();
-      URL.revokeObjectURL(url);
+      downloadWorkspace(
+        JSON.stringify(payload, null, 2),
+        "onmyoji-flow-files.json",
+      );
       showMessage("success", "数据导出成功");
     } catch (error) {
       console.error("导出数据失败:", error);
@@ -280,18 +289,17 @@ export const useFilesStore = defineStore("files", () => {
   };
 
   // 启动自动恢复；如有保存的数据则直接恢复；否则用默认
-  const initializeWithPrompt = () => {
-    const savedStateRaw = loadStateFromLocalStorage();
+  const initializeWithPrompt = async () => {
+    rendered = undefined;
+    const saved = storage.read();
+    const raw = saved instanceof Promise ? await saved : saved;
+    if (raw === undefined) return;
     const defaultState = getDefaultState();
-
-    if (savedStateRaw && (savedStateRaw as any).fileList) {
+    if (raw !== null) {
       try {
-        // 若已有 schemaVersion，则视为 v1；否则通过迁移器补齐到 RootDocument 形态
-        const root: PersistedRoot = (savedStateRaw as any).schemaVersion
-          ? (savedStateRaw as PersistedRoot)
-          : (migrateToV1(savedStateRaw) as PersistedRoot);
-
-        const normalized = normalizeList(root.fileList || []);
+        const savedStateRaw = JSON.parse(raw);
+        const { root, sources } = workspaceInput(savedStateRaw);
+        const normalized = normalizeList(root.fileList, sources, true);
         const resolvedActiveId = resolvePreferredActiveId(normalized, {
           activeFileId:
             (savedStateRaw as any).activeFileId ?? root.activeFileId,
@@ -309,12 +317,11 @@ export const useFilesStore = defineStore("files", () => {
 
         fileList.value = normalized;
         setActiveFileForBootstrap(resolvedActiveId);
-        showMessage("success", "已恢复上次工作区");
+        if (!storage.saveWarning.value)
+          showMessage("success", "已恢复上次工作区");
         return;
       } catch (error) {
-        console.error("恢复本地工作区失败，已回退默认状态:", error);
-        clearFilesStoreLocalStorage();
-        showMessage("warning", "本地工作区数据损坏，已重置为默认状态");
+        storage.protect("无法完整读取工作区，已保留原存档并打开临时画布。");
       }
     }
 
@@ -325,19 +332,37 @@ export const useFilesStore = defineStore("files", () => {
 
   // 提供重置接口：清空本地并回到默认
   const resetWorkspace = () => {
-    clearFilesStoreLocalStorage();
+    if (!storage.reset()) return;
+    rendered = undefined;
     const def = getDefaultState();
     fileList.value = normalizeList(def.fileList);
     setActiveFileForBootstrap(def.activeFileId);
     showMessage("success", "已重置工作区");
   };
 
-  // 设置自动更新
+  // Compare against the rendered graph, not the original JSON. LogicFlow
+  // materializes default styles on opening, which are not user edits.
+  const markCanvasRendered = (id: string) => {
+    if (id !== activeFileId.value) return;
+    const snapshot = readCanvas();
+    rendered = snapshot
+      ? {
+          id,
+          graph: JSON.stringify(snapshot.graphRawData),
+          transform: JSON.stringify(snapshot.transform),
+        }
+      : undefined;
+  };
+  const canvasRenderFailed = () => {
+    rendered = undefined;
+    storage.protect("画布渲染失败，已保留原存档。");
+  };
   const setupAutoSave = () => {
-    console.log("自动更新功能已启动，每30秒更新一次");
-    setInterval(() => {
-      updateTab(); // 使用统一的更新方法
-    }, 30000); // 设置间隔时间为30秒
+    clearInterval(autosave);
+    autosave = setInterval(() => {
+      if (!rendered || rendered.id !== activeFileId.value) return;
+      if (syncLogicFlowDataToStore(rendered.id)) persistState();
+    }, 30000);
   };
 
   const persistState = () => {
@@ -349,15 +374,16 @@ export const useFilesStore = defineStore("files", () => {
         findById(activeFileId.value)?.name ||
         resolveActiveNameById(fileList.value, activeFileId.value),
     };
-    const validation = validateRootDocumentV1(state);
-    if (!validation.valid) {
-      console.error(
-        "持久化状态校验失败:",
-        formatRootDocumentValidationErrors(validation.errors),
-      );
-      return;
-    }
-    saveStateToLocalStorage(state);
+    // fileList stays reactive while the write is debounced. Validate the
+    // actual snapshot being written, including edits made during that delay.
+    storage.save(() => {
+      const validation = validateRootDocumentV1(state);
+      if (!validation.valid) {
+        storage.protect("工作区数据未通过校验，已保留原存档。");
+        return;
+      }
+      return JSON.stringify(state);
+    });
   };
 
   // 更新指定 Tab - 内存操作即时，localStorage 操作防抖
@@ -475,7 +501,7 @@ export const useFilesStore = defineStore("files", () => {
       type: "FLOW",
       visible: true,
       graphRawData: normalizeGraphRawDataSchema(graphRawData),
-      ...(teamOutput ? { teamOutput: markRaw(teamOutput) } : {}),
+      ...(teamOutput ? { teamOutput: markRaw(teamOutputFor(teamOutput)) } : {}),
       transform: { SCALE_X: 1, SCALE_Y: 1, TRANSLATE_X: 0, TRANSLATE_Y: 0 },
     };
     validateRootDocumentOrThrow(
@@ -591,47 +617,50 @@ export const useFilesStore = defineStore("files", () => {
     file.isDefaultName = false;
   };
 
-  // 同步 LogicFlow 画布数据到 store 的内部方法
-  const syncLogicFlowDataToStore = (fileId?: string) => {
-    const logicFlowInstance = getLogicFlowInstance(
-      boundLogicFlowScope.value ?? undefined,
-    );
-    const targetId = fileId || activeFileId.value;
-
-    if (logicFlowInstance && targetId) {
-      try {
-        // 获取画布最新数据
-        const graphData = logicFlowInstance.getGraphRawData();
-        const transform = logicFlowInstance.getTransform();
-
-        if (graphData) {
-          // 手动添加 zIndex 信息到每个节点
-          const enrichedGraphData = {
-            ...graphData,
-            nodes: (graphData.nodes || []).map((node: any) => {
-              const model = logicFlowInstance.getNodeModelById(node.id);
-              const zIndex = model?.zIndex ?? node.zIndex ?? 1;
-              return {
-                ...node,
-                zIndex: zIndex,
-              };
-            }),
-          };
-          const normalizedGraphData =
-            normalizeGraphRawDataSchema(enrichedGraphData);
-
-          // 直接保存原始数据到 GraphRawData
-          const file = findById(targetId);
-          if (file) {
-            file.graphRawData = normalizedGraphData;
-            file.transform = transform;
-          }
-        }
-      } catch (error) {
-        console.warn("同步画布数据失败:", error);
-      }
+  function readCanvas() {
+    const lf = getLogicFlowInstance(boundLogicFlowScope.value ?? undefined);
+    if (!lf) return;
+    try {
+      const graph = lf.getGraphRawData();
+      if (!graph) return;
+      const nodes = (graph.nodes ?? []).map((node: any) => ({
+        ...node,
+        zIndex: lf.getNodeModelById(node.id)?.zIndex ?? node.zIndex ?? 1,
+      }));
+      return {
+        graphRawData: normalizeGraphRawDataSchema({ ...graph, nodes }),
+        transform: lf.getTransform(),
+      };
+    } catch (error) {
+      console.warn("同步画布数据失败:", error);
     }
-  };
+  }
+
+  function syncLogicFlowDataToStore(fileId?: string) {
+    const file = findById(fileId || activeFileId.value);
+    if (!file) return false;
+    // Rapid tab switches may skip a post-render watcher altogether. Only
+    // the tab actually rendered in the shared editor owns its live graph.
+    if ((autosave !== undefined || rendered) && rendered?.id !== file.id)
+      return false;
+    const canvas = readCanvas();
+    if (!canvas) return false;
+    if (!rendered) {
+      // Embedded editors manage their rendering outside the app tab watcher.
+      Object.assign(file, canvas);
+      return true;
+    }
+    const graph = JSON.stringify(canvas.graphRawData);
+    const transform = JSON.stringify(canvas.transform);
+    if (graph === rendered.graph && transform === rendered.transform)
+      return false;
+    // A viewport change alone must not replace an older graph with the
+    // renderer's normalized (potentially incomplete) view of it.
+    if (graph !== rendered.graph) file.graphRawData = canvas.graphRawData;
+    if (transform !== rendered.transform) file.transform = canvas.transform;
+    rendered = { id: file.id, graph, transform };
+    return true;
+  }
 
   return {
     importData,
@@ -640,6 +669,11 @@ export const useFilesStore = defineStore("files", () => {
     initializeWithPrompt,
     resetWorkspace,
     setupAutoSave,
+    markCanvasRendered,
+    canvasRenderFailed,
+    saveWarning: storage.saveWarning,
+    exportSavedWorkspace: storage.exportSavedWorkspace,
+    hasSavedWorkspaceBackup: storage.hasSavedWorkspaceBackup,
 
     addTab,
     addGraphTab,

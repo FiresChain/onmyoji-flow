@@ -16,6 +16,7 @@ import {
   resolveCreateNodeSize,
 } from "@/utils/nodeCreateSizeConfig";
 import { buildAssetNodeCreateProperties } from "@/utils/assetTheme";
+import { templateAuthoringEnabled } from "@/utils/templateAuthoring";
 import TemplateFieldShelf from "./TemplateFieldShelf.vue";
 
 defineProps<{ previewTeamTemplate?: () => void; managedWidth?: boolean }>();
@@ -333,6 +334,7 @@ onBeforeUnmount(() => {
     <h2 class="components-heading">{{ t("flow.components.title") }}</h2>
     <div class="components-content">
       <div
+        v-if="templateAuthoringEnabled"
         class="shelf-switch"
         role="group"
         :aria-label="t('flow.components.title')"
@@ -352,10 +354,12 @@ onBeforeUnmount(() => {
           阵容字段
         </button>
       </div>
-      <template v-if="activeShelf === 'templateFields'">
+      <template
+        v-if="templateAuthoringEnabled && activeShelf === 'templateFields'"
+      >
         <button
           v-if="previewTeamTemplate"
-          class="preview-design"
+          class="flow-action preview-design"
           type="button"
           @click="previewTeamTemplate()"
         >
@@ -480,13 +484,6 @@ onBeforeUnmount(() => {
 .preview-design {
   width: 100%;
   margin-bottom: 8px;
-  border-color: var(--el-color-primary-light-5);
-  color: var(--el-color-primary);
-  font-weight: 600;
-}
-
-.preview-design:hover {
-  background: var(--el-color-primary-light-9);
 }
 
 .components-panel button:focus-visible {

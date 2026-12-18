@@ -83,7 +83,7 @@ function onPaste(event: ClipboardEvent, role: LinkedRole) {
     class="dojo-inputs"
     :class="{ populated: configCount + battleCount > 0 }"
     role="group"
-    aria-label="道馆图片导入"
+    aria-label="攻略图片导入"
   >
     <div class="dojo-input-grid">
       <button
@@ -106,7 +106,7 @@ function onPaste(event: ClipboardEvent, role: LinkedRole) {
           </span>
         </span>
         <span class="dojo-input-description">{{ group.description }}</span>
-        <span class="dojo-input-action">
+        <span class="dojo-input-action flow-action">
           <ElIcon aria-hidden="true"><Picture /></ElIcon>
           {{ group.count ? "追加图片" : "选择图片" }}
         </span>
@@ -205,8 +205,11 @@ function onPaste(event: ClipboardEvent, role: LinkedRole) {
   gap: 5px;
   margin-top: 3px;
   font-size: 13px;
-  font-weight: 500;
-  color: var(--el-color-primary-dark-2);
+  justify-self: start;
+  min-height: var(--flow-control, 28px);
+  padding-inline: 9px;
+  border-radius: var(--flow-radius, 5px);
+  white-space: nowrap;
 }
 
 .dojo-input-hint {

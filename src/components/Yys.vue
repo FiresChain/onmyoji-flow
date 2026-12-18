@@ -233,7 +233,8 @@ import "@vueup/vue-quill/dist/vue-quill.bubble.css";
 import "@vueup/vue-quill/dist/vue-quill.snow.css"; // 引入样式文件
 import * as ElementPlusIconsVue from "@element-plus/icons-vue";
 import _ from "lodash";
-import { Action, ElMessage, ElMessageBox } from "element-plus";
+import { ElMessage } from "element-plus";
+import { confirmFlowAction } from "@/utils/flowConfirm";
 import { useGlobalMessage } from "../ts/useGlobalMessage"; // 引入全局消息通知工具
 import { resolveAssetUrl } from "@/utils/assetUrl";
 
@@ -399,15 +400,13 @@ const removeGroupElement = async (
   }
 
   try {
-    await ElMessageBox.confirm(
-      t("yys.confirm.deleteElement"),
-      t("yys.confirm.title"),
-      {
-        confirmButtonText: t("common.confirm"),
-        cancelButtonText: t("common.cancel"),
-        type: "warning",
-      },
-    );
+    await confirmFlowAction({
+      title: t("yys.confirm.deleteElementTitle"),
+      message: t("yys.confirm.deleteElement"),
+      action: t("common.delete"),
+      cancel: t("common.cancel"),
+      destructive: true,
+    });
     group.groupInfo.splice(positionIndex, 1);
     showMessage("success", t("yys.message.deleteSuccess"));
   } catch (error) {
@@ -422,15 +421,13 @@ const removeGroup = async (groupIndex: number) => {
   }
 
   try {
-    await ElMessageBox.confirm(
-      t("yys.confirm.deleteGroup"),
-      t("yys.confirm.title"),
-      {
-        confirmButtonText: t("common.confirm"),
-        cancelButtonText: t("common.cancel"),
-        type: "warning",
-      },
-    );
+    await confirmFlowAction({
+      title: t("yys.confirm.deleteGroupTitle"),
+      message: t("yys.confirm.deleteGroup"),
+      action: t("common.delete"),
+      cancel: t("common.cancel"),
+      destructive: true,
+    });
     props.groups.splice(groupIndex, 1);
     showMessage("success", t("yys.message.deleteSuccess"));
   } catch (error) {

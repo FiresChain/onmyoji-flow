@@ -16,7 +16,7 @@ declare namespace NodeJS {
 }
 
 interface FlowFile {
-  teamOutput?: import("./dojo").DojoProject;
+  teamOutput?: import("./guideDocument").TeamOutput;
   id?: string;
   name: string;
   label: string;

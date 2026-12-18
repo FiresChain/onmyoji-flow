@@ -7,18 +7,25 @@ export interface DojoEntry extends Omit<LinkedEntry, "code"> {
   role: LinkedRole;
   filename?: string;
   fingerprint?: string;
+  /** The displayed formation or targets no longer represent the game QR. */
+  edited?: true;
   /** Includes the four-module quiet zone on each side. */
   qrModules?: number;
 }
 
 /** Older files with a dojo field always use the dojo layout. */
+/** Editable projection for the code tools and external draft exchange.
+ * Only regular cards persist this v1 shape. Guides use GuideDocument. */
 export interface DojoProject {
+  order?: { battle: string[]; config: string[]; starts?: string[] };
   layout?: "portrait" | "cover" | "dojo";
   /** Legacy dojo projects without this field use pagination. */
   dojoLayout?: "long" | "pages";
   customTemplate?: TeamTemplate;
   version: 1;
   entries: DojoEntry[];
+  /** Free-text entries share the same layout, theme and canvas as decoded teams. */
+  guide?: import("@/utils/guideLab/guideProject").GuideProject;
   theme: string;
   title: string;
   note: string;
@@ -39,5 +46,7 @@ export interface TeamTransfer {
   toRoot: string;
   role?: LinkedRole;
   anchorId?: string;
+  /** A tree row can represent a whole range of text builds. */
+  buildGroup?: boolean;
   side?: "before" | "after";
 }

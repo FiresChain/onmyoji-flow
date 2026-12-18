@@ -70,6 +70,10 @@ export interface NodeMeta {
   /** Generated dojo elements only. Freehand nodes have no source assignment. */
   dojoEntryId?: string;
   dojoShared?: boolean;
+  /** Generated guide paper uses compact picks and wide configuration notes. */
+  compactGuide?: true;
+  /** Long paper with one heading per matchup and numbered builds. */
+  matchupGuide?: true;
   /** A decoration hidden only because its member or image was absent. */
   hiddenByTemplateScope?: boolean;
   /** Original spacing of a repeated member. The node itself is the prototype. */
@@ -107,6 +111,8 @@ export interface NodeProperties {
     ruleScope: string[];
   };
   assetLibrary?: AssetLibraryId;
+  /** Fill the portrait frame. Older drawings retain the default inset. */
+  assetFit?: "cover";
   selectedAsset?: {
     assetId: string;
     library: AssetLibraryId;

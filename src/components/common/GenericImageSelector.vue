@@ -1,5 +1,10 @@
 <template>
-  <el-dialog class="onmyoji-flow-dialog" v-model="show" :title="config.title">
+  <el-dialog
+    class="onmyoji-flow-dialog asset-selector-dialog"
+    width="min(800px, calc(100vw - 32px))"
+    v-model="show"
+    :title="config.title"
+  >
     <span v-if="config.currentItem">
       {{ t("selector.currentSelection") }}：{{
         config.currentItem[config.itemRender.labelField]
@@ -14,70 +19,76 @@
         class="hidden-input"
         @change="handleUploadAsset"
       />
-      <el-button size="small" type="primary" @click="triggerUpload">
+      <el-button class="flow-action" size="small" @click="triggerUpload">
         {{ t("selector.uploadMine") }}
       </el-button>
     </div>
 
-    <!-- 搜索框 -->
-    <div
-      v-if="config.searchable !== false"
-      style="display: flex; align-items: center"
-    >
-      <el-input
-        v-model="searchText"
-        :placeholder="t('selector.searchPlaceholder')"
-        style="width: 200px; margin-right: 10px"
-      />
+    <div v-if="config.searchable !== false" class="selector-search">
+      <slot name="search">
+        <el-input
+          v-model="searchText"
+          clearable
+          :placeholder="t('selector.searchPlaceholder')"
+        />
+      </slot>
     </div>
 
-    <!-- Tab分组 -->
-    <el-tabs v-model="activeTab" type="card" class="demo-tabs">
+    <el-tabs
+      v-model="activeTab"
+      type="card"
+      :class="{ 'single-group': !featuredLabel && config.groups.length === 1 }"
+    >
+      <el-tab-pane v-if="featuredLabel" name="featured" :label="featuredLabel">
+        <slot
+          v-if="activeTab === 'featured'"
+          name="featured"
+          :show-all="showAll"
+        />
+      </el-tab-pane>
       <el-tab-pane
         v-for="group in config.groups"
         :key="group.name"
         :label="group.label"
         :name="group.name"
       >
-        <div style="max-height: 600px; overflow-y: auto">
-          <el-space wrap size="large">
-            <div
-              v-for="(item, index) in filteredItems(group)"
-              :key="getItemKey(item, index)"
-              style="
-                display: flex;
-                flex-direction: column;
-                justify-content: center;
-              "
+        <div
+          v-if="activeTab === group.name"
+          class="selector-grid"
+          :style="{ '--asset-size': imageSize + 'px' }"
+        >
+          <div
+            v-for="(item, index) in filteredItems(group)"
+            :key="getItemKey(item, index)"
+            class="selector-cell"
+          >
+            <button
+              type="button"
+              class="selector-button"
+              :aria-pressed="isCurrent(item)"
+              @click="handleSelect(item)"
             >
-              <el-button
-                class="selector-button"
-                :style="`width: ${imageSize}px; height: ${imageSize}px;`"
-                @click="handleSelect(item)"
-              >
-                <img
-                  class="selector-image-frame"
-                  crossorigin="anonymous"
-                  :src="getItemImageUrl(item)"
-                  :alt="item[config.itemRender.labelField]"
-                  :style="`width: ${imageSize - 1}px; height: ${imageSize - 1}px;`"
-                  draggable="false"
-                />
-              </el-button>
-              <span style="text-align: center; display: block">
-                {{ item[config.itemRender.labelField] }}
-              </span>
-              <el-button
-                v-if="item.__userAsset"
-                type="danger"
-                text
-                size="small"
-                @click.stop="removeUserAsset(item)"
-              >
-                {{ t("selector.delete") }}
-              </el-button>
-            </div>
-          </el-space>
+              <img
+                class="selector-image-frame"
+                crossorigin="anonymous"
+                :src="getItemImageUrl(item)"
+                alt=""
+                loading="lazy"
+                draggable="false"
+              />
+              <span>{{ item[config.itemRender.labelField] }}</span>
+            </button>
+            <el-button
+              v-if="item.__userAsset"
+              type="danger"
+              text
+              size="small"
+              @click.stop="removeUserAsset(item)"
+            >
+              {{ t("selector.delete") }}
+            </el-button>
+          </div>
+          <span class="selector-empty">{{ t("selector.empty") }}</span>
         </div>
       </el-tab-pane>
     </el-tabs>
@@ -98,6 +109,7 @@ import {
 
 const props = defineProps<{
   config: SelectorConfig;
+  featuredLabel?: string;
   modelValue: boolean;
 }>();
 
@@ -112,8 +124,11 @@ const show = computed({
   set: (value) => emit("update:modelValue", value),
 });
 
-const searchText = ref("");
-const activeTab = ref("ALL");
+const searchText = defineModel<string>("search", { default: "" });
+const activeTab = ref(props.featuredLabel ? "featured" : "ALL");
+function showAll() {
+  activeTab.value = "ALL";
+}
 const imageSize = computed(() => props.config.itemRender.imageSize || 100);
 const imageField = computed(() => props.config.itemRender.imageField);
 const uploadInputRef = ref<HTMLInputElement | null>(null);
@@ -190,12 +205,24 @@ const filteredItems = (group: GroupConfig) => {
     ];
     items = items.filter((item) =>
       searchFields.some((field) =>
-        item[field]?.toLowerCase().includes(searchText.value.toLowerCase()),
+        item[field]
+          ?.toLowerCase()
+          .includes(searchText.value.trim().toLowerCase()),
       ),
     );
   }
 
   return items;
+};
+
+const isCurrent = (item: any) => {
+  const current = props.config.currentItem;
+  if (!current) return false;
+  const key = props.config.itemKeyField;
+  if (key && current[key] != null)
+    return String(current[key]) === String(item[key]);
+  const label = props.config.itemRender.labelField;
+  return current[label] === item[label];
 };
 
 const handleSelect = (item: any) => {
@@ -261,13 +288,64 @@ const removeUserAsset = (item: any) => {
   display: none;
 }
 
-.selector-button {
-  padding: 0;
+.selector-search {
+  margin-block: 10px 12px;
 }
-
+.single-group :deep(.el-tabs__header) {
+  display: none;
+}
+.selector-grid {
+  max-height: min(540px, 56dvh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: grid;
+  grid-template-columns: repeat(
+    auto-fill,
+    minmax(calc(var(--asset-size) + 18px), 1fr)
+  );
+  gap: 6px;
+  padding: 3px;
+}
+.selector-cell {
+  display: grid;
+  justify-items: center;
+}
+.selector-button {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--el-text-color-primary);
+  padding: 7px 3px;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.selector-button:hover,
+.selector-button:focus-visible,
+.selector-button[aria-pressed="true"] {
+  color: var(--el-color-primary);
+  background: var(--el-color-primary-light-9);
+  border-color: var(--el-color-primary);
+}
 .selector-image-frame {
-  display: block;
-  overflow: hidden;
+  width: var(--asset-size);
+  height: var(--asset-size);
   object-fit: contain;
+}
+.selector-empty {
+  display: none;
+}
+.selector-empty:only-child {
+  display: block;
+  grid-column: 1 / -1;
+  text-align: center;
+  padding-block: 28px;
+  color: var(--el-text-color-secondary);
 }
 </style>

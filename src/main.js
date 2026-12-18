@@ -7,7 +7,7 @@ import {
   resolveAssetCatalogUrl,
 } from "./configs/assetCatalog";
 
-import ElementPlus, { ElMessageBox } from "element-plus";
+import ElementPlus from "element-plus";
 import "element-plus/dist/index.css";
 import "./assets/tools-theme.css";
 import * as ElementPlusIconsVue from "@element-plus/icons-vue";
@@ -74,22 +74,6 @@ const i18n = createI18n({
     en,
   },
 });
-
-const messageBoxLocaleMap = {
-  zh: { confirm: "确定", cancel: "取消" },
-  ja: { confirm: "確認", cancel: "キャンセル" },
-  en: { confirm: "Confirm", cancel: "Cancel" },
-};
-const messageBoxLocale = messageBoxLocaleMap[locale] || messageBoxLocaleMap.zh;
-
-// 设置ElMessageBox的默认配置
-ElMessageBox.defaults = {
-  confirmButtonText: messageBoxLocale.confirm,
-  cancelButtonText: messageBoxLocale.cancel,
-  type: "warning", // 默认类型为警告
-  center: true, // 文字居中
-  customClass: "my-message-box", // 自定义类名，用于CSS样式覆盖
-};
 
 const startApp = async () => {
   const catalogUrl = resolveAssetCatalogUrl(assetBaseUrl);

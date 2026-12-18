@@ -15,31 +15,61 @@ import { guideSpeed, speedMembers } from "./guideSpeed";
 import { guideMemberNames } from "./guideSummary";
 import type { TeamBatchEntry } from "./teamCardLayout";
 import type { DecodedTarget } from "./teamCodeConstraints";
-import { cleanTeamText, resolveTeamCodeFormation } from "./teamCodeProjection";
+import {
+  cleanTeamText,
+  createTeamCodePortraitResolver,
+  resolveTeamCodeFormation,
+} from "./teamCodeProjection";
 
 export type LinkedRole = "config" | "battle";
 
+export type TeamBuildRef = { entryId: string; slot: number };
+export type DojoAlternative = {
+  id: number;
+  buildRef?: TeamBuildRef;
+  skills?: { id: number; level: number }[];
+};
+export const MAX_DOJO_ALTERNATIVES = 11;
+export const linkedEntryIdPattern = /^[a-zA-Z0-9_-]{1,96}$/;
+
 export interface LinkedEntry extends TeamBatchEntry {
+  id?: string;
   role?: LinkedRole;
   scene?: string;
   operation?: string;
   speed?: string;
+  buildRefs?: Record<string, TeamBuildRef>;
+  alternatives?: Record<string, DojoAlternative[]>;
+  matchupId?: string;
+}
+
+export function hasDojoAlternatives(entry: Pick<LinkedEntry, "alternatives">) {
+  return Object.values(entry.alternatives ?? {}).some((picks) => picks.length);
 }
 
 export interface LinkedResult {
   configs: LinkedGroup[];
   battles: LinkedGroup[];
+  skills?: LinkedGroup[];
+  unresolved?: LinkedGroup[];
   warnings: string[];
   matched: number;
   total: number;
 }
 
 export interface LinkedGroup {
+  entryId?: string;
+  partId?: string;
+  textConfig?: true;
+  startsGroup?: true;
   title: string;
   members: LinkedMember[];
   speed: string;
   scene: string;
   operation: string;
+  matchupId?: string;
+  memberSlots?: number[];
+  alternatives?: Record<string, (LinkedMember & { key: string })[]>;
 }
 
 export interface LinkedMember {
@@ -52,6 +82,12 @@ export interface LinkedMember {
   mainStats: string;
   requirements: string;
   sourceTitle?: string;
+  speed?: string;
+  /** In-memory identity of the linked configuration, independent of display order. */
+  configKey?: string;
+  inlineBuild?: true;
+  distinguishBuild?: boolean;
+  missingPortrait?: true;
 }
 
 type Member = TeamTemplateData["members"][number];
@@ -74,6 +110,95 @@ type DecodedConfig = {
   editableTargets?: (DecodedTarget & { shikigamiName?: string })[];
   formation?: { members?: DecodedSlot[] };
 };
+
+export function readTeamBuildRef(input: unknown): TeamBuildRef | undefined {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return;
+  const { entryId, slot } = input as Partial<TeamBuildRef>;
+  if (
+    typeof entryId === "string" &&
+    linkedEntryIdPattern.test(entryId) &&
+    typeof slot === "number" &&
+    Number.isInteger(slot) &&
+    slot >= 1 &&
+    slot <= 6
+  )
+    return { entryId, slot };
+}
+
+const alternativeKey = ({ id, buildRef }: DojoAlternative) =>
+  buildRef ? `${id}_ref_${buildRef.entryId}_${buildRef.slot}` : `${id}_auto`;
+
+const isPositiveId = (id: unknown): id is number =>
+  typeof id === "number" && Number.isSafeInteger(id) && id > 0;
+
+function readAlternativeSkills(value: unknown): DojoAlternative["skills"] {
+  if (!Array.isArray(value)) return;
+  const skills: NonNullable<DojoAlternative["skills"]> = [];
+  const seen = new Set<number>();
+  for (const skill of value as unknown[]) {
+    if (!skill || typeof skill !== "object" || Array.isArray(skill)) continue;
+    const { id, level } = skill as Record<string, unknown>;
+    if (
+      !isPositiveId(id) ||
+      typeof level !== "number" ||
+      !Number.isSafeInteger(level) ||
+      level < 0 ||
+      seen.has(id)
+    )
+      continue;
+    seen.add(id);
+    skills.push({ id, level });
+  }
+  return skills.length ? skills : undefined;
+}
+
+export function readDojoAlternatives(
+  input: unknown,
+  source: LinkedEntry["source"],
+  buildRefs?: LinkedEntry["buildRefs"],
+) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return;
+  const members = (source as DecodedConfig).formation?.members;
+  if (!Array.isArray(members)) return;
+  const result: Record<string, DojoAlternative[]> = {};
+  members.slice(0, 7).forEach((primary, index) => {
+    if (!primary?.occupied || !isPositiveId(primary.id)) return;
+    const slot = String(index);
+    const picks = (input as Record<string, unknown>)[slot];
+    if (!Array.isArray(picks)) return;
+    const seen = new Set([
+      alternativeKey({
+        id: primary.id,
+        buildRef: index ? buildRefs?.[slot] : undefined,
+      }),
+    ]);
+    const alternatives: DojoAlternative[] = [];
+    for (const pick of picks as unknown[]) {
+      if (alternatives.length >= MAX_DOJO_ALTERNATIVES) break;
+      if (!pick || typeof pick !== "object" || Array.isArray(pick)) continue;
+      const {
+        id,
+        buildRef: rawRef,
+        skills: rawSkills,
+      } = pick as Record<string, unknown>;
+      if (!isPositiveId(id)) continue;
+      const buildRef = index ? readTeamBuildRef(rawRef) : undefined;
+      if (index && rawRef !== undefined && !buildRef) continue;
+      const skills = index ? undefined : readAlternativeSkills(rawSkills);
+      const alternative = {
+        id,
+        ...(buildRef ? { buildRef } : {}),
+        ...(skills ? { skills } : {}),
+      };
+      const key = alternativeKey(alternative);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      alternatives.push(alternative);
+    }
+    if (alternatives.length) result[slot] = alternatives;
+  });
+  return Object.keys(result).length ? result : undefined;
+}
 
 function configSlots(input: TeamBatchEntry["source"]) {
   const source = input as DecodedConfig;
@@ -177,22 +302,41 @@ function resolveEntry(entry: LinkedEntry) {
     teamCode: entry.code,
   };
   const slots = configSlots(entry.source);
+  const picks = readDojoAlternatives(
+    entry.alternatives,
+    entry.source,
+    entry.buildRefs,
+  );
   return {
     entry,
     data,
     slots,
     title: cleanTeamText(entry.title) || data.teamName,
-    role: entry.role ?? defaultRole(slots),
+    role: entry.role ?? (picks ? "battle" : defaultRole(slots)),
+    picks,
   };
 }
 
 type ResolvedEntry = ReturnType<typeof resolveEntry>;
-type Build = {
+type BuildSource = {
+  entryId?: string;
+  slot: number;
   title: string;
   fingerprint: string;
-  member: Member;
   positionBound: boolean;
 };
+type NativeBuild = BuildSource & { member: Member };
+type Build = NativeBuild | (BuildSource & { display: LinkedMember });
+export type TextBuild = {
+  entryId: string;
+  title: string;
+  display: LinkedMember;
+  fingerprint: string;
+};
+
+function buildKey(entryId: string | undefined, slot: number) {
+  return entryId ? entryId + ":" + slot : undefined;
+}
 
 const configId = (member: Member) => guideHeroId(member.main);
 
@@ -220,12 +364,52 @@ function configuredMember(member: Member, decoded: DecodedSlot): Member {
     : member;
 }
 
+function borrowedMember(
+  member: Member,
+  build: NativeBuild,
+  independent = false,
+): Member {
+  const fields = { ...build.member.fields };
+  if (fields.highestStat === "速度最高") delete fields.highestStat;
+  if (independent && build.positionBound) delete fields.speed;
+  return {
+    ...member,
+    fields,
+    yuhun: build.member.yuhun,
+    yuhunDisabled: false,
+    suitCounts: build.member.suitCounts,
+    speedTargetEnabled: build.member.speedTargetEnabled,
+  };
+}
+
+function borrowedText(
+  {
+    name,
+    asset,
+    skills,
+    missingPortrait,
+  }: Pick<LinkedMember, "name" | "asset" | "skills" | "missingPortrait">,
+  display: LinkedMember,
+  title: string,
+): LinkedMember {
+  return {
+    ...display,
+    name,
+    asset,
+    skills,
+    missingPortrait,
+    sourceTitle: title,
+    distinguishBuild: true,
+  };
+}
+
 function linkedMember(
   member: Member,
   name: string,
   speed: string,
   presentation: GuidePresentation,
   sourceTitle?: string,
+  configKey?: string,
 ): LinkedMember {
   const { mode = "suggested", rules } = presentation;
   const format = (
@@ -256,6 +440,8 @@ function linkedMember(
       .filter(Boolean)
       .join("\n"),
     ...(sourceTitle ? { sourceTitle } : {}),
+    ...(configKey ? { configKey } : {}),
+    ...(speed ? { speed } : {}),
   };
 }
 
@@ -281,42 +467,50 @@ function linkedGroup(
   data: TeamTemplateData,
   displaySlots: number[],
   presentation: GuidePresentation,
-  origins: Map<number, Build> = new Map(),
+  origins: Map<number, NativeBuild> = new Map(),
+  alternatives?: LinkedGroup["alternatives"],
+  textBuilds?: ReadonlyMap<number, LinkedMember>,
 ): LinkedGroup {
   const names = guideMemberNames(data, presentation.names, presentation.rules);
-  const display = visibleGuideData(data, presentation.rules);
   // Relative speed marks depend on the original code's arrangement.
   // A cross-code reference may only contribute independent speed ranges.
-  const nativeBounds = origins.size
-    ? speedMembers(
-        {
+  const independent = !!alternatives;
+  const nativeBounds =
+    origins.size || independent
+      ? speedMembers(
+          {
+            ...data,
+            members: data.members.map((member, slot) =>
+              origins.has(slot) ? withoutConfig(member) : member,
+            ),
+          },
+          (name) => name,
+        )
+      : [];
+  const speedData =
+    origins.size || independent
+      ? {
           ...data,
-          members: data.members.map((member, slot) =>
-            origins.has(slot) ? withoutConfig(member) : member,
-          ),
-        },
-        (name) => name,
-      )
-    : [];
-  const speedData = origins.size
-    ? {
-        ...data,
-        members: data.members.map((member, slot) => {
-          if (!member.fields) return member;
-          const fields = { ...member.fields };
-          const origin = origins.get(slot);
-          if (fields.highestStat === "速度最高") delete fields.highestStat;
-          if (
-            origin?.positionBound ||
-            nativeBounds.some(
-              (item) => item.slot === slot && item.boundBy !== null,
+          members: data.members.map((member, slot) => {
+            if (!member.fields) return member;
+            const fields = { ...member.fields };
+            const origin = origins.get(slot);
+            if (fields.highestStat === "速度最高") delete fields.highestStat;
+            if (
+              origin?.positionBound ||
+              nativeBounds.some(
+                (item) => item.slot === slot && item.boundBy !== null,
+              )
             )
-          )
-            delete fields.speed;
-          return { ...member, fields };
-        }),
-      }
-    : data;
+              delete fields.speed;
+            return { ...member, fields };
+          }),
+        }
+      : data;
+  const display = visibleGuideData(
+    independent ? speedData : data,
+    presentation.rules,
+  );
   const alias = guideAlias(
     data,
     presentation.names ?? "short",
@@ -328,31 +522,47 @@ function linkedGroup(
   const speedLabels = memberSpeedLabels(speedData, alias, full);
   const { entry, title } = row;
   return {
+    ...(entry.id ? { entryId: entry.id } : {}),
     title,
     members: displaySlots.flatMap((slot) => {
       const member = display.members[slot];
+      const origin = origins.get(slot);
       const position = positions.find((item) => item.slot === slot);
       const speed =
         position?.defaultUpper || position?.boundBy != null
           ? speedLabels[slot] || ""
           : speedData.members[slot]?.fields?.speed || "";
-      return member?.main
-        ? [
-            linkedMember(
-              member,
-              names[slot],
-              speed,
-              presentation,
-              origins.get(slot)?.title,
-            ),
-          ]
-        : [];
+      if (!member?.main) return [];
+      const borrowed = textBuilds?.get(slot);
+      if (borrowed) return [borrowed];
+      const inline =
+        row.role === "battle" &&
+        slot !== 0 &&
+        row.slots.some((s) => s.member.index === slot && s.target);
+      const displayMember = linkedMember(
+        member,
+        names[slot],
+        speed,
+        presentation,
+        origin?.title,
+        origin
+          ? buildKey(origin.entryId, origin.slot)
+          : row.role === "config" || inline
+            ? buildKey(entry.id, slot)
+            : undefined,
+      );
+      if (inline) displayMember.inlineBuild = true;
+      return [displayMember];
     }),
     speed:
       cleanTeamText(entry.speed) ||
-      groupSpeed(speedData, presentation, origins.size > 0),
+      (independent
+        ? ""
+        : groupSpeed(speedData, presentation, origins.size > 0)),
     scene: cleanTeamText(entry.scene),
     operation: cleanTeamText(entry.operation ?? display.teamDescription),
+    ...(entry.matchupId ? { matchupId: entry.matchupId } : {}),
+    ...(alternatives ? { memberSlots: displaySlots, alternatives } : {}),
   };
 }
 
@@ -360,6 +570,14 @@ export function linkTeams(
   entries: LinkedEntry[],
   presentation: GuidePresentation = {},
 ): LinkedResult {
+  return linkTeamSources(entries, presentation).result;
+}
+
+export function linkTeamSources(
+  entries: LinkedEntry[],
+  presentation: GuidePresentation,
+  textBuilds: TextBuild[] = [],
+) {
   const rows = entries.map(resolveEntry);
   const result: LinkedResult = {
     configs: [],
@@ -369,6 +587,62 @@ export function linkTeams(
     total: 0,
   };
   const builds = new Map<string, Build[]>();
+  const textByRef = new Map<string, Build>();
+  function addBuild(id: string, build: Build) {
+    const buildsForHero = builds.get(id) ?? [];
+    buildsForHero.push(build);
+    builds.set(id, buildsForHero);
+  }
+  for (const { entryId, title, display, fingerprint } of textBuilds) {
+    const build: Build = {
+      entryId,
+      slot: 1,
+      title,
+      display,
+      fingerprint,
+      positionBound: false,
+    };
+    textByRef.set(entryId, build);
+    const id = guideHeroId(display.asset);
+    if (id) addBuild(id, build);
+  }
+
+  function matchBuild(
+    id: string | undefined,
+    position: string,
+    ref?: TeamBuildRef,
+  ) {
+    const matching = builds.get(id ?? "") ?? [];
+    const candidates = ref
+      ? matching.filter(
+          (build) => build.entryId === ref.entryId && build.slot === ref.slot,
+        )
+      : matching;
+    const [build] = candidates;
+    if (!build || (ref && candidates.length !== 1)) {
+      result.warnings.push(
+        ref
+          ? `${position} 指定的配装已失效，请重新选择配置`
+          : `${position} 找不到同式神 ID 的配装`,
+      );
+      return;
+    }
+    if (
+      candidates.some(({ fingerprint }) => fingerprint !== build.fingerprint)
+    ) {
+      const sources = [
+        ...new Set(candidates.map(({ title }) => `「${title}」`)),
+      ];
+      result.warnings.push(
+        `${position} 有不同的配装来源（${sources.join("、")}）`,
+      );
+      return;
+    }
+    result.matched++;
+    return candidates.some(({ positionBound }) => positionBound)
+      ? { ...build, positionBound: true }
+      : build;
+  }
 
   for (const row of rows) {
     if (row.role !== "config") continue;
@@ -390,7 +664,9 @@ export function linkTeams(
       }
       const configured = configuredMember(member, slot.member);
       active.set(index, configured);
-      const build: Build = {
+      const build: NativeBuild = {
+        entryId: row.entry.id,
+        slot: index,
         title,
         fingerprint: configFingerprint(slot),
         member: configured,
@@ -398,9 +674,7 @@ export function linkTeams(
           (item) => item.slot === index && item.boundBy !== null,
         ),
       };
-      const candidates = builds.get(id) ?? [];
-      candidates.push(build);
-      builds.set(id, candidates);
+      addBuild(id, build);
     }
     const configData = {
       ...data,
@@ -418,13 +692,20 @@ export function linkTeams(
     );
   }
 
+  let resolvePortrait:
+    | ReturnType<typeof createTeamCodePortraitResolver>
+    | undefined;
   for (const row of rows) {
     if (row.role !== "battle") continue;
-    const { data, title, slots } = row;
+    const { data, title, slots, entry, picks } = row;
     const visible = data.members.flatMap((member, slot) =>
       member.occupied && member.main ? [slot] : [],
     );
-    const origins = new Map<number, Build>();
+    const origins = new Map<number, NativeBuild>();
+    const borrowedTextBuilds = new Map<
+      number,
+      Extract<Build, { display: LinkedMember }>
+    >();
     const members = data.members.map((member, slot) => {
       if (slot === 0 || !member.occupied || !member.main) return member;
       result.total++;
@@ -438,45 +719,156 @@ export function linkTeams(
         result.warnings.push(`${position} 缺少可核实的本码配装数据`);
         return withoutConfig(member);
       }
-      const candidates = builds.get(configId(member) ?? "") ?? [];
-      const [build] = candidates;
-      if (!build) {
-        result.warnings.push(`${position} 找不到同式神 ID 的配装`);
-        return withoutConfig(member);
-      }
-      if (
-        candidates.some(({ fingerprint }) => fingerprint !== build.fingerprint)
-      ) {
-        const sources = [
-          ...new Set(candidates.map(({ title }) => `「${title}」`)),
-        ];
-        result.warnings.push(
-          `${position} 有不同的配装来源（${sources.join("、")}）`,
-        );
-        return withoutConfig(member);
-      }
-      origins.set(
-        slot,
-        candidates.some(({ positionBound }) => positionBound)
-          ? { ...build, positionBound: true }
-          : build,
+      const build = matchBuild(
+        configId(member),
+        position,
+        entry.buildRefs?.[String(slot)],
       );
-      result.matched++;
-      const fields = { ...build.member.fields };
-      if (fields.highestStat === "速度最高") delete fields.highestStat;
-      return {
-        ...member,
-        fields,
-        yuhun: build.member.yuhun,
-        yuhunDisabled: false,
-        suitCounts: build.member.suitCounts,
-        speedTargetEnabled: build.member.speedTargetEnabled,
-      };
+      if (!build) return withoutConfig(member);
+      if ("display" in build) {
+        borrowedTextBuilds.set(slot, build);
+        return withoutConfig(member);
+      }
+      origins.set(slot, build);
+      return borrowedMember(member, build);
     });
+    let alternatives: LinkedGroup["alternatives"];
+    if (picks) {
+      resolvePortrait ??= createTeamCodePortraitResolver();
+      const projected = Object.entries(picks).flatMap(([slot, candidates]) =>
+        candidates.map((candidate, index) => {
+          const member = resolvePortrait!(
+            candidate.id,
+            slot === "0" ? "onmyoji" : "shikigami",
+            candidate.skills,
+          );
+          const key = "candidate_" + slot + "_" + alternativeKey(candidate);
+          let build: Build | undefined;
+          if (slot !== "0") {
+            result.total++;
+            const position = `「${title}」第 ${slot} 位候选 ${index + 2} ${member.main!.name}`;
+            build = matchBuild(configId(member), position, candidate.buildRef);
+          }
+          return {
+            slot,
+            key,
+            member:
+              build && "member" in build
+                ? borrowedMember(member, build, true)
+                : member,
+            build,
+          };
+        }),
+      );
+      const alias = guideAlias(
+        {
+          ...data,
+          members: [...members, ...projected.map(({ member }) => member)],
+        },
+        presentation.names ?? "short",
+        presentation.rules,
+      );
+      const display = visibleGuideData(
+        { ...data, members: projected.map(({ member }) => member) },
+        presentation.rules,
+      );
+      alternatives = {};
+      for (const [i, { slot, key, build }] of projected.entries()) {
+        const member = display.members[i];
+        const name = member.main!.name;
+        const projectedMember = linkedMember(
+          member,
+          slot === "0" ? name : alias(name),
+          member.fields?.speed ?? "",
+          presentation,
+          build?.title,
+          build && buildKey(build.entryId, build.slot),
+        );
+        (alternatives[slot] ??= []).push({
+          key,
+          ...(build && "display" in build
+            ? borrowedText(projectedMember, build.display, build.title)
+            : projectedMember),
+        });
+      }
+    }
+    const names = guideMemberNames(
+      data,
+      presentation.names,
+      presentation.rules,
+    );
+    const textMembers = new Map(
+      [...borrowedTextBuilds].map(([slot, build]) => [
+        slot,
+        borrowedText(
+          {
+            asset: data.members[slot].main!,
+            name: names[slot],
+            skills: "",
+          },
+          build.display,
+          build.title,
+        ),
+      ]),
+    );
     result.battles.push(
-      linkedGroup(row, { ...data, members }, visible, presentation, origins),
+      linkedGroup(
+        row,
+        { ...data, members },
+        visible,
+        presentation,
+        origins,
+        alternatives,
+        textMembers,
+      ),
     );
   }
 
-  return result;
+  function resolveTextBuild(
+    member: LinkedMember,
+    position: string,
+    ref?: TeamBuildRef,
+    allowUnrecognized = false,
+  ): LinkedMember {
+    const id = guideHeroId(member.asset);
+    if (!ref && !(id && builds.has(id))) return member;
+    result.total++;
+    // The draft validates the original spelling of local text references.
+    // They can remain readable even before the asset catalog can identify them.
+    if (allowUnrecognized && ref && !id) {
+      const build = textByRef.get(ref.entryId);
+      if (build && "display" in build) {
+        result.matched++;
+        return borrowedText(member, build.display, build.title);
+      }
+    }
+    const build = matchBuild(id, position, ref);
+    if (!build) return member;
+    if ("display" in build)
+      return borrowedText(member, build.display, build.title);
+    const borrowed = borrowedMember(build.member, build, true);
+    const {
+      members: [visible],
+    } = visibleGuideData(
+      {
+        members: [borrowed],
+        teamName: "",
+        teamCode: "",
+        teamDescription: "",
+      },
+      presentation.rules,
+    );
+    return {
+      ...linkedMember(
+        visible,
+        member.name,
+        borrowed.fields?.speed ?? "",
+        presentation,
+        build.title,
+        buildKey(build.entryId, build.slot),
+      ),
+      distinguishBuild: true,
+    };
+  }
+  return { result, resolveTextBuild };
 }

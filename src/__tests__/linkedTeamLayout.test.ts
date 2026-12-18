@@ -40,7 +40,7 @@ function group(title: string, count: number, battle = false): LinkedGroup {
   };
 }
 
-const options = { theme: "builtin-sakura", title: "道馆阵容攻略", note: "" };
+const options = { theme: "builtin-sakura", title: "道馆阵容攻略" };
 const background = (graph: GraphDocument) => graph.nodes[0];
 const allText = (graph: GraphDocument) =>
   graph.nodes.flatMap((node) => node.properties.text?.content ?? []);
@@ -112,26 +112,20 @@ describe("组合阵容画页", () => {
   });
 
   it("只排实际填写的说明，给长文本留空间并安全高亮配速数字", () => {
-    const note = "请按阵容中的顺序摆放式神。\n" + "长说明。".repeat(80);
     const scene = "包含 <待复查> 的长说明。".repeat(50);
     const groups = [
       group("甲", 6, true),
       group("乙", 6, true),
       group("丙", 6, true),
     ];
-    groups[0].scene = scene;
     const plain = createLinkedPages(input([], groups), options);
-    const [first, second] = createLinkedPages(input([], groups), {
-      ...options,
-      note,
-    });
+    groups[0].scene = scene;
+    const [first, second] = createLinkedPages(input([], groups), options);
     expect(
       background(first).properties.style.height -
         background(plain[0]).properties.style.height,
     ).toBeGreaterThan(200);
-    expect(allText(first)).toEqual(
-      expect.arrayContaining([note, scene, "适用场景"]),
-    );
+    expect(allText(first)).toEqual(expect.arrayContaining([scene, "适用场景"]));
     expect(allText(first)).not.toContain("操作");
     expect(allText(second)).not.toContain("注意事项");
     const speed = first.nodes.find(
@@ -147,11 +141,9 @@ describe("组合阵容画页", () => {
       const [graph] = createLinkedPages(data, {
         theme,
         title: "",
-        note: "第一条",
       });
-      expect(allText(graph)).toEqual(
-        expect.arrayContaining(["配装", "注意事项", "第一条"]),
-      );
+      expect(allText(graph)).toContain("配装");
+      expect(allText(graph)).not.toContain("注意事项");
       return graph.nodes.find((node) => node.type === "imageNode")?.properties
         .image?.url;
     });
@@ -170,16 +162,15 @@ describe("道馆连续长图", () => {
       teams[0].operation = "标记目标后观察行动条。".repeat(25);
       teams[0].scene = "优先场景";
       teams[1].speed = "<img src=x> > 145";
-      const note = "按图中顺序摆放式神。".repeat(15);
       const data = input([group("速度配置", 5), group("输出配置", 6)], teams);
-      const [graph] = createDojoLongPage(data, { ...options, theme, note });
+      const [graph] = createDojoLongPage(data, { ...options, theme });
       expect(validateRootDocumentV1(graphAsRoot(graph)).valid).toBe(true);
       const paper = background(graph);
       expect(paper.id).toMatch(/^linkedPaper_long_/);
       expect(graph.nodes.filter((n) => n.type === "imageNode")).toHaveLength(1);
       const text = allText(graph);
       expect(text).toContain(teams[0].operation);
-      expect(text).toContain(note);
+      expect(text).not.toContain("前 言");
       expect(text.filter((t) => t === "阴阳师技能")).toHaveLength(1);
       expect(text.filter((t) => t.includes("言灵·星"))).toHaveLength(1);
       expect(text).toContain("阵容 01、02、03、04、05、06、07");
@@ -198,6 +189,60 @@ describe("道馆连续长图", () => {
       }
     },
   );
+  it.each(BUILTIN_TEAM_TEMPLATE_IDS)(
+    "%s 按对局组织候选，打法只在同一对局最后出现一次",
+    (theme) => {
+      const fast = {
+        ...group("偏速攻", 6, true),
+        scene: "内战",
+        matchupId: "a",
+        operation: "标记对方核心",
+        memberSlots: [0, 1, 2, 3, 4, 5],
+        alternatives: {
+          "5": Array.from({ length: 4 }, (_, i) => ({
+            ...member(i + 6),
+            key: "alt" + i,
+          })),
+        },
+      };
+      const slow = {
+        ...group("偏中速", 6, true),
+        scene: "内战",
+        matchupId: "a",
+      };
+      const another = {
+        ...group("先手", 6, true),
+        scene: "内战",
+        matchupId: "b",
+        partId: "x",
+      };
+      const data = input([group("配置", 5)], [fast, slow, another]);
+      const opts = { theme, title: "测试", showSpeed: false };
+      const [graph] = createDojoLongPage(data, opts);
+      const copy = allText(graph);
+      expect(copy.filter((t) => t === "内战")).toHaveLength(2);
+      expect(copy.filter((t) => t === "标记对方核心")).toHaveLength(1);
+      expect(copy.indexOf("标记对方核心")).toBeGreaterThan(
+        copy.indexOf("偏中速"),
+      );
+      expect(copy.indexOf("标记对方核心")).toBeLessThan(copy.indexOf("先手"));
+      expect(copy.slice(0, copy.indexOf("御魂配置"))).not.toContain("蚌精");
+      expect(copy).not.toContain("配速");
+      const portraits = graph.nodes
+        .filter((n) => n.type === "assetSelector")
+        .slice(0, 10);
+      expect(new Set(portraits.map((n) => n.y))).toHaveLength(1);
+      expect(portraits[9].properties.assetLibrary).toBe("onmyoji");
+      const [old] = createDojoLongPage(data, {
+        ...opts,
+        legacyLongLayout: true,
+      });
+      expect(old.nodes[0].properties.meta?.matchupGuide).toBeUndefined();
+      expect(graph.nodes[0].properties.meta?.matchupGuide).toBe(true);
+      expect(graph.nodes[0].height!).toBeLessThan(old.nodes[0].height!);
+    },
+  );
+
   it("让不同来源的配装行紧邻共用表头，跳过空配置组", () => {
     const first = group("速度配置", 2);
     const empty = group("空配置组", 0);

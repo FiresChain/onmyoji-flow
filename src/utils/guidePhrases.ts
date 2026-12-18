@@ -70,13 +70,17 @@ export function guideAlias(
   rules?: GuideRules,
 ) {
   if (style === "full") return (name: string) => name;
-  const names = new Set(
+  return shortGuideAlias(
     data.members
       .slice(1)
       .flatMap((m) => (m.occupied && m.main ? [m.main.name.trim()] : [])),
+    rules,
   );
+}
+
+export function shortGuideAlias(names: string[], rules?: GuideRules) {
   const choices = new Map(
-    [...names].map((name) => [
+    [...new Set(names)].map((name) => [
       name,
       rules?.heroes && Object.prototype.hasOwnProperty.call(rules.heroes, name)
         ? rules.heroes[name]

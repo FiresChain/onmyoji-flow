@@ -1,4 +1,5 @@
-import { ElMessageBox } from "element-plus";
+import { confirmFlowAction } from "@/utils/flowConfirm";
+import { useSafeI18n } from "@/ts/useSafeI18n";
 import { ref } from "vue";
 import {
   DEFAULT_GROUP_RULES_CONFIG,
@@ -214,6 +215,7 @@ export function useToolbarRuleManagement(
   options: UseToolbarRuleManagementOptions,
 ) {
   const { state, showMessage } = options;
+  const { t } = useSafeI18n();
   const ruleBundleImportInputRef = ref<HTMLInputElement | null>(null);
   const ruleManagerTab = ref<"rules" | "variables" | "docs">("rules");
   const ruleConfigDraft = ref<GroupRulesConfig>(
@@ -375,10 +377,12 @@ export function useToolbarRuleManagement(
   };
 
   const restoreDefaultRuleConfig = () => {
-    ElMessageBox.confirm("恢复默认会覆盖当前规则和变量，是否继续？", "提示", {
-      confirmButtonText: "恢复默认",
-      cancelButtonText: "取消",
-      type: "warning",
+    confirmFlowAction({
+      title: t("ruleManager.restoreDefault"),
+      message: t("confirm.restore"),
+      action: t("ruleManager.restoreDefault"),
+      cancel: t("common.cancel"),
+      destructive: true,
     })
       .then(() => {
         const normalized = writeSharedGroupRulesConfig(

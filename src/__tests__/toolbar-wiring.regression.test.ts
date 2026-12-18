@@ -2326,6 +2326,8 @@ describe("toolbar wiring regression", () => {
         .map((b) => b.text().trim());
       expect(topLevel).not.toContain("阵容码出图");
       expect(topLevel).not.toContain("保存为模板");
+      expect(findMenuItemByText(wrapper, "保存为模板")).toBeUndefined();
+      expect(findMenuItemByText(wrapper, "阵容模板")).toBeDefined();
       expect(topLevel).not.toContain("阵容模板");
       const vm = wrapper.vm as unknown as ToolbarVm;
       expect(vm.state.showUpdateLogDialog).toBe(false);

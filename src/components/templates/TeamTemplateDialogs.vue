@@ -4,6 +4,7 @@ import type { GraphNode } from "@/ts/schema";
 import { normalizeNodeStyle } from "@/ts/nodeStyle";
 import type { TemplateBinding } from "@/types/teamTemplate";
 import type { useTeamTemplates } from "@/components/composables/useTeamTemplates";
+import { templateAuthoringEnabled } from "@/utils/templateAuthoring";
 import { isBuiltinTeamTemplate } from "@/configs/teamTemplates";
 import { templateFields, type TemplateField } from "@/utils/templateFields";
 import {
@@ -516,8 +517,12 @@ const saveElementEditor = () => {
     destroy-on-close
   >
     <div class="template-actions">
-      <el-button @click="c.openCapture">保存当前画布为模板</el-button>
-      <el-button @click="inputRef?.click()">导入模板</el-button>
+      <el-button v-if="templateAuthoringEnabled" @click="c.openCapture"
+        >保存当前画布为模板</el-button
+      >
+      <el-button class="flow-action" @click="inputRef?.click()"
+        >导入模板</el-button
+      >
       <el-button type="primary" plain @click="c.download('originals')"
         >导出原创六款</el-button
       >
@@ -557,11 +562,15 @@ const saveElementEditor = () => {
           <el-button type="primary" @click="useTemplate"
             >用此模板出图</el-button
           >
-          <el-button @click="c.openManagedTrial">试套与调整</el-button>
+          <el-button v-if="templateAuthoringEnabled" @click="c.openManagedTrial"
+            >试套与调整</el-button
+          >
           <el-button @click="c.setDefault(c.managerId.value)"
             >设为默认</el-button
           >
-          <el-button @click="c.editManaged">编辑副本</el-button>
+          <el-button v-if="templateAuthoringEnabled" @click="c.editManaged"
+            >编辑副本</el-button
+          >
           <el-button @click="c.cloneManaged">复制模板</el-button>
           <el-button @click="c.download(false)">导出</el-button>
           <el-popconfirm
@@ -581,7 +590,7 @@ const saveElementEditor = () => {
           <el-input v-model="rename" aria-label="模板名称" maxlength="80" />
           <el-button @click="c.renameManaged(rename)">重命名</el-button>
         </div>
-        <p class="template-hint">
+        <p v-if="templateAuthoringEnabled" class="template-hint">
           「试套与调整」会另存为新模板。需要移动元素时，选「编辑副本」。
         </p>
       </div>
@@ -589,6 +598,7 @@ const saveElementEditor = () => {
   </el-dialog>
 
   <el-dialog
+    v-if="templateAuthoringEnabled"
     class="onmyoji-flow-dialog template-capture-dialog"
     :class="{ 'live-template-trial': trialVisible }"
     v-model="c.captureVisible.value"
@@ -763,7 +773,10 @@ const saveElementEditor = () => {
               hidden
               @change="chooseTrialQr"
             />
-            <el-button size="small" @click="trialQrInput?.click()"
+            <el-button
+              class="flow-action"
+              size="small"
+              @click="trialQrInput?.click()"
               >选择二维码图片</el-button
             >
             <el-button
@@ -1116,6 +1129,7 @@ const saveElementEditor = () => {
 
   <el-dialog
     class="onmyoji-flow-dialog"
+    v-if="templateAuthoringEnabled"
     v-model="elementEditorVisible"
     title="编辑模板元素"
     width="min(540px, 94vw)"

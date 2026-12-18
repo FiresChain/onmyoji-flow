@@ -145,7 +145,11 @@ const handleOpenSelector = () => {
         <span class="asset-name" :title="currentAsset.name">
           {{ currentAsset.name }}
         </span>
-        <el-button size="small" @click="handleOpenSelector">
+        <el-button
+          class="flow-action asset-pick"
+          size="small"
+          @click="handleOpenSelector"
+        >
           {{ t("assetPanel.pick") }}
         </el-button>
       </div>
@@ -169,6 +173,10 @@ const handleOpenSelector = () => {
   justify-content: space-between;
   gap: 8px;
   min-width: 0;
+}
+
+.asset-pick {
+  flex: none;
 }
 
 .asset-name {

@@ -15,7 +15,7 @@ const defaultSplit = 50;
 const minSplit = 20;
 const maxSplit = 80;
 
-type WorkspaceShelf = "teams" | "components" | "layers";
+type WorkspaceShelf = "teams" | "components" | "layers" | "ai";
 interface SidebarLayout {
   shelf: WorkspaceShelf | null;
   presets: boolean;
@@ -38,6 +38,7 @@ export function useWorkspaceSidebar() {
       saved?.shelf === null ||
       saved?.shelf === "components" ||
       saved?.shelf === "layers" ||
+      saved?.shelf === "ai" ||
       saved?.shelf === "teams"
         ? saved.shelf
         : saved?.folded === true

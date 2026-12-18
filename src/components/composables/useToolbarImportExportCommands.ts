@@ -495,7 +495,7 @@ export function useToolbarImportExportCommands(
           try {
             const readerTarget = loadEvent.target as FileReader;
             const data = JSON.parse(readerTarget.result as string);
-            filesStore.importData(data);
+            if (filesStore.importData(data) === false) return;
             refreshLogicFlowCanvas("LogicFlow 画布已重新渲染（导入数据）");
           } catch (error) {
             console.error("Failed to import file", error);

@@ -21,7 +21,9 @@ export function createDojoSources() {
   async function lookup(entries: DojoEntry[], code: string) {
     if (!entries.length) return;
     const fingerprint = await digest(code);
-    return entries.find((entry) => entry.fingerprint === fingerprint);
+    return entries.find(
+      (entry) => !entry.edited && entry.fingerprint === fingerprint,
+    );
   }
   async function append(
     current: DojoEntry[],
@@ -36,7 +38,9 @@ export function createDojoSources() {
       const fingerprint = await digest(code);
       // A regular canvas may use several cards based on the same code.
       // A hidden QR reattached after reloading must not create an extra card.
-      const stored = current.filter((e) => e.fingerprint === fingerprint);
+      const stored = current.filter(
+        (e) => !e.edited && e.fingerprint === fingerprint,
+      );
       if (stored.length && restoreExisting) {
         const url =
           images.get(toRaw(stored[0].source)) ??
@@ -57,7 +61,11 @@ export function createDojoSources() {
   }
   function urls(project: DojoProject, graph: GraphDocument) {
     const output = new Map<string, string>();
-    const byId = new Map(project.entries.map((e) => [e.id, toRaw(e.source)]));
+    const byId = new Map(
+      project.entries
+        .filter((e) => !e.edited)
+        .map((e) => [e.id, toRaw(e.source)]),
+    );
     for (const node of graph.nodes) {
       const key = byId.get(
         node.properties?.meta?.dojoEntryId ??

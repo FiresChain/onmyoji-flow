@@ -275,7 +275,12 @@ onBeforeUnmount(() => {
 <template>
   <div class="template-preview" aria-label="阵容模板预览">
     <div v-if="graph.nodes.length" class="preview-actions">
-      <button ref="detailTrigger" type="button" @click="openDetail">
+      <button
+        class="flow-action"
+        ref="detailTrigger"
+        type="button"
+        @click="openDetail"
+      >
         放大查看
       </button>
     </div>
@@ -380,7 +385,6 @@ onBeforeUnmount(() => {
   white-space: nowrap;
   cursor: pointer;
 }
-.preview-actions button:hover,
 .detail-toolbar button[aria-pressed="true"] {
   border-color: var(--el-color-primary-light-5, #a0cfff);
   background: var(--el-color-primary-light-9, #ecf5ff);

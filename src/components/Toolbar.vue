@@ -16,9 +16,8 @@
     </div>
     <div class="toolbar-actions">
       <el-button
+        class="flow-action"
         v-if="props.isEmbed"
-        type="primary"
-        plain
         @click="startTeamImport"
         >{{ t("importDialog.createCard") }}</el-button
       >
@@ -37,18 +36,28 @@
             <el-dropdown-item @click="handleExport">{{
               t("export")
             }}</el-dropdown-item>
+            <el-dropdown-item
+              v-if="!props.isEmbed && filesStore.hasSavedWorkspaceBackup"
+              @click="filesStore.exportSavedWorkspace"
+              >{{ t("exportSavedWorkspace") }}</el-dropdown-item
+            >
             <el-dropdown-item @click="handlePreviewData">{{
               t("previewData")
             }}</el-dropdown-item>
             <el-dropdown-item @click="prepareCapture">{{
               t("prepareCapture")
             }}</el-dropdown-item>
-            <el-dropdown-item divided @click="teamTemplates.openCapture">{{
-              t("toolbar.menu.file.saveTemplate")
-            }}</el-dropdown-item>
-            <el-dropdown-item @click="teamTemplates.openManager">{{
-              t("toolbar.menu.file.templates")
-            }}</el-dropdown-item>
+            <el-dropdown-item
+              v-if="templateAuthoringEnabled"
+              divided
+              @click="teamTemplates.openCapture"
+              >{{ t("toolbar.menu.file.saveTemplate") }}</el-dropdown-item
+            >
+            <el-dropdown-item
+              :divided="!templateAuthoringEnabled"
+              @click="teamTemplates.openManager"
+              >{{ t("toolbar.menu.file.templates") }}</el-dropdown-item
+            >
             <el-dropdown-item v-if="!props.isEmbed" @click="loadExample">{{
               t("loadExample")
             }}</el-dropdown-item>
@@ -111,6 +120,7 @@
       :languages="languageOptions"
       :watermark="watermark"
       :controls="canvasTools"
+      :ai-target="aiSettingsTarget"
       @close="state.showPreferences = false"
       @save="savePreferences"
       @apply="applyThemeToCurrentCanvas"
@@ -289,7 +299,7 @@
             @code="(role, code) => addBatchCode(code, role)"
           />
           <p v-if="autoDojo && linkedPair" class="batch-advice" role="status">
-            已匹配到配置码和翻牌码，自动切换到道馆。想逐队出图可选竖版。
+            已匹配到配置码和翻牌码，自动切换到 PVP 排版。想逐队出图可选竖版。
           </p>
           <div v-if="roleMismatch" class="batch-advice" role="status">
             有些图片的配装状态与所选用途不同。
@@ -310,7 +320,7 @@
               : "按顺序生成独立阵容卡，拼成一张长图"
           }}</span>
           <el-button
-            plain
+            class="flow-action"
             size="small"
             :disabled="state.importingTeamCode"
             @click="triggerTeamCodeQrImport"
@@ -333,8 +343,7 @@
               @change="handleTeamCodeQrImport"
             />
             <el-button
-              type="primary"
-              plain
+              class="flow-action"
               :loading="state.decodingTeamCodeQr && !readingClipboard"
               :disabled="state.importingTeamCode || state.decodingTeamCodeQr"
               @click="triggerTeamCodeQrImport"
@@ -456,7 +465,7 @@
             {{ t("importDialog.speedHint") }}
           </p>
           <el-button
-            v-if="!savingStyle"
+            v-if="templateAuthoringEnabled && !savingStyle"
             link
             type="primary"
             class="save-display"
@@ -464,7 +473,7 @@
             @click="startSaveStyle"
             >存为新模板</el-button
           >
-          <div v-else class="save-style">
+          <div v-else-if="templateAuthoringEnabled" class="save-style">
             <el-input
               v-model="styleName"
               aria-label="新模板名称"
@@ -559,7 +568,7 @@
       />
       <template #footer>
         <el-button
-          class="team-code-preview-button"
+          class="flow-action team-code-preview-button"
           v-if="importSource === 'teamCode' && !batchRows.length"
           v-show="!linkedBatch"
           :loading="teamCodePreviewLoading"
@@ -632,8 +641,8 @@
           @change="handleAssetManagerUpload"
         />
         <el-button
+          class="flow-action"
           size="small"
-          type="primary"
           @click="triggerAssetManagerUpload"
         >
           {{ t("assetManager.uploadCurrent") }}
@@ -686,16 +695,16 @@
     >
       <div class="rule-manager-actions">
         <el-button
+          class="flow-action"
           v-if="ruleManagerTab === 'rules'"
           size="small"
-          type="primary"
           @click="addExpressionRule"
           >{{ t("ruleManager.addRule") }}</el-button
         >
         <el-button
+          class="flow-action"
           v-if="ruleManagerTab === 'variables'"
           size="small"
-          type="primary"
           @click="addRuleVariable"
           >{{ t("ruleManager.addVariable") }}</el-button
         >
@@ -942,7 +951,8 @@
   </div>
   <TeamTemplateDialogs
     v-if="
-      teamTemplates.managerVisible.value || teamTemplates.captureVisible.value
+      teamTemplates.managerVisible.value ||
+      (templateAuthoringEnabled && teamTemplates.captureVisible.value)
     "
     :controller="teamTemplates"
     @use-template="useSelectedTemplate"
@@ -996,6 +1006,7 @@ import {
   guideCapabilities,
   resolvePresentation,
 } from "@/utils/guidePresentation";
+import { templateAuthoringEnabled } from "@/utils/templateAuthoring";
 import { useTeamTemplates } from "@/components/composables/useTeamTemplates";
 import { useTeamBatchImport } from "@/components/composables/useTeamBatchImport";
 import SnapshotPanel from "./flow/SnapshotPanel.vue";
@@ -1111,6 +1122,8 @@ const {
   showUpdateLog,
   showFeedbackForm,
   openPreferences,
+  aiSettingsTarget,
+  openAISettings,
   applyWatermarkSettings,
 } = useToolbarDialogState({
   state,
@@ -1351,6 +1364,7 @@ const {
 const openWorkspaceFile = triggerJsonFileImport;
 defineExpose({
   openWorkspaceFile,
+  openAISettings,
   previewTeamTemplate: teamTemplates.openTrial,
 });
 

@@ -7,7 +7,7 @@ import {
   ref,
   watch,
 } from "vue";
-import { ElMessageBox } from "element-plus";
+import { confirmFlowAction } from "@/utils/flowConfirm";
 import { getLogicFlowInstance, type LogicFlowScope } from "@/ts/useLogicFlow";
 import { useGlobalMessage } from "@/ts/useGlobalMessage";
 import type { useFilesStore } from "@/ts/useStore";
@@ -18,14 +18,42 @@ import {
 } from "@/ts/schema";
 import { graphAsRoot } from "@/utils/teamTemplate";
 import type { WorkspaceRoot } from "@/components/flow/TeamWorkspaceTree.vue";
+import type { TeamEntrySource } from "@/utils/teamEntryEdit";
 import type { TeamTemplate } from "@/types/teamTemplate";
 import { isOriginalDesign } from "@/configs/originals";
 import { buildRegularGraph } from "@/utils/regularWorkspaceGraph";
-import { buildDojoGraph, hasGroupedLongConfigs } from "@/utils/dojoGraph";
+import {
+  buildDojoGraph,
+  hasGroupedLongConfigs,
+  hasLegacyConfigPages,
+  hasLegacyGuideDetails,
+  hasLegacyGuidePreface,
+  projectLinkedResult,
+} from "@/utils/dojoGraph";
+import {
+  buildGuideProjectGraph,
+  guideEntries,
+  reorderGuideEntry,
+} from "@/utils/guideLab/guideProject";
+import { restoreCanvasTransform } from "./useToolbarCanvasRefresh";
 import { mergeDojoGraph } from "@/utils/dojoMerge";
 import { createDojoSources } from "@/utils/dojoSources";
-import { emptyDojo, emptyRegular } from "@/utils/dojoProject";
+import {
+  emptyDojo,
+  emptyRegular,
+  hasProjectContent,
+} from "@/utils/dojoProject";
 import { resolveTeamCodeFormation } from "@/utils/teamCodeProjection";
+import {
+  workspaceProject,
+  teamOutputFor,
+  guideMergeBaseline,
+} from "@/utils/guideDocument";
+import {
+  orderedGuideItems,
+  guideBuildGroup,
+  reorderGuideBlock,
+} from "@/utils/guideOrder";
 import { planTeamTransfer } from "@/utils/teamTransfer";
 import type {
   DojoInput,
@@ -37,8 +65,8 @@ import type { TeamPasteChoices } from "./useTeamPasteChoices";
 import {
   type LinkedRole,
   detectLinkedRole,
+  hasDojoAlternatives,
   hasLinkedBuild,
-  linkTeams,
 } from "@/utils/linkedTeams";
 import { looksLikeTeamCode } from "@/utils/teamCodeClipboard";
 import { preparePastedImage, insertPastedImage } from "@/utils/pastedImageNode";
@@ -79,11 +107,37 @@ function projectGraph(
   project: DojoProject,
   images: ReadonlyMap<string, string>,
   live?: GraphDocument,
-) {
-  if (!project.entries.length) return emptyGraph();
+): GraphDocument {
+  if (!hasProjectContent(project)) return emptyGraph();
+  // The old drawing is the three-way merge baseline, never a second output mode.
+  if (
+    live &&
+    project.guide &&
+    live.nodes.some((n) =>
+      n.id.startsWith("guide_" + project.guide!.id + "_cover_"),
+    )
+  ) {
+    const old = buildGuideProjectGraph(guideMergeBaseline(project.guide));
+    if (!project.entries.length) return old;
+    const codes = projectGraph({ ...project, guide: undefined }, images, live);
+    return {
+      nodes: [...old.nodes, ...codes.nodes],
+      edges: [...old.edges, ...codes.edges],
+    };
+  }
   const graph =
     project.layout === "dojo"
       ? buildDojoGraph(project, images, {
+          legacyLongLayout:
+            !!live &&
+            live.nodes.some(
+              (n) =>
+                n.id.startsWith("linkedPaper_long_dojo_") &&
+                !n.properties.meta?.matchupGuide,
+            ),
+          legacyConfigPages: !!live && hasLegacyConfigPages(project, live),
+          legacyDetails: !!live && hasLegacyGuideDetails(live),
+          legacyGuidePreface: !!live && hasLegacyGuidePreface(live),
           legacyGroupedConfigs:
             project.dojoLayout === "long" &&
             !!live &&
@@ -135,7 +189,9 @@ export function useDojoWorkspace({
   const current = computed(() => store.getTab(store.activeFileId));
   // A blank tab already has a complete preset. Persist it on the first change
   // or import so reopening a file never depends on the current default.
-  const project = computed(() => current.value?.teamOutput ?? emptyRegular());
+  const project = computed(
+    () => workspaceProject(current.value?.teamOutput) ?? emptyRegular(),
+  );
   const selected = ref("");
   const pasteNew = ref(false);
   const busy = ref(false);
@@ -147,35 +203,66 @@ export function useDojoWorkspace({
   const selectionByFile = new Map<string, string>();
   const roots = computed<WorkspaceRoot[]>(() =>
     store.visibleFiles.map((file) => {
-      const saved = file.teamOutput;
+      const saved = workspaceProject(file.teamOutput);
       const dojo = saved?.layout === "dojo";
       const entries = (saved?.entries ?? []).map((e) => ({
         id: e.id,
         title: e.title || "未命名阵容",
         role: dojo ? e.role : undefined,
         filename: e.filename,
-        canConfigure: hasLinkedBuild(e.source),
+        configSize:
+          dojo && e.role === "config"
+            ? (e.source as TeamEntrySource).formation.members.filter(
+                (m) => m.index && m.occupied,
+              ).length
+            : undefined,
+        canConfigure: hasLinkedBuild(e.source) && !hasDojoAlternatives(e),
         managed: true,
+        edited: e.edited,
+        manual: e.edited && !e.fingerprint && !e.qrModules,
       }));
       const ids = new Set(entries.map((e) => e.id));
       const legacy = dojo
         ? []
         : ordinaryEntries(graphOf(file)).filter((e) => !ids.has(e.id));
+      const rows: WorkspaceRoot["entries"] = [
+        ...entries,
+        ...(saved?.guide
+          ? guideEntries(saved.guide).map((row) => ({
+              ...row,
+              ...(row.focusItem.kind === "build"
+                ? {
+                    configGroup: guideBuildGroup(
+                      saved,
+                      row.id,
+                      row.focusItem.index,
+                    ),
+                  }
+                : {}),
+            }))
+          : []),
+      ];
       return {
         id: file.id,
         label: file.label,
         dojo,
-        entries: [...legacy, ...entries],
+        entries: dojo
+          ? (["battle", "config"] as const).flatMap((role) =>
+              orderedGuideItems(
+                saved,
+                role,
+                rows.filter((row) => row.role === role),
+                (row) => row.id,
+              ),
+            )
+          : [...legacy, ...rows],
       };
     }),
   );
   const summary = computed(() => {
     const p = project.value;
-    if (p.layout !== "dojo" || !p.entries.length) return;
-    return linkTeams(
-      p.entries.map((e) => ({ ...e, code: "" })),
-      p.presentation,
-    );
+    if (p.layout !== "dojo" || !hasProjectContent(p)) return;
+    return projectLinkedResult(p);
   });
   const layers = ref<{ id: string; label: string; manual: boolean }[]>([]);
   function readLayers() {
@@ -189,7 +276,7 @@ export function useDojoWorkspace({
           n.properties?.meta?.name ||
           n.properties?.selectedAsset?.name ||
           n.type,
-        manual: !sourceId(n),
+        manual: !sourceId(n) && !n.properties?.meta?.dojoShared,
       }))
       .reverse()
       .sort((a, b) => Number(b.manual) - Number(a.manual));
@@ -278,7 +365,12 @@ export function useDojoWorkspace({
   async function activate(id: string, entryId?: string) {
     pasteNew.value = false;
     if (!store.getTab(id)) return;
-    if (store.activeFileId !== id) store.setActiveFile(id);
+    if (store.activeFileId !== id) {
+      // The synchronous tab watcher must reveal the clicked row immediately.
+      // Restoring the previous row first can move the tree between two clicks.
+      if (entryId) selectionByFile.set(id, entryId);
+      store.setActiveFile(id);
+    }
     if (entryId) {
       focusCanvas();
       await nextTick();
@@ -325,7 +417,7 @@ export function useDojoWorkspace({
     } = {},
   ) {
     const live = snapshot(file);
-    const previous = file.teamOutput;
+    const previous = workspaceProject(file.teamOutput);
     // Compare edits against the grouped layout when loading an older long image.
     const previousGraph = previous
       ? projectGraph(
@@ -334,11 +426,14 @@ export function useDojoWorkspace({
           live,
         )
       : emptyGraph();
-    if (!previous?.entries.length && !next.origin) {
+    if (!hasProjectContent(previous) && !next.origin) {
       const area = bounds(live);
       if (area) next.origin = { x: area.left, y: Math.ceil(area.bottom + 24) };
     }
     const images = sources.urls(next, live);
+    const needsImages = next.entries.some(
+      (e) => !e.edited && !images.has(e.id),
+    );
     const requiresQr =
       next.layout !== "cover" &&
       next.showQr &&
@@ -350,28 +445,37 @@ export function useDojoWorkspace({
           : !!next.theme));
     if (
       requiresQr &&
-      images.size < next.entries.length &&
+      needsImages &&
       previous?.layout === "cover" &&
       next.layout === "portrait"
     )
       next.showQr = false;
-    const missingQr =
-      requiresQr && next.showQr && images.size < next.entries.length;
+    const missingQr = requiresQr && next.showQr && needsImages;
     if (missingQr && !options.moving && !previous?.showQr)
       throw new Error(
         "部分原码未随画布保存，请重新导入对应的原图来恢复二维码。",
       );
+    const output = teamOutputFor(next, file.teamOutput);
+    next = workspaceProject(output);
     const proposal = projectGraph(next, images);
     const graph = mergeDojoGraph(previousGraph, live, proposal);
+    validateGraph(graph);
+    return { file, previous, live, next, output, graph, missingQr };
+  }
+
+  function validateGraph(graph: GraphDocument) {
     const check = validateRootDocumentV1(graphAsRoot(graph));
     if (!check.valid)
       throw new Error(formatRootDocumentValidationErrors(check.errors));
-    return { file, previous, live, next, graph, missingQr };
   }
 
   type Layout = ReturnType<typeof prepareLayout>;
-  function applyLayout(layout: Layout, focus?: string, departure?: Layout) {
-    const { file, previous, live, next, graph } = layout;
+  function renderUpdate(
+    file: WorkspaceFile,
+    live: GraphDocument,
+    graph: GraphDocument,
+    refocus = false,
+  ) {
     const lf = instance();
     if (!lf || file !== current.value) throw new Error("目标画布已切换");
     const transform = lf.getTransform();
@@ -379,50 +483,88 @@ export function useDojoWorkspace({
       renderWithLayers(lf, graph);
     } catch (error) {
       renderWithLayers(lf, live);
+      restoreCanvasTransform(lf, transform);
       throw error;
     }
+    if (!refocus) restoreCanvasTransform(lf, transform);
+  }
+
+  function applyLayout(layout: Layout, focus?: string, departure?: Layout) {
+    const { file, previous, live, next, graph } = layout;
+    renderUpdate(file, live, graph, !!focus);
     // Publish the two validated layouts only after rendering has succeeded.
     if (departure) {
-      departure.file.teamOutput = markRaw(departure.next);
+      departure.file.teamOutput = markRaw(departure.output);
       departure.file.graphRawData = departure.graph;
       if (selectionByFile.get(departure.file.id) === focus)
         selectionByFile.delete(departure.file.id);
     }
-    file.teamOutput = markRaw(next);
+    file.teamOutput = markRaw(layout.output);
     if (
-      !previous?.entries.length &&
+      !hasProjectContent(previous) &&
       !live.nodes.length &&
       !live.edges.length &&
-      next.entries.length
+      hasProjectContent(next)
     ) {
-      const title = next.title.trim() || next.entries[0].title;
+      const title =
+        next.title.trim() || next.entries[0]?.title || next.guide?.draft.title;
       if (title) store.nameFromFirstTeam(file.id, title);
     }
     const target = focus ?? selected.value;
-    if (target && next.entries.some((e) => e.id === target)) {
+    const items =
+      roots.value.find((root) => root.id === file.id)?.entries ?? [];
+    if (target && items.some((e) => e.id === target)) {
       choose(target);
       if (focus) locate(focus);
-    } else choose(next.entries[0]?.id ?? "");
-    if (!focus) {
-      lf.zoom(transform.SCALE_X);
-      const tr = lf.getTransform();
-      lf.translate(
-        transform.TRANSLATE_X - tr.TRANSLATE_X,
-        transform.TRANSLATE_Y - tr.TRANSLATE_Y,
-      );
-    }
+    } else choose(items[0]?.id ?? "");
     store.updateTab(file.id);
     readLayers();
   }
   function commit(next: DojoProject, focus?: string) {
     const file = current.value;
     if (!file) throw new Error("请等待画布初始化");
-    if (!file.teamOutput?.entries.length && !next.entries.length) {
-      file.teamOutput = markRaw(next);
+    if (
+      !hasProjectContent(workspaceProject(file.teamOutput)) &&
+      !hasProjectContent(next)
+    ) {
+      file.teamOutput = markRaw(teamOutputFor(next));
       store.updateTab(file.id);
       return;
     }
     applyLayout(prepareLayout(file, next), focus);
+  }
+
+  function saveDojo(previous: DojoProject, next: DojoProject) {
+    if (
+      busy.value ||
+      previous !== workspaceProject(current.value?.teamOutput) ||
+      previous.layout !== "dojo" ||
+      next.layout !== "dojo"
+    )
+      throw new Error("攻略已变更，请重新打开。");
+    for (const entry of next.entries) {
+      if (entry.role === "config" && !hasLinkedBuild(entry.source))
+        throw new Error(
+          "「" + entry.title + "」需要至少一位启用御魂配置的式神。",
+        );
+    }
+    // Validate, merge and render the complete set exactly once.
+    commit(next);
+  }
+
+  function saveEntry(entry: DojoEntry) {
+    const p = workspaceProject(current.value?.teamOutput);
+    if (busy.value || !p?.entries.some((e) => e.id === entry.id))
+      throw new Error("阵容已变更，请重新打开。");
+    if (
+      p.layout === "dojo" &&
+      entry.role === "config" &&
+      !hasLinkedBuild(entry.source)
+    )
+      throw new Error("配置码需要至少一位启用御魂配置的式神。");
+    const entries = p.entries.map((e) => (e.id === entry.id ? entry : e));
+    commit({ ...p, entries });
+    choose(entry.id);
   }
 
   async function transfer(request: TeamTransfer) {
@@ -430,28 +572,103 @@ export function useDojoWorkspace({
     const from = store.getTab(request.fromRoot);
     const to = store.getTab(request.toRoot);
     if (!from?.teamOutput || !to || !from.visible || !to.visible) return;
-    const source = from.teamOutput;
-    const previousTarget = to.teamOutput;
+    const source = workspaceProject(from.teamOutput);
+    const previousTarget = workspaceProject(to.teamOutput);
     const target = previousTarget ?? emptyRegular();
     const active = store.activeFileId;
     try {
+      // Dropping on a section heading means the end of the whole section,
+      // including entries originating from the other input format.
+      if (from === to && source.order && !request.anchorId) {
+        const entry = source.entries.find((row) => row.id === request.entryId);
+        if (entry && (!request.role || request.role === entry.role)) {
+          const ids = source.order[entry.role];
+          const last = ids[ids.length - 1];
+          if (!last || last === entry.id) return;
+          request = {
+            ...request,
+            role: entry.role,
+            anchorId: last,
+            side: "after",
+            buildGroup: true,
+          };
+        }
+      }
+      if (
+        from === to &&
+        source.layout === "dojo" &&
+        request.anchorId &&
+        request.side
+      ) {
+        const { entryId, anchorId, side } = request;
+        const keys = source.guide?.keys;
+        const standalone =
+          keys?.onmyoji.includes(entryId) ||
+          (!request.buildGroup &&
+            keys?.builds.includes(entryId) &&
+            keys.builds.includes(anchorId));
+        let moved: DojoProject | undefined;
+        if (standalone && source.guide) {
+          const guide = reorderGuideEntry(
+            source.guide,
+            entryId,
+            anchorId,
+            side,
+          );
+          if (!guide) return;
+          moved = { ...source, guide };
+          if (keys?.builds.includes(entryId) && source.order) {
+            // Single-card moves retain the pre-existing page boundaries.
+            let i = 0;
+            const order = source.order;
+            const config = order.config.map((id) =>
+              keys.builds.includes(id) ? guide.keys.builds[i++] : id,
+            );
+            moved.order = {
+              ...order,
+              config,
+              starts: order.starts?.map(
+                (id) => config[order.config.indexOf(id)],
+              ),
+            };
+          }
+        } else moved = reorderGuideBlock(source, request);
+        if (moved) {
+          if (active !== from.id) await activate(from.id);
+          if (
+            current.value !== from ||
+            workspaceProject(from.teamOutput) !== source ||
+            busy.value
+          )
+            return;
+          commit(moved, entryId);
+          return;
+        }
+        if (
+          !source.entries.some(
+            (e) => e.id === entryId && e.role !== request.role,
+          )
+        )
+          return;
+      }
+      if (!source.entries.some((e) => e.id === request.entryId)) return;
       const plan = planTeamTransfer(source, target, request);
       if (!plan) return;
       if (
         from !== to &&
+        !plan.moving.edited &&
         plan.moving.fingerprint &&
-        target.entries.some((e) => e.fingerprint === plan.moving.fingerprint)
+        target.entries.some(
+          (e) => !e.edited && e.fingerprint === plan.moving.fingerprint,
+        )
       ) {
         try {
-          await ElMessageBox.confirm(
-            `「${to.label}」已有相同阵容码。继续移动会在目标画布中保留两份，并从「${from.label}」移除原条目。`,
-            "目标画布已有相同阵容码",
-            {
-              confirmButtonText: "继续移动",
-              cancelButtonText: "取消",
-              type: "warning",
-            },
-          );
+          await confirmFlowAction({
+            title: "目标画布已有相同阵容码",
+            message: `「${to.label}」已有相同阵容码。继续移动会在目标画布中保留两份，并从「${from.label}」移除原条目。`,
+            action: "继续移动",
+            cancel: "取消",
+          });
         } catch {
           return;
         }
@@ -461,8 +678,8 @@ export function useDojoWorkspace({
         active !== store.activeFileId ||
         store.getTab(from.id) !== from ||
         store.getTab(to.id) !== to ||
-        from.teamOutput !== source ||
-        to.teamOutput !== previousTarget
+        workspaceProject(from.teamOutput) !== source ||
+        workspaceProject(to.teamOutput) !== previousTarget
       )
         return;
       // Read the source first. It may hold the only embedded copy of a QR.
@@ -493,7 +710,7 @@ export function useDojoWorkspace({
       if (
         store.activeFileId === to.id &&
         active !== to.id &&
-        to.teamOutput === previousTarget
+        workspaceProject(to.teamOutput) === previousTarget
       )
         store.setActiveFile(active);
       report(error);
@@ -508,7 +725,7 @@ export function useDojoWorkspace({
     const file = store.getTab(id);
     if (!file) return;
     const prior =
-      file.teamOutput ??
+      workspaceProject(file.teamOutput) ??
       (id === store.activeFileId ? project.value : emptyRegular());
     const next = { ...prior, entries: prior.entries.slice() };
     mutate(next);
@@ -556,6 +773,17 @@ export function useDojoWorkspace({
             : p.entries;
         const other = list[list.indexOf(p.entries[idx]) + offset];
         if (!other) return;
+        if (p.layout === "dojo") {
+          const moved = reorderGuideBlock(p, {
+            fromRoot: root,
+            toRoot: root,
+            entryId: id,
+            anchorId: other.id,
+            side: offset > 0 ? "after" : "before",
+          });
+          if (moved) p.order = moved.order;
+          return;
+        }
         const j = p.entries.indexOf(other);
         [p.entries[idx], p.entries[j]] = [other, p.entries[idx]];
       },
@@ -563,11 +791,18 @@ export function useDojoWorkspace({
     );
   }
   function role(root: string, id: string, value: LinkedRole) {
+    const entry = workspaceProject(
+      store.getTab(root)?.teamOutput,
+    )?.entries.find((item) => item.id === id);
+    if (value === "config" && entry && hasDojoAlternatives(entry)) {
+      showMessage("warning", "请先移除额外翻牌候选，再移至配置。");
+      return;
+    }
     change(
       root,
       (p) => {
         p.entries = p.entries.map((e) =>
-          e.id === id ? { ...e, role: value } : e,
+          e.id === id ? { ...e, role: value, matchupId: undefined } : e,
         );
       },
       id,
@@ -575,18 +810,19 @@ export function useDojoWorkspace({
   }
   async function remove(root: string, id: string) {
     const file = store.getTab(root);
-    const entry = file?.teamOutput?.entries.find((e) => e.id === id);
+    const entry = workspaceProject(file?.teamOutput)?.entries.find(
+      (e) => e.id === id,
+    );
     if (!entry) return;
     try {
-      await ElMessageBox.confirm(
-        "移除「" + entry.title + "」并重新排列画布？手动添加的元素会保留。",
-        "移除阵容",
-        {
-          confirmButtonText: "移除",
-          cancelButtonText: "取消",
-          type: "warning",
-        },
-      );
+      await confirmFlowAction({
+        title: "移除阵容",
+        message:
+          "移除「" + entry.title + "」并重新排列画布？手动添加的元素会保留。",
+        action: "移除",
+        cancel: "取消",
+        destructive: true,
+      });
     } catch {
       return;
     }
@@ -612,29 +848,54 @@ export function useDojoWorkspace({
       showMessage("info", disabledReason);
       return;
     }
-    if (id !== store.activeFileId) {
+    const activeId = store.activeFileId;
+    const output = file.teamOutput;
+    const prior = workspaceProject(output);
+    const toDojo = prior?.layout !== "dojo";
+    const sameFile = () =>
+      store.getTab(id) === file && file.teamOutput === output && !busy.value;
+    const hasSources = hasProjectContent(prior);
+    if (hasSources) {
+      try {
+        await confirmFlowAction({
+          title: toDojo ? "切换为 PVP 画布" : "切换为常规画布",
+          message:
+            "「" +
+            file.label +
+            "」仍有阵容或攻略草稿。切换后这些内容会被删除。",
+          action: "删除并切换",
+          cancel: "取消",
+          destructive: true,
+        });
+      } catch {
+        return;
+      }
+      if (store.activeFileId !== activeId || !sameFile()) return;
+    }
+    if (id !== activeId) {
       await activate(id);
       await nextTick();
-      if (id !== store.activeFileId || store.getTab(id) !== file || busy.value)
-        return;
+    }
+    if (hasSources || id !== activeId) {
+      if (id !== store.activeFileId || !sameFile()) return;
       const reason = modeSwitchDisabledReason(id);
       if (reason) {
         showMessage("info", reason);
         return;
       }
     }
-    const prior = file.teamOutput;
-    const toDojo = prior?.layout !== "dojo";
-    // Clearing the canvas can leave source entries behind. A mode switch only
-    // changes the preset and must not render cards from those entries.
-    file.teamOutput = markRaw({
-      ...(prior ?? emptyDojo()),
-      layout: toDojo ? "dojo" : "portrait",
-      dojoLayout: toDojo ? "long" : undefined,
-      theme: prior?.theme || (toDojo ? "builtin-sakura" : "builtin-moon"),
-      entries: [],
-      origin: undefined,
-    });
+    file.teamOutput = markRaw(
+      teamOutputFor({
+        ...(prior ?? emptyDojo()),
+        layout: toDojo ? "dojo" : "portrait",
+        dojoLayout: toDojo ? "long" : undefined,
+        theme: prior?.theme || (toDojo ? "builtin-sakura" : "builtin-moon"),
+        entries: [],
+        guide: undefined,
+        order: undefined,
+        origin: undefined,
+      }),
+    );
     selectionByFile.delete(id);
     choose("");
     store.updateTab(id);
@@ -647,18 +908,16 @@ export function useDojoWorkspace({
     if (
       graphOf(file).nodes.length ||
       graphOf(file).edges.length ||
-      file.teamOutput?.entries.length
+      hasProjectContent(workspaceProject(file.teamOutput))
     ) {
       try {
-        await ElMessageBox.confirm(
-          "删除画布「" + file.label + "」和其中的所有内容？",
-          "删除画布",
-          {
-            confirmButtonText: "删除",
-            cancelButtonText: "取消",
-            type: "warning",
-          },
-        );
+        await confirmFlowAction({
+          title: "删除画布",
+          message: "删除画布「" + file.label + "」和其中的所有内容？",
+          action: "删除",
+          cancel: "取消",
+          destructive: true,
+        });
       } catch {
         return;
       }
@@ -719,7 +978,7 @@ export function useDojoWorkspace({
     const refreshImages =
       prior.showQr &&
       prior.layout !== "cover" &&
-      previousImages.size < prior.entries.length;
+      prior.entries.some((e) => !e.edited && !previousImages.has(e.id));
     if (restored && restored === inputs.length) {
       if (refreshImages && file)
         applyLayout(
@@ -972,6 +1231,8 @@ export function useDojoWorkspace({
     readLayers,
     create,
     activate,
+    saveEntry,
+    saveDojo,
     transfer,
     modeSwitchDisabledReason,
     switchMode,

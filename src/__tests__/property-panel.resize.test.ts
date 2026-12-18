@@ -6,6 +6,10 @@ import StylePanel from "@/components/flow/panels/StylePanel.vue";
 import { getLogicFlowInstance } from "@/ts/useLogicFlow";
 import type { GraphNode, NodeProperties } from "@/ts/schema";
 
+vi.mock("@/utils/templateAuthoring", () => ({
+  templateAuthoringEnabled: true,
+}));
+
 vi.mock("@/ts/useLogicFlow", () => ({
   useLogicFlowScope: vi.fn(() => Symbol("property-panel-scope")),
   getLogicFlowInstance: vi.fn(() => ({

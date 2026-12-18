@@ -1,4 +1,5 @@
-import { reactive } from "vue";
+import { reactive, ref } from "vue";
+import type { GuideSettingsTarget } from "@/utils/guideLab/credentials";
 
 interface ToolbarDialogStateLike {
   showPreferences: boolean;
@@ -39,7 +40,14 @@ export function useToolbarDialogState(options: UseToolbarDialogStateOptions) {
     state.showFeedbackFormDialog = !state.showFeedbackFormDialog;
   };
 
+  const aiSettingsTarget = ref<GuideSettingsTarget>();
+  const openAISettings = (target: GuideSettingsTarget) => {
+    aiSettingsTarget.value = target;
+    state.showPreferences = true;
+  };
+
   const openPreferences = () => {
+    aiSettingsTarget.value = undefined;
     state.showPreferences = true;
   };
 
@@ -58,6 +66,8 @@ export function useToolbarDialogState(options: UseToolbarDialogStateOptions) {
     showUpdateLog,
     showFeedbackForm,
     openPreferences,
+    aiSettingsTarget,
+    openAISettings,
     applyWatermarkSettings,
   };
 }

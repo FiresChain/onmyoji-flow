@@ -103,4 +103,37 @@ describe("阵容树拖放顺序", () => {
     expect(result.source.entries).toEqual([]);
     expect(regular.entries).toHaveLength(1);
   });
+
+  it("跨画布移入翻牌时，原配装引用不会指向复制画布的同 ID 配置", () => {
+    const config = row("config", "config");
+    const ref = { entryId: config.id, slot: 1 };
+    const battle = { ...row("battle", "battle"), buildRefs: { "1": ref } };
+    const source = { ...emptyDojo(), entries: [config, battle] };
+    const target = { ...emptyDojo(), entries: [{ ...config }] };
+    const plan = planTeamTransfer(source, target, {
+      fromRoot: "source",
+      toRoot: "target",
+      entryId: battle.id,
+    })!;
+    const movedRef = plan.moving.buildRefs?.["1"];
+    expect(movedRef).toBeDefined();
+    expect(movedRef?.entryId).not.toBe(config.id);
+    expect(battle.buildRefs["1"]).toEqual(ref);
+    expect(plan.source.entries).toEqual([config]);
+  });
+
+  it("跨画布移入配置时，目标的悬空配装引用不会自动接到同 ID 的配置", () => {
+    const config = row("config", "config");
+    const ref = { entryId: config.id, slot: 1 };
+    const battle = { ...row("battle", "battle"), buildRefs: { "1": ref } };
+    const source = { ...emptyDojo(), entries: [config] };
+    const target = { ...emptyDojo(), entries: [battle] };
+    const plan = planTeamTransfer(source, target, {
+      fromRoot: "source",
+      toRoot: "target",
+      entryId: config.id,
+    })!;
+    expect(plan.moving.id).not.toBe(config.id);
+    expect(plan.destination.entries[0]).toBe(battle);
+  });
 });

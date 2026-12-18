@@ -1,10 +1,13 @@
 <script setup lang="ts">
 import { rememberCanvasSettings } from "@/ts/useCanvasSettings";
+import { cloneTemplateValue } from "@/utils/teamTemplate";
 import { createCanvasClipboard } from "@/utils/canvasClipboard";
 import Toolbar from "./components/Toolbar.vue";
 import ComponentsPanel from "./components/flow/ComponentsPanel.vue";
 import {
   computed,
+  provide,
+  defineAsyncComponent,
   nextTick,
   onMounted,
   onBeforeUnmount,
@@ -16,6 +19,7 @@ import {
   readTeamCodeClipboard,
 } from "@/utils/teamCodeClipboard";
 import {
+  Cpu,
   FolderOpened,
   Grid,
   CopyDocument,
@@ -42,6 +46,31 @@ import { restoreCanvasTransform } from "@/components/composables/useToolbarCanva
 import { useSafeI18n } from "@/ts/useSafeI18n";
 import { useGlobalMessage } from "@/ts/useGlobalMessage";
 
+import { getAssetDataSource } from "@/configs/assetCatalog";
+import type { GuideDraft } from "@/utils/guideLab/draft";
+import { createGuideProject } from "@/utils/guideLab/guideProject";
+import { buildDojoGraph } from "@/utils/dojoGraph";
+import { projectFromGuide } from "@/utils/dojoProject";
+import { appendGuideDraft } from "@/utils/guideLab/appendGuide";
+import { useWorkspaceEditors } from "@/components/composables/useWorkspaceEditors";
+import { focusImportedCards } from "@/components/composables/useToolbarImportExportCommands";
+import {
+  createGuideCredentials,
+  guideCredentialsKey,
+} from "@/utils/guideLab/credentials";
+provide(guideCredentialsKey, createGuideCredentials());
+const GuideAssistant = defineAsyncComponent(
+  () => import("./components/guideLab/GuideAssistant.vue"),
+);
+const DojoGuideEditor = defineAsyncComponent(
+  () => import("./components/templates/DojoGuideEditor.vue"),
+);
+const TeamEntryEditor = defineAsyncComponent(
+  () => import("./components/templates/TeamEntryEditor.vue"),
+);
+const heroNames = computed(() =>
+  getAssetDataSource("shikigami", "zh").map((item) => item.name),
+);
 const logicFlowScope = provideLogicFlowScope(createLogicFlowScope());
 const filesStore = useFilesStore();
 filesStore.bindLogicFlowScope(logicFlowScope);
@@ -58,6 +87,7 @@ const shelves = [
   { key: "teams", label: "阵容", icon: FolderOpened },
   { key: "components", label: "组件", icon: Grid },
   { key: "layers", label: "图层", icon: CopyDocument },
+  { key: "ai", label: "AI", icon: Cpu },
 ] as const;
 const sidebar = useWorkspaceSidebar();
 const {
@@ -70,8 +100,52 @@ const {
   split,
   splitting,
 } = sidebar;
+const aiMounted = ref(shelf.value === "ai");
+watch(shelf, (key) => {
+  if (key === "ai") aiMounted.value = true;
+});
+function openAI() {
+  if (location.hash === "#ai") sidebar.selectShelf("ai");
+}
+function addGuide(draft: GuideDraft, theme: string, original?: string) {
+  if (busy.value) throw new Error("导入中，请稍后重试");
+  const first = draft.matchups[0]?.condition;
+  const name =
+    draft.title ||
+    (draft.matchups.length === 1 &&
+    first &&
+    first !== "通用" &&
+    first.length < 24
+      ? first
+      : draft.matchups.length
+        ? "阵容攻略"
+        : draft.builds.length
+          ? "御魂配置"
+          : draft.onmyoji.length
+            ? "阴阳师技能"
+            : "阵容攻略");
+  const guide = createGuideProject({ ...draft, title: name }, theme);
+  const output = projectFromGuide(guide);
+  const { graph } = buildDojoGraph(output);
+  const paper = graph.nodes.find((n) => n.id.startsWith("linkedPaper_long_"));
+  const id = filesStore.addGraphTab(graph, name, output);
+  editors.rememberOriginal(original);
+  if (!drawer.value) sidebar.selectShelf("teams");
+  closePanels();
+  nextTick(() => {
+    const lf = getLogicFlowInstance(logicFlowScope);
+    if (!lf || filesStore.activeFileId !== id || !paper) return;
+    focusImportedCards(lf, {
+      left: 0,
+      top: 0,
+      right: paper.properties.style.width,
+      bottom: Math.min(1400, paper.properties.style.height),
+    });
+    filesStore.updateTab(id);
+  });
+}
 const pasteChoices = useTeamPasteChoices();
-let initializingWorkspace = true;
+const initializingWorkspace = ref(true);
 function closePanels() {
   panel.value = null;
   sidebar.closeDrawer();
@@ -80,6 +154,16 @@ watch(drawer, () => {
   panel.value = null;
 });
 
+const workspace = useDojoWorkspace({
+  store: filesStore,
+  scope: logicFlowScope,
+  pasteChoices,
+  showTree: () => {
+    if (!initializingWorkspace.value && shelf.value)
+      sidebar.selectShelf("teams");
+  },
+  focusCanvas: closePanels,
+});
 const {
   roots,
   project,
@@ -106,15 +190,17 @@ const {
   role,
   cancel,
   configure,
-} = useDojoWorkspace({
-  store: filesStore,
-  scope: logicFlowScope,
-  pasteChoices,
-  showTree: () => {
-    if (!initializingWorkspace && shelf.value) sidebar.selectShelf("teams");
-  },
-  focusCanvas: closePanels,
-});
+} = workspace;
+function appendGuide(draft: GuideDraft, original?: string) {
+  const previous = project.value;
+  workspace.saveDojo(previous, appendGuideDraft(previous, draft));
+  editors.rememberOriginal(original, true);
+  if (!drawer.value) sidebar.selectShelf("teams");
+  closePanels();
+}
+
+const editors = useWorkspaceEditors(workspace);
+const { selection: editing, error: editorError } = editors;
 watch(
   sidebarOpen,
   (open) => {
@@ -287,12 +373,12 @@ function onWorkspacePaste(event: ClipboardEvent) {
   void pasteInputs(filesStore.activeFileId, undefined, inputs);
 }
 
-onMounted(() => {
+onMounted(async () => {
   rememberCanvasSettings(logicFlowScope);
   // 初始化自动保存功能
-  filesStore.initializeWithPrompt();
+  await filesStore.initializeWithPrompt();
   if (!filesStore.visibleFiles.length) create(false);
-  initializingWorkspace = false;
+  initializingWorkspace.value = false;
   filesStore.setupAutoSave();
   // LogicFlow cancels these keydowns even when its own clipboard is empty.
   // Only the standalone editor takes over via native copy and paste events.
@@ -303,8 +389,13 @@ onMounted(() => {
     "ctrl+v",
   ]);
   document.addEventListener("paste", onWorkspacePaste);
+  openAI();
+  window.addEventListener("hashchange", openAI);
 });
-onBeforeUnmount(() => document.removeEventListener("paste", onWorkspacePaste));
+onBeforeUnmount(() => {
+  document.removeEventListener("paste", onWorkspacePaste);
+  window.removeEventListener("hashchange", openAI);
+});
 
 const tabOpened = new WeakSet<object>();
 // Import may replace both the file list and active ID in one tick. Render
@@ -317,7 +408,8 @@ watch(
     const tab = filesStore.getTab(id);
     if (!lf || !tab?.graphRawData) return;
     try {
-      const graph = normalizeGraphData(tab.graphRawData);
+      // Retain the saved artwork until the author explicitly edits its layout.
+      const graph = normalizeGraphData(cloneTemplateValue(tab.graphRawData));
       lf.render(graph);
       for (const node of graph.nodes) {
         if (node.zIndex !== undefined)
@@ -348,7 +440,9 @@ watch(
         }
       }
       tabOpened.add(tab);
+      filesStore.markCanvasRendered(id);
     } catch (error) {
+      filesStore.canvasRenderFailed();
       console.warn("渲染画布数据失败:", error);
       showMessage("error", "画布渲染失败，请检查文件内容");
     }
@@ -360,11 +454,21 @@ watch(
 <template>
   <div
     class="container onmyoji-flow-app"
-    :inert="busy || undefined"
-    :aria-busy="busy"
+    :inert="busy || initializingWorkspace || undefined"
+    :aria-busy="busy || initializingWorkspace"
   >
     <!-- 工具栏 -->
     <Toolbar ref="toolbar" @use-template="applyTemplate" />
+    <div v-if="filesStore.saveWarning" role="alert" class="workspace-warning">
+      {{ filesStore.saveWarning }}
+      <button
+        v-if="filesStore.hasSavedWorkspaceBackup"
+        type="button"
+        @click="filesStore.exportSavedWorkspace"
+      >
+        导出原存档
+      </button>
+    </div>
     <!-- 侧边栏和工作区 -->
     <div class="main-content" :class="panel" @keydown.esc="closePanels">
       <nav class="flow-rail" aria-label="侧栏">
@@ -427,6 +531,7 @@ watch(
               :selected-entry-id="selected"
               :busy="busy"
               @activate="activate"
+              @edit="editors.open"
               @transfer="transfer"
               @create="create"
               @rename="rename"
@@ -444,6 +549,15 @@ watch(
               <div v-for="(m, i) in failures" :key="i">{{ m }}</div>
             </details>
           </div>
+          <GuideAssistant
+            v-if="aiMounted"
+            v-show="shelf === 'ai'"
+            :heroes="heroNames"
+            :add-guide="addGuide"
+            :append-guide="project.layout === 'dojo' ? appendGuide : undefined"
+            @settings="toolbar?.openAISettings($event)"
+            :busy="busy"
+          />
           <ComponentsPanel
             managed-width
             v-show="shelf === 'components'"
@@ -506,7 +620,7 @@ watch(
             :has-legacy-cards="
               roots
                 .find((root) => root.id === filesStore.activeFileId)
-                ?.entries.some((e) => !e.managed)
+                ?.entries.some((e) => !e.managed && !e.focusItem)
             "
             :disabled="busy || !filesStore.activeFileId"
             @change="configure"
@@ -577,6 +691,23 @@ watch(
     @cancel="cancel"
   />
   <TeamPasteDialog :choices="pasteChoices" />
+  <DojoGuideEditor
+    v-if="editing?.kind === 'dojo'"
+    :project="editing.project"
+    :focus-item="editing.focusItem"
+    :focus-entry-id="editing.focusEntryId"
+    :original="editing.original"
+    :error="editorError"
+    @close="editors.close"
+    @apply="editors.applyDojo"
+  />
+  <TeamEntryEditor
+    v-else-if="editing?.kind === 'team'"
+    :entry="editing.entry"
+    :error="editorError"
+    @close="editors.close"
+    @apply="editors.applyTeam"
+  />
 </template>
 
 <style scoped>
@@ -604,6 +735,17 @@ watch(
   z-index: 1; /* 确保 Toolbar 在上层 */
 }
 
+.workspace-warning {
+  padding: 6px 12px;
+  color: #854d0e;
+  background: #fff7df;
+  font-size: 13px;
+}
+.workspace-warning button {
+  color: inherit;
+  text-decoration: underline;
+  margin-left: 8px;
+}
 .main-content {
   position: relative;
   z-index: 0;

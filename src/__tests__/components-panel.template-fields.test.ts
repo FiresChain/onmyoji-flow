@@ -14,6 +14,10 @@ vi.mock("@/configs/assetCatalog", () => ({
   getAssetDataSource: () => [],
 }));
 
+vi.mock("@/utils/templateAuthoring", () => ({
+  templateAuthoringEnabled: true,
+}));
+
 describe("阵容字段组件库", () => {
   let container: HTMLDivElement;
   let lf: LogicFlow;

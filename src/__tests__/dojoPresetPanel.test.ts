@@ -1,23 +1,25 @@
-import { ElButton, ElDialog, ElSwitch } from "element-plus";
-import {
-  DOMWrapper,
-  enableAutoUnmount,
-  flushPromises,
-  mount,
-} from "@vue/test-utils";
+import { ElSwitch } from "element-plus";
+import { enableAutoUnmount, mount } from "@vue/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import DojoPresetPanel from "@/components/flow/DojoPresetPanel.vue";
 import type { DojoEntry, DojoProject } from "@/types/dojo";
 import { emptyDojo, emptyRegular, restoreDojo } from "@/utils/dojoProject";
+import { createGuideProject } from "@/utils/guideLab/guideProject";
+import { newDojoEntry } from "@/utils/teamEntryEdit";
 
 enableAutoUnmount(afterEach);
+
+vi.mock("@/configs/assetCatalog", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/configs/assetCatalog")>()),
+  getAssetDataSource: () => [],
+}));
 
 vi.mock("@/utils/linkedTeamArt", () => ({
   linkedTeamTheme: () => ({ art: "" }),
 }));
 
-describe("道馆版式持久化", () => {
-  it("新建默认长图，旧项目保持分页，常规项目没有道馆版式", () => {
+describe("PVP 版式持久化", () => {
+  it("新建默认长图，旧项目保持分页，常规项目没有 PVP 版式", () => {
     const project = emptyDojo();
     expect(project.dojoLayout).toBe("long");
     expect(restoreDojo(JSON.parse(JSON.stringify(project)))?.dojoLayout).toBe(
@@ -44,20 +46,15 @@ describe("DojoPresetPanel", () => {
       props: { project, disabled: false },
       attachTo: document.body,
       global: {
-        components: { ElButton, ElDialog, ElSwitch },
+        components: { ElSwitch },
       },
     });
     const button = (label: string) =>
       wrapper.findAll("button").find((item) => item.text() === label)!;
-    const editCopy = async () => {
-      await button("编辑文案").trigger("click");
-      await flushPromises();
-      return new DOMWrapper(document.body).get('[role="dialog"]');
-    };
-    return { wrapper, button, editCopy };
+    return { wrapper, button };
   };
 
-  it("仅在道馆展示版式和文案按钮，恢复默认预设保留文案", async () => {
+  it("PVP 画布可切换版式，恢复默认预设保留文案", async () => {
     const project = {
       ...emptyDojo(),
       dojoLayout: undefined,
@@ -82,100 +79,116 @@ describe("DojoPresetPanel", () => {
     expect(button("竖版").attributes("aria-pressed")).toBe("true");
   });
 
-  const config: DojoEntry = {
-    id: "config",
-    role: "config",
-    title: "御魂配置",
-    source: {},
-  };
+  it("码内说明开关随攻略预设保存，保留其他规则", async () => {
+    const project = { ...emptyDojo(), entries: [battle] };
+    project.presentation.rules = { bounds: "full", hidden: ["skills"] };
+    const { wrapper, button } = render(project);
+    const selector = '[role="switch"][aria-label="显示码内说明"]';
+    expect(wrapper.get(selector).attributes("aria-checked")).toBe("true");
+    await wrapper.get(selector).trigger("click");
+    const updates = wrapper.emitted<[Partial<DojoProject>]>("change")!;
+    const hidden = restoreDojo({ ...project, ...updates[0][0] })!;
+    expect(hidden.presentation.rules).toEqual({
+      bounds: "full",
+      hidden: ["skills", "note"],
+    });
+    await wrapper.setProps({ project: hidden });
+    expect(wrapper.get(selector).attributes("aria-checked")).toBe("false");
+    await wrapper.get(selector).trigger("click");
+    expect(updates[1][0].presentation).toEqual(project.presentation);
+
+    await button("恢复默认").trigger("click");
+    expect(updates[2][0].presentation).toEqual(emptyDojo().presentation);
+    await wrapper.setProps({ project: emptyRegular() });
+    expect(wrapper.find(selector).exists()).toBe(false);
+  });
+
   const battle: DojoEntry = {
     id: "battle",
     role: "battle",
     title: "先手队",
     speed: "晴明 > 136",
     operation: "锁技能",
-    source: {},
+    source: newDojoEntry("battle", "先手队").source,
   };
-  const auto: DojoEntry = {
-    id: "auto",
-    role: "battle",
-    title: "中速队",
-    source: {},
-  };
-
-  it("一次保存标题、前言和翻牌文案，保留未经编辑的来源和默认值", async () => {
-    const { wrapper, editCopy } = render({
-      ...emptyDojo(),
-      entries: [config, battle, auto],
+  it("文字攻略和阵容码共用版式和主题，出图预设不重复提供攻略编辑入口", async () => {
+    const guide = createGuideProject(
+      {
+        title: "文字攻略",
+        matchups: [],
+        builds: [],
+        onmyoji: [{ name: "神乐", skills: ["疾风"], when: "" }],
+        unresolved: [],
+      },
+      "builtin-ink",
+    );
+    const project = { ...emptyDojo(), guide };
+    const { wrapper, button } = render(project);
+    await wrapper.setProps({
+      result: {
+        configs: [],
+        battles: [],
+        skills: [
+          { title: "神乐", members: [], speed: "", scene: "", operation: "" },
+        ],
+        warnings: [],
+        matched: 0,
+        total: 0,
+      },
     });
-    expect(wrapper.find("fieldset").exists()).toBe(false);
-    const dialog = await editCopy();
-    expect(dialog.findAll("legend").map((legend) => legend.text())).toEqual([
-      "先手队",
-      "中速队",
-    ]);
-    await dialog.get("input").setValue("  道馆翻牌攻略  ");
-    await dialog.get("textarea").setValue("按配置码调整");
-    const [first, second] = dialog.findAll("fieldset");
-    await first.get("input").setValue("先手");
-    await first.get("textarea").setValue("");
-    await first.get("button").trigger("click");
-    await second.get("input").setValue("中速");
-    expect(battle.speed).toBe("晴明 > 136");
-    expect(wrapper.emitted("change")).toBeUndefined();
+    expect(wrapper.get('[role="status"]').text()).toContain("1 项阴阳师技能");
+    const codeNote = '[role="switch"][aria-label="显示码内说明"]';
+    const qr = '[role="switch"][aria-label="显示阵容码"]';
+    const speed = '[role="switch"][aria-label="显示配速链"]';
+    expect(wrapper.find(codeNote).exists()).toBe(false);
+    expect(wrapper.find(qr).exists()).toBe(false);
+    expect(wrapper.find(speed).exists()).toBe(false);
+    expect(
+      wrapper.find('[role="switch"][aria-label="显示式神名称"]').exists(),
+    ).toBe(true);
 
-    await dialog.get(".el-button--primary").trigger("click");
-    const updates = wrapper.emitted<[Partial<DojoProject>]>("change")!;
-    expect(updates).toHaveLength(1);
-    const [patch] = updates[0];
-    expect(patch).toMatchObject({
-      title: "道馆翻牌攻略",
-      note: "按配置码调整",
-      entries: [
-        config,
-        { id: "battle", scene: "先手", operation: "" },
-        {
-          id: "auto",
-          scene: "中速",
-        },
-      ],
-    });
-    expect(patch.entries?.map(({ id }) => id)).toEqual([
-      "config",
-      "battle",
-      "auto",
+    await button("分页").trigger("click");
+    expect(button("编辑攻略")).toBeUndefined();
+    expect(button("编辑文案")).toBeUndefined();
+
+    await wrapper.setProps({ project: { ...project, entries: [battle] } });
+    expect(button("编辑攻略")).toBeUndefined();
+    expect(button("编辑文案")).toBeUndefined();
+    expect(wrapper.find(codeNote).exists()).toBe(true);
+    expect(wrapper.find(qr).exists()).toBe(true);
+    expect(wrapper.find(speed).exists()).toBe(true);
+    expect(wrapper.findAll(".themes")).toHaveLength(1);
+    const themes = wrapper.get('[aria-label="主题风格"]');
+    expect(
+      themes.get('[aria-label="花见春笺"]').attributes("aria-pressed"),
+    ).toBe("true");
+    await themes.get('[aria-label="云岫墨卷"]').trigger("click");
+    expect(wrapper.emitted("change")).toEqual([
+      [{ dojoLayout: "pages" }],
+      [expect.objectContaining({ theme: "builtin-ink" })],
     ]);
-    const originals = wrapper.props("project").entries;
-    expect(patch.entries?.[0]).toBe(originals[0]);
-    expect(patch.entries?.[1].source).toBe(originals[1].source);
-    expect(patch.entries?.[1].speed).toBeUndefined();
-    expect(patch.entries?.[2]).not.toHaveProperty("operation");
-    expect(patch.entries?.[2]).not.toHaveProperty("speed");
-    expect(document.querySelector('[role="dialog"]')).toBeNull();
   });
 
-  it("取消、项目替换和批量导入均丢弃当前文案草稿", async () => {
-    const project = { ...emptyDojo(), entries: [battle, auto] };
-    const { wrapper, editCopy } = render(project);
-    const initial = await editCopy();
-    await initial.get("input").setValue("取消编辑");
-    await initial.get(".el-dialog__footer .el-button").trigger("click");
-    expect(document.querySelector('[role="dialog"]')).toBeNull();
-
-    const original = await editCopy();
-    await original.get("input").setValue("旧草稿");
-    await wrapper.setProps({
-      project: { ...project, entries: [auto, battle] },
+  it("切换出图选项不提供文案表单，也不改写既有标题和对局内容", async () => {
+    const project = { ...emptyDojo(), title: "翻牌速查", entries: [battle] };
+    const { wrapper, button } = render(project);
+    expect(button("编辑文案")).toBeUndefined();
+    expect(
+      wrapper
+        .find('textarea, input[type="text"], [aria-haspopup="dialog"]')
+        .exists(),
+    ).toBe(false);
+    await button("分页").trigger("click");
+    await button("恢复默认").trigger("click");
+    const updates = wrapper.emitted<[Partial<DojoProject>]>("change")!;
+    expect(updates).toHaveLength(2);
+    for (const [patch] of updates) {
+      expect(patch).not.toHaveProperty("entries");
+      expect(patch).not.toHaveProperty("title");
+    }
+    expect(project.entries[0]).toMatchObject({
+      speed: "晴明 > 136",
+      operation: "锁技能",
     });
-    expect(document.querySelector('[role="dialog"]')).toBeNull();
-
-    const reordered = await editCopy();
-    expect(reordered.findAll("legend").map((legend) => legend.text())).toEqual([
-      "中速队",
-      "先手队",
-    ]);
-    await wrapper.setProps({ disabled: true });
-    expect(document.querySelector('[role="dialog"]')).toBeNull();
-    expect(wrapper.emitted("change")).toBeUndefined();
   });
 });
