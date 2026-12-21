@@ -3,7 +3,7 @@
   "version": "0.1.4",
   "description": "Onmyoji flow editor - standalone and embeddable component",
   "author": "fireschain",
-  "license": "MIT",
+  "license": "SEE LICENSE IN LICENSE",
   "type": "module",
   "main": "./dist/onmyoji-flow.umd.js",
   "module": "./dist/onmyoji-flow.es.js",

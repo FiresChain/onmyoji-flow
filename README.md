@@ -308,3 +308,9 @@ npm publish
 `build-pages.yml` is the only workflow now.
 It builds on `master` branch push and deploys `dist-app` to GitHub Pages automatically.
 In repository settings, set Pages source to `GitHub Actions`.
+
+## License
+
+The [MIT + NO CLAUDE License (MITNC-1.0)](./LICENSE) applies only to new, independently authored FiresChain code added after [this baseline](https://github.com/FiresChain/onmyoji-flow/tree/4c882e52d57c5bacf62e2b11e3cbc531b12c871f) and explicitly marked `SPDX-License-Identifier: LicenseRef-MITNC-1.0`. Section 2 applies to redistribution of that code.
+
+The existing codebase, including code inherited from yys-editor, is outside this change. Earlier MIT grants, including those for previously published npm versions, remain in effect. Third-party contributions, dependencies, game assets and data retain their respective terms.
