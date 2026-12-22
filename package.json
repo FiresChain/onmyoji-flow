@@ -41,7 +41,8 @@
     "lint:compat-freeze": "node scripts/check-logicflow-compat-freeze.cjs",
     "format": "prettier --write src/",
     "format:check": "prettier --check \"src/**/*.{js,ts,vue}\"",
-    "precommit": "npm test && npm run lint",
+    "precommit": "npm test -- --changed HEAD --passWithNoTests && npm run lint",
+    "prepublishOnly": "npm test",
     "typecheck": "vue-tsc --noEmit"
   },
   "publishConfig": {

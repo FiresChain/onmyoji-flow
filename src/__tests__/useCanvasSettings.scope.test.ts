@@ -8,14 +8,10 @@ import {
 } from "@/ts/useCanvasSettings";
 
 describe("useCanvasSettings scope isolation", () => {
-  it("shares the same refs within one scope", () => {
+  it("shares changes within one scope", () => {
     const scope = createLogicFlowScope();
     const settingsA = useCanvasSettings(scope);
     const settingsB = useCanvasSettings(scope);
-
-    expect(settingsA.selectionEnabled).toBe(settingsB.selectionEnabled);
-    expect(settingsA.snapGridEnabled).toBe(settingsB.snapGridEnabled);
-    expect(settingsA.snaplineEnabled).toBe(settingsB.snaplineEnabled);
 
     settingsA.selectionEnabled.value = false;
     settingsA.snapGridEnabled.value = false;

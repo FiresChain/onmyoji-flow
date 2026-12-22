@@ -81,38 +81,19 @@ describe("useToolbarRuleManagement", () => {
     vi.mocked(ElMessageBox.confirm).mockResolvedValue("confirm" as never);
   });
 
-  it("openRuleManager keeps reload + open behavior", () => {
-    const context = createContext();
-
-    context.composable.ruleManagerTab.value = "variables";
-    context.composable.ruleEditorVisible.value = true;
-    context.composable.ruleEditorDraft.value = {
-      id: "tmp",
-      condition: "false",
-      message: "tmp",
-    };
-
-    context.composable.openRuleManager();
-
-    expect(context.state.showRuleManagerDialog).toBe(true);
-    expect(context.composable.ruleManagerTab.value).toBe("rules");
-    expect(context.composable.ruleEditorVisible.value).toBe(false);
-    expect(context.composable.ruleEditorDraft.value).toBeNull();
-    expect(readSharedGroupRulesConfig).toHaveBeenCalled();
-  });
-
-  it("handleRuleBundleImport keeps import-and-normalize behavior", async () => {
+  it("previews normalized imported rules without applying them until confirmed", async () => {
     const context = createContext();
     const payload = {
       expressionRules: [
         {
-          id: "rule_imported",
+          id: " rule_imported ",
           condition: "count(ctx.team.shikigamis) > 0",
           message: "imported message",
           enabled: true,
           severity: "info",
           code: "IMPORTED",
         },
+        { id: "broken", condition: "", message: "missing condition" },
       ],
       ruleVariables: [
         {
@@ -134,31 +115,17 @@ describe("useToolbarRuleManagement", () => {
       target,
     } as unknown as Event);
 
-    expect(context.composable.ruleConfigDraft.value.expressionRules[0].id).toBe(
+    const draft = context.composable.ruleConfigDraft.value;
+    expect(draft.expressionRules.map(({ id }) => id)).toEqual([
       "rule_imported",
-    );
-    expect(context.composable.ruleConfigDraft.value.ruleVariables[0].key).toBe(
-      "new_var",
-    );
-    expect(context.showMessage).toHaveBeenCalledWith(
-      "success",
-      "规则变量已导入，请点击“应用并生效”",
-    );
+    ]);
+    expect(draft.ruleVariables).toEqual([{ key: "new_var", value: "x,y" }]);
+    expect(writeSharedGroupRulesConfig).not.toHaveBeenCalled();
     expect(target.value).toBe("");
-  });
-
-  it("applyRuleManagerConfig keeps apply-and-notify behavior", () => {
-    const context = createContext();
 
     context.composable.applyRuleManagerConfig();
 
-    expect(writeSharedGroupRulesConfig).toHaveBeenCalledWith(
-      context.composable.ruleConfigDraft.value,
-    );
-    expect(context.showMessage).toHaveBeenCalledWith(
-      "success",
-      "规则配置已生效",
-    );
+    expect(writeSharedGroupRulesConfig).toHaveBeenCalledWith(draft);
   });
 
   it("restoreDefaultRuleConfig keeps confirm-and-reset behavior", async () => {
@@ -193,6 +160,7 @@ describe("useToolbarRuleManagement", () => {
     expect(rules).toHaveLength(before + 1);
     expect(rules[before].message).toBe("新提示");
   });
+
   it("rule editor keeps validation before save behavior", () => {
     const context = createContext();
 
@@ -207,6 +175,10 @@ describe("useToolbarRuleManagement", () => {
 
     context.composable.saveRuleEditor();
 
+    expect(context.composable.ruleConfigDraft.value.expressionRules).toEqual(
+      createBaseConfig().expressionRules,
+    );
+    expect(context.composable.ruleEditorVisible.value).toBe(true);
     expect(context.showMessage).toHaveBeenCalledWith(
       "warning",
       "规则 ID、条件表达式、提示文案不能为空",

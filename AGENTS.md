@@ -78,17 +78,24 @@ For reviews:
 - AI 助手可输入原文和指令。草稿与攻略的阵容编辑窗口可填写对局适用条件、阵容名称和文字说明。配置页仍使用素材选择、开关和数值控件，搜索仅用于筛选，不把搜索词写成配置。
 - 新增入口时先检查已有的双击、右键菜单和属性栏操作，出图预设不再提供「编辑攻略」「编辑文案」或同类重复表单。
 
-## 6. Quality Gates
+## 6. 测试策略与发布检查
 
-Before marking a coding task as complete, run what is applicable:
+### 用例取舍
 
-1. `npm test`
-2. `npm run lint`
-3. `npm run typecheck` (if present; add when task includes tooling improvement)
-4. `npx prettier --check "src/**/*.{js,ts,vue}"`
-5. `npm run build:lib` for library-facing changes
+- 暂停新增低价值测试。先说清哪种真实回归会被发现，再检查已有覆盖。优先保护工作区保存与恢复、旧数据兼容、跨画布隔离、导入导出、公开接口和关键编辑操作。
+- 验证用户操作后的结果、可观察状态或数据契约。避免锁定 CSS 类名、DOM 层级、源码片段、私有方法调用顺序及无业务含义的像素值。布局可验证遮挡、裁切、顺序和内容完整性。
+- 避免在测试中重写被测算法、只验证模拟对象或重复已有静态检查。相同风险保留最有代表性的路径，保留有独立意义的边界、失败场景和历史回归。清理前确认被替代的保护仍在，不以用例数量、删减比例或覆盖率数字为目标。
 
-If any gate cannot run or fails due repo baseline issues, report it explicitly with reason and impact.
+### 日常修改
+
+- 按改动及直接受影响的调用方选择测试，例如 `npm test -- src/__tests__/useStore.test.ts src/__tests__/multi-instance-embed-isolation.test.ts`。可用 `npm test -- --changed HEAD` 辅助筛选，动态依赖、配置和跨模块流程需人工补齐。
+- 纯文档改动核对内容与命令。样式或文案调整优先在受影响的视口检查实际界面。按风险选择格式、lint、类型检查及相关构建。测试基础设施变更或影响范围无法可靠界定时运行全量测试。
+- 检查通过后，只有相关改动、失败或尚未验证的风险才需要重跑或扩大范围。报告实际验证范围、失败或未执行项及影响。
+
+### 发布前
+
+- 对最终待发布版本执行无文件或用例过滤的 `npm test`，以及 `npm run lint`、`npm run typecheck`、`npm run format:check`。按发布目标执行 `npm run build:pages`、`npm run build:app` 或 `npm run build:lib`。
+- Pages 工作流在构建前执行全量测试，npm 包在 `prepublishOnly` 执行全量测试。任一必要检查失败或未完成时暂停发布并说明原因。
 
 ## 7. Documentation Synchronization Rules
 

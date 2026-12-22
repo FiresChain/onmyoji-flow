@@ -5,6 +5,7 @@ import {
   deleteCustomAsset,
   listCustomAssets,
   subscribeCustomAssetStore,
+  type CustomAssetItem,
 } from "@/utils/customAssets";
 
 vi.mock("@/types/nodeTypes", () => ({
@@ -47,51 +48,46 @@ const createContext = (): ToolbarAssetTestContext => {
   };
 };
 
+const shikigamiAsset: CustomAssetItem = {
+  id: "a1",
+  name: "阿修罗",
+  avatar: "/a.png",
+  library: "shikigami",
+  __userAsset: true,
+  createdAt: "2026-01-01T00:00:00.000Z",
+};
+
 describe("useToolbarAssetManagement", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(listCustomAssets).mockImplementation((libraryId: string) => {
-      if (libraryId === "shikigami") {
-        return [
-          {
-            id: "a1",
-            name: "阿修罗",
-            avatar: "/a.png",
-            library: "shikigami",
-            __userAsset: true as const,
-            createdAt: "2026-01-01T00:00:00.000Z",
-          },
-        ];
-      }
-      return [];
-    });
+    vi.mocked(listCustomAssets).mockImplementation((library) =>
+      library === "shikigami" ? [shikigamiAsset] : [],
+    );
   });
 
-  it("mount/open/dispose keeps refresh+subscription orchestration behavior", () => {
+  it("shows saved assets and reflects changes made while the manager is mounted", () => {
     const unsubscribe = vi.fn();
-    let subscriber: (() => void) | null = null;
-    vi.mocked(subscribeCustomAssetStore).mockImplementation(
-      (callback: () => void) => {
-        subscriber = callback;
-        return unsubscribe;
-      },
+    vi.mocked(subscribeCustomAssetStore).mockReturnValue(unsubscribe);
+    const { composable, state } = createContext();
+    composable.mountAssetManagement();
+    composable.openAssetManager();
+    expect(state.showAssetManagerDialog).toBe(true);
+    expect(composable.getManagedAssets("shikigami")).toEqual([shikigamiAsset]);
+
+    const newAsset = { ...shikigamiAsset, id: "a2", name: "玉藻前" };
+    vi.mocked(listCustomAssets).mockImplementation((library) =>
+      library === "shikigami" ? [shikigamiAsset, newAsset] : [],
     );
+    const [onAssetStoreChange] = vi.mocked(subscribeCustomAssetStore).mock
+      .lastCall!;
+    onAssetStoreChange();
+    expect(composable.getManagedAssets("shikigami")).toEqual([
+      shikigamiAsset,
+      newAsset,
+    ]);
 
-    const context = createContext();
-
-    context.composable.mountAssetManagement();
-    expect(subscribeCustomAssetStore).toHaveBeenCalledTimes(1);
-    expect(context.composable.getManagedAssets("shikigami")).toHaveLength(1);
-
-    subscriber?.();
-    expect(listCustomAssets).toHaveBeenCalledTimes(4);
-
-    context.composable.openAssetManager();
-    expect(context.state.showAssetManagerDialog).toBe(true);
-    expect(listCustomAssets).toHaveBeenCalledTimes(6);
-
-    context.composable.disposeAssetManagement();
-    expect(unsubscribe).toHaveBeenCalledTimes(1);
+    composable.disposeAssetManagement();
+    expect(unsubscribe).toHaveBeenCalledOnce();
   });
 
   it("handleAssetManagerUpload keeps upload-success behavior", async () => {
@@ -131,20 +127,22 @@ describe("useToolbarAssetManagement", () => {
     expect(target.value).toBe("");
   });
 
-  it("removeManagedAsset keeps delete+refresh behavior", () => {
-    const context = createContext();
-    const targetAsset = {
-      id: "y1",
-      name: "破势",
-      avatar: "/y.png",
-      library: "yuhun",
-      __userAsset: true as const,
-      createdAt: "2026-01-01T00:00:00.000Z",
-    };
+  it("removes the selected asset while keeping other assets visible", () => {
+    const otherAsset = { ...shikigamiAsset, id: "a2", name: "玉藻前" };
+    let library = [shikigamiAsset, otherAsset];
+    vi.mocked(listCustomAssets).mockImplementation((id) =>
+      id === "shikigami" ? library : [],
+    );
+    vi.mocked(deleteCustomAsset).mockImplementation((id, item) => {
+      expect(id).toBe("shikigami");
+      expect(item).toEqual(shikigamiAsset);
+      library = [otherAsset];
+    });
+    const { composable } = createContext();
+    composable.openAssetManager();
 
-    context.composable.removeManagedAsset("yuhun", targetAsset);
+    composable.removeManagedAsset("shikigami", shikigamiAsset);
 
-    expect(deleteCustomAsset).toHaveBeenCalledWith("yuhun", targetAsset);
-    expect(listCustomAssets).toHaveBeenCalledWith("yuhun");
+    expect(composable.getManagedAssets("shikigami")).toEqual([otherAsset]);
   });
 });

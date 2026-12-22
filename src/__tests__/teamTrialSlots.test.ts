@@ -67,7 +67,6 @@ describe("trial slot navigation", () => {
       );
       expect(button("team").attributes("tabindex")).toBe("0");
       expect(button(0).get("img").attributes("src")).toBe(onmyojiAvatar);
-      expect(button(0).find(".team-slot-number").exists()).toBe(false);
       expect(button(1).get("img").attributes("src")).toBe(spiritAvatar);
       expect(button(1).attributes("aria-label")).toContain(
         "1号位，须佐之男，伤害输出",
@@ -133,32 +132,24 @@ describe("trial slot fields", () => {
         ],
       },
     });
-    expect(
-      wrapper
-        .findAll("section")
-        .map((section) => section.attributes("aria-label")),
-    ).toEqual(["御魂", "主属性", "指标与门槛", "隐藏或缺失字段"]);
     expect(wrapper.get('[data-field-id="suit"] img').attributes("src")).toBe(
       "/assets/yuhun.png",
     );
     expect(
       wrapper.get('[data-field-id="stat-1"]').attributes("aria-pressed"),
     ).toBe("true");
-    expect(
-      wrapper
-        .findAll('[data-field-id="stat-1"] .field-stat')
-        .map((entry) => entry.text()),
-    ).toEqual(["2 号位攻·速", "4 号位攻", "6 号位暴·暴伤"]);
-    expect(wrapper.get(".linked-caption").text()).toContain(
-      "一处改动同步 5 位",
-    );
+    const stats = wrapper.get('[data-field-id="stat-1"]').text();
+    for (const value of ["2 号位攻·速", "4 号位攻", "6 号位暴·暴伤"]) {
+      expect(stats).toContain(value);
+    }
+    expect(wrapper.text()).toContain("一处改动同步 5 位");
     expect(wrapper.get('[data-field-id="stat-2"]').text()).toContain(
       "主属性 攻/攻/暴伤",
     );
-    expect(wrapper.get('[data-field-id="metric"] .field-value').text()).toBe(
+    expect(wrapper.get('[data-field-id="metric"]').text()).toContain(
       "输出 ≥2.1w",
     );
-    expect(wrapper.get('[data-field-id="metric"] .field-hint').text()).toBe(
+    expect(wrapper.get('[data-field-id="metric"]').text()).toContain(
       "见全队要点",
     );
     expect(wrapper.find('[data-field-id="condition"]').exists()).toBe(false);
@@ -198,13 +189,11 @@ describe("trial slot fields", () => {
         ],
       },
     });
-    expect(wrapper.get('[data-field-id="icon-1"] .field-label').text()).toBe(
-      "4件套",
-    );
-    expect(wrapper.get('[data-field-id="icon-3"] .field-label').text()).toBe(
+    expect(wrapper.get('[data-field-id="icon-1"]').text()).toContain("4件套");
+    expect(wrapper.get('[data-field-id="icon-3"]').text()).toContain(
       "御魂图标 3",
     );
-    expect(wrapper.get('[data-field-id="text"] .field-hint').text()).toBe(
+    expect(wrapper.get('[data-field-id="text"]').text()).toContain(
       "2件套 · 鬼灵歌伎",
     );
     const disclosure = wrapper.get(
@@ -222,9 +211,7 @@ describe("trial slot fields", () => {
     await disclosure.trigger("click");
     await wrapper.setProps({ selectedId: "icon-2" });
     expect(disclosure.attributes("aria-expanded")).toBe("true");
-    expect(wrapper.get('[data-field-id="icon-2"] .field-label').text()).toBe(
-      "2件套",
-    );
+    expect(wrapper.get('[data-field-id="icon-2"]').text()).toContain("2件套");
     wrapper.unmount();
   });
 

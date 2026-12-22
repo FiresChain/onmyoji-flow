@@ -50,11 +50,10 @@ describe("asset image CORS loading", () => {
       },
     });
 
-    const thumbnail = wrapper.get("img.selector-image-frame");
+    const thumbnail = wrapper.get("img");
     expect(thumbnail.attributes("crossorigin")).toBe("anonymous");
     expect(thumbnail.attributes("src")).toBe(
       "https://onmyoji-assets.fireschain.org/assets/Shikigami/ssr/604.png",
     );
-    expect(wrapper.find('[style*="background-image"]').exists()).toBe(false);
   });
 });

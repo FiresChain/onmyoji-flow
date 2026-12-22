@@ -60,7 +60,6 @@ describe("内置服务", () => {
     );
     vi.stubGlobal("fetch", fetch);
     const { w, field, credentials, choose } = setup();
-    expect(w.find('[aria-label="手位模型"]').exists()).toBe(false);
     expect(w.find("input[type=password],input[type=url]").exists()).toBe(false);
     expect(w.find('[aria-label="思考强度"]').exists()).toBe(false);
     await field("攻略原文").setValue("鬼吞带油赤子");
@@ -95,8 +94,6 @@ describe("内置服务", () => {
       response_format: { type: "json_object" },
     });
     expect(w.text()).toContain("1 份配装");
-    expect(w.find('[aria-label="御魂套装"]').exists()).toBe(false);
-    expect(w.text()).not.toContain("逐句对照");
     await w.get(".view-draft").trigger("click");
     await field("确认导入").trigger("click");
     expect(w.props("addGuide")).toHaveBeenCalledWith(

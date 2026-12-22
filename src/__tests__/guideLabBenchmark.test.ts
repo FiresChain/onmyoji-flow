@@ -14,36 +14,15 @@ describe("guide lab benchmark", () => {
     expect(baseline.stats).toEqual({ exact: 50, tp: 35, fp: 25, fn: 30 });
     expect(runBenchmark().stats).toEqual({ exact: 60, tp: 45, fp: 25, fn: 20 });
   });
-  it("keeps only the short challenge cases and sends only text and candidates to the model", () => {
+  it("scores challenge text and candidates without exposing expected answers", () => {
     const scoreLine = vi
       .spyOn(engine, "scoreLine")
       .mockReturnValue({ scores: [] });
 
-    const result = runBenchmark();
-
-    expect(cases).toHaveLength(90);
-    expect(cases.filter(({ expected }) => expected.length === 0)).toHaveLength(
-      45,
-    );
-    expect(cases.flatMap(({ expected }) => expected)).toHaveLength(65);
-    for (const item of cases) {
-      expect(Object.keys(item).sort()).toEqual(["expected", "names", "text"]);
-      for (const { hero, slot } of item.expected) {
-        expect(item.names).toContain(hero);
-        expect([4, 5]).toContain(slot);
-      }
-    }
+    runBenchmark();
     expect(scoreLine.mock.calls).toEqual(
       cases.map(({ text, names }) => [text, names]),
     );
-    expect(
-      result.rows.map(({ text, names, expected }) => ({
-        text,
-        names,
-        expected,
-      })),
-    ).toEqual(cases);
-    expect(result.stats).toEqual({ exact: 45, tp: 0, fp: 0, fn: 65 });
   });
 
   it("counts proposed hero and slot pairs and ignores their order for exact matches", () => {

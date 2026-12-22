@@ -26,7 +26,5 @@ describe("selector item key", () => {
     const keyB = buildSelectorItemKey(itemB, 1, config);
 
     expect(keyA).not.toBe(keyB);
-    expect(keyA.startsWith("fallback:")).toBe(true);
-    expect(keyB.startsWith("fallback:")).toBe(true);
   });
 });

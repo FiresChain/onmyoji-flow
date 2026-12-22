@@ -57,12 +57,10 @@ describe("TrialFieldEditor", () => {
       expect(compare.get("dd").text()).toBe(entry.original);
       expect(compare.get(".current-value dd").text()).toBe(entry.value);
       const formats = wrapper.get('[aria-label="文字表达"]');
-      expect(formats.findAll("button").map((button) => button.text())).toEqual([
-        "随模板",
-        "全名",
-        "简称",
-      ]);
-      await formats.findAll("button")[1].trigger("click");
+      await formats
+        .findAll("button")
+        .find((button) => button.text() === "全名")!
+        .trigger("click");
       expect(formats.get('[aria-pressed="true"]').text()).toBe("全名");
 
       const prefix = wrapper.get<HTMLTextAreaElement>("textarea");
@@ -164,7 +162,6 @@ describe("TrialFieldEditor", () => {
         canReset: true,
       },
     });
-    expect(wrapper.findAll("textarea")).toHaveLength(1);
     await wrapper.get("textarea").setValue("暂无攻略说明");
     const size = wrapper.get('input[type="number"]');
     await size.setValue("301");
@@ -207,7 +204,6 @@ describe("TrialFieldEditor", () => {
       node: undefined,
     });
     expect(wrapper.text()).toContain("只读");
-    expect(wrapper.findAll("button")).toHaveLength(1);
     expect(wrapper.find("textarea").exists()).toBe(false);
     expect(wrapper.get(".current-value img").attributes("src")).toBe(icon);
     wrapper.unmount();

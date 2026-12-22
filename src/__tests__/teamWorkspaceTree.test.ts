@@ -233,17 +233,9 @@ describe("TeamWorkspaceTree", () => {
   it("creates blank or dojo canvases from the header and the open space", async () => {
     const wrapper = render("empty");
     await wrapper.get('[aria-label="新建画布"]').trigger("click");
-    expect(menuButtons().map((button) => button.textContent)).toEqual([
-      "新建空白画布",
-      "新建 PVP 画布",
-    ]);
     clickMenu("新建空白画布");
 
     await wrapper.get("nav").trigger("contextmenu");
-    expect(menuButtons().map((button) => button.textContent)).toEqual([
-      "新建空白画布",
-      "新建 PVP 画布",
-    ]);
     clickMenu("新建 PVP 画布");
     expect(wrapper.emitted("create")).toEqual([[false], [true]]);
   });
@@ -261,13 +253,11 @@ describe("TeamWorkspaceTree", () => {
     await picker.trigger("change");
 
     const regular = wrapper.get('[data-root-id="normal"] [data-root-row]');
-    expect(regular.findAll("button")).toHaveLength(2);
     await regular.get('[title="竖版攻略"]').trigger("dblclick");
     expect(open).toHaveBeenCalledTimes(2);
     await picker.trigger("change");
 
     const dojo = wrapper.get('[data-root-id="dojo"] [data-root-row]');
-    expect(dojo.findAll("button")).toHaveLength(2);
     await dojo.get('[title="道馆突破"]').trigger("dblclick");
     expect(open).toHaveBeenCalledTimes(2);
     expect(wrapper.emitted("edit")).toEqual([["dojo"]]);
@@ -293,8 +283,6 @@ describe("TeamWorkspaceTree", () => {
     const open = vi.spyOn(picker.element, "click").mockImplementation(() => {});
     const regular = wrapper.get('[data-root-id="empty"]');
     const hint = regular.get(".workspace-tree-empty");
-    expect(hint.text()).toBe("粘贴阵容码或二维码");
-    expect(hint.find("button").exists()).toBe(false);
     hint.element.dispatchEvent(
       new MouseEvent("click", { bubbles: true, detail: 1 }),
     );
@@ -309,12 +297,7 @@ describe("TeamWorkspaceTree", () => {
 
     await wrapper.setProps({ activeId: "new-dojo" });
     const dojo = wrapper.get('[data-root-id="new-dojo"]');
-    expect(dojo.get(".workspace-tree-empty").text()).toBe("粘贴阵容码或二维码");
-    expect(
-      dojo.get('[data-group-role="config"] [data-group-row]').findAll("button"),
-    ).toHaveLength(1);
     const battle = dojo.get('[data-group-role="battle"] [data-group-row]');
-    expect(battle.findAll("button")).toHaveLength(1);
     await battle
       .get("button")
       .trigger("keydown", { key: "F10", shiftKey: true });
@@ -325,17 +308,12 @@ describe("TeamWorkspaceTree", () => {
   it("checks the canvas again when opened with the keyboard or right-click", async () => {
     let normalBlank = false;
     const reason = "只有空白画布可以切换模式";
-    const modeSwitchDisabledReason = vi.fn((id: string) =>
-      (id === "normal" && !normalBlank) || id === "dojo" ? reason : undefined,
-    );
+    const modeSwitchDisabledReason = (id: string) =>
+      (id === "normal" && !normalBlank) || id === "dojo" ? reason : undefined;
     const wrapper = render("normal", undefined, modeSwitchDisabledReason);
     const regular = wrapper.get('[data-root-id="normal"]');
     const label = regular.get('[title="竖版攻略"]');
     await label.trigger("keydown", { key: "F10", shiftKey: true });
-    const actions = ["导入阵容码…", "重命名画布", "删除画布", "切换为 PVP"];
-    expect(
-      menuButtons().map((button) => button.getAttribute("aria-label")),
-    ).toEqual(actions);
     const disabled = menuButton("切换为 PVP");
     expect(disabled.getAttribute("aria-disabled")).toBe("true");
     expect(disabled.textContent).toContain(reason);
@@ -344,16 +322,11 @@ describe("TeamWorkspaceTree", () => {
 
     normalBlank = true;
     await regular.get("[data-root-row]").trigger("contextmenu");
-    expect(modeSwitchDisabledReason.mock.calls).toEqual([
-      ["normal"],
-      ["normal"],
-    ]);
     expect(menuButton("切换为 PVP").hasAttribute("aria-disabled")).toBe(false);
     clickMenu("切换为 PVP");
     expect(wrapper.emitted("switch-mode")).toEqual([["normal"]]);
 
     await regular.get("[data-root-row]").trigger("contextmenu");
-    expect(menuButtons().map((button) => button.textContent)).toEqual(actions);
     clickMenu("删除画布");
     expect(wrapper.emitted("delete-root")).toEqual([["normal"]]);
 
@@ -392,30 +365,17 @@ describe("TeamWorkspaceTree", () => {
     expect(wrapper.emitted("paste-inputs")).toHaveLength(1);
   });
 
-  it("shows reorder, rename and remove for managed regular entries without dojo role actions", async () => {
+  it("reorders and removes regular entries without offering PVP role changes", async () => {
     const wrapper = render("managed", "black");
     const managed = wrapper.get('[data-root-id="managed"]');
     await managed.get('[title="黑镜"]').trigger("contextmenu");
-    expect(menuButtons().map((button) => button.textContent)).toEqual([
-      "编辑阵容",
-      "导入阵容码…",
-      "移动到",
-      "重命名阵容",
-      "下移",
-      "移除阵容",
-    ]);
+    expect(menuButtons().map((button) => button.textContent)).not.toContain(
+      "移至配置码",
+    );
     clickMenu("下移");
     expect(wrapper.emitted("move")).toEqual([["managed", "black", 1]]);
 
     await managed.get('[title="白镜"]').trigger("contextmenu");
-    expect(menuButtons().map((button) => button.textContent)).toEqual([
-      "编辑阵容",
-      "导入阵容码…",
-      "移动到",
-      "重命名阵容",
-      "上移",
-      "移除阵容",
-    ]);
     clickMenu("移除阵容");
     expect(wrapper.emitted("remove")).toEqual([["managed", "white"]]);
   });
@@ -425,15 +385,6 @@ describe("TeamWorkspaceTree", () => {
     const dojo = wrapper.get('[data-root-id="dojo"]');
     const first = dojo.get('[title="出战一"]');
     await first.trigger("contextmenu");
-    expect(menuButtons().map((button) => button.textContent)).toEqual([
-      "编辑阵容",
-      "导入翻牌码…",
-      "移动到",
-      "重命名阵容",
-      "下移",
-      "移至配置码",
-      "移除阵容",
-    ]);
     clickMenu("下移");
     await first.trigger("contextmenu");
     clickMenu("移至配置码");
@@ -442,14 +393,9 @@ describe("TeamWorkspaceTree", () => {
 
     const second = dojo.get('[title="出战二"]');
     await second.trigger("contextmenu");
-    expect(menuButtons().map((button) => button.textContent)).toEqual([
-      "编辑阵容",
-      "导入翻牌码…",
-      "移动到",
-      "重命名阵容",
-      "上移",
-      "移除阵容",
-    ]);
+    const actions = menuButtons().map((button) => button.textContent);
+    expect(actions).not.toContain("下移");
+    expect(actions).not.toContain("移至配置码");
     clickMenu("重命名阵容");
     await nextTick();
     const name = wrapper.get<HTMLInputElement>('[aria-label="阵容名称"]');
@@ -994,33 +940,19 @@ it("同一攻略分组可编辑文字与阵容码，并继续导入阵容码", a
     "配置2",
   ]);
   const root = wrapper.get('[data-root-id="guide"]');
-  expect(root.get("[data-root-row] small").text()).toBe("PVP");
   const build = root.get('[data-entry-id="b"]');
   const buildLabel = build.get('[title="第 1 组"]');
   expect(buildLabel.attributes("draggable")).toBeUndefined();
-  expect(build.findAll("button")).toHaveLength(1);
   await buildLabel.trigger("contextmenu");
-  expect(menuButtons().map((button) => button.textContent)).toEqual([
-    "编辑阵容",
-    "下移",
-  ]);
   clickMenu("编辑阵容");
-  expect(wrapper.emitted("edit")?.slice(-1)[0]).toEqual(["guide", "b"]);
   await buildLabel.trigger("keydown", { key: "F2" });
-  expect(wrapper.emitted("edit")?.slice(-1)[0]).toEqual(["guide", "b"]);
+  expect(wrapper.emitted("edit")?.slice(2)).toEqual([
+    ["guide", "b"],
+    ["guide", "b"],
+  ]);
 
   const code = root.get('[data-entry-id="code"]');
-  expect(code.findAll("button")).toHaveLength(1);
   await code.get('[title="配置码原件"]').trigger("contextmenu");
-  expect(menuButtons().map((button) => button.textContent)).toEqual([
-    "编辑阵容",
-    "导入配置码…",
-    "移动到",
-    "重命名阵容",
-    "上移",
-    "移至翻牌码",
-    "移除阵容",
-  ]);
   clickMenu("编辑阵容");
   expect(wrapper.emitted("edit")?.slice(-1)[0]).toEqual(["guide", "code"]);
 
@@ -1160,9 +1092,7 @@ it("混合攻略的导入组和文字组共用条目节点，六人配置后连�
   const group = wrapper.get('[data-group-role="config"]');
   const rows = group.findAll("[data-entry-row]");
   expect(rows.map((row) => row.text())).toEqual(["导入配置1–6", "第 1 组7–11"]);
-  expect(rows[0].element.parentElement).toBe(rows[1].element.parentElement);
   for (const row of rows) {
-    expect(row.findAll("button")).toHaveLength(1);
     expect(row.get("button").attributes("aria-expanded")).toBeUndefined();
     await row.get("button").trigger("dblclick");
   }

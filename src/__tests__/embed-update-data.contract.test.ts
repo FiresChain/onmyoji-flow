@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
-import { defineComponent, h } from "vue";
-import { mount } from "@vue/test-utils";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { defineComponent } from "vue";
+import { enableAutoUnmount, mount } from "@vue/test-utils";
 import YysEditorEmbed, { type GraphData } from "@/YysEditorEmbed.vue";
 
 vi.mock("@/configs/assetCatalog", () => ({
@@ -11,168 +11,44 @@ vi.mock("@/configs/assetCatalog", () => ({
     () => "https://assets.example/assets/catalog.json",
   ),
 }));
-import flowEditorSource from "@/components/flow/FlowEditor.vue?raw";
-import flowEditorRuntimeSource from "@/components/flow/composables/useFlowEditorRuntime.ts?raw";
 
-const normalizeQuoteStyle = (text: string) => text.replace(/['"]/g, '"');
+const Editor = defineComponent({
+  name: "FlowEditor",
+  props: {
+    showPropertyPanel: Boolean,
+    configSnapGridEnabled: Boolean,
+    configSnaplineEnabled: Boolean,
+    configKeyboardEnabled: Boolean,
+  },
+  emits: ["graph-data-change"],
+  setup(_, { expose }) {
+    expose({ resizeCanvas: () => {} });
+    return () => null;
+  },
+});
 
-const expectContainsIgnoringQuoteStyle = (source: string, snippet: string) => {
-  expect(normalizeQuoteStyle(source)).toContain(normalizeQuoteStyle(snippet));
-};
-
-const createFlowEditorStub = (payload: GraphData) =>
-  defineComponent({
-    name: "FlowEditor",
+function mountEmbed() {
+  const wrapper = mount(YysEditorEmbed, {
     props: {
-      showPropertyPanel: {
-        type: Boolean,
-        default: true,
-      },
-      height: {
-        type: String,
-        default: "100%",
-      },
-      enableLabel: {
-        type: Boolean,
-        default: false,
-      },
-      configSnapGridEnabled: {
-        type: Boolean,
-        default: true,
-      },
-      configSnaplineEnabled: {
-        type: Boolean,
-        default: true,
-      },
-      configKeyboardEnabled: {
-        type: Boolean,
-        default: true,
-      },
+      mode: "edit",
+      showToolbar: false,
+      showComponentPanel: false,
     },
-    emits: ["graph-data-change"],
-    setup(props, { emit, expose }) {
-      expose({
-        resizeCanvas: () => {},
-        getGraphData: () => payload,
-        setGraphData: () => {},
-      });
-      return () =>
-        h(
-          "button",
-          {
-            class: "flow-editor-stub",
-            "data-show-property-panel": String(props.showPropertyPanel),
-            "data-config-snap-grid-enabled": String(
-              props.configSnapGridEnabled,
-            ),
-            "data-config-snapline-enabled": String(props.configSnaplineEnabled),
-            "data-config-keyboard-enabled": String(props.configKeyboardEnabled),
-            onClick: () => emit("graph-data-change", payload),
-          },
-          "emit-graph-data-change",
-        );
+    global: {
+      stubs: {
+        FlowEditor: Editor,
+        Toolbar: true,
+        ComponentsPanel: true,
+        DialogManager: true,
+      },
     },
   });
+  return { wrapper, editor: wrapper.getComponent(Editor) };
+}
 
-const createFlowEditorMultiChangeStub = (payloads: GraphData[]) =>
-  defineComponent({
-    name: "FlowEditor",
-    props: {
-      showPropertyPanel: {
-        type: Boolean,
-        default: true,
-      },
-      height: {
-        type: String,
-        default: "100%",
-      },
-      enableLabel: {
-        type: Boolean,
-        default: false,
-      },
-      configSnapGridEnabled: {
-        type: Boolean,
-        default: true,
-      },
-      configSnaplineEnabled: {
-        type: Boolean,
-        default: true,
-      },
-      configKeyboardEnabled: {
-        type: Boolean,
-        default: true,
-      },
-    },
-    emits: ["graph-data-change"],
-    setup(props, { emit, expose }) {
-      expose({
-        resizeCanvas: () => {},
-        getGraphData: () =>
-          payloads[payloads.length - 1] ?? { nodes: [], edges: [] },
-        setGraphData: () => {},
-      });
-      return () =>
-        h(
-          "div",
-          {
-            class: "flow-editor-multi-stub",
-            "data-show-property-panel": String(props.showPropertyPanel),
-            "data-config-snap-grid-enabled": String(
-              props.configSnapGridEnabled,
-            ),
-            "data-config-snapline-enabled": String(props.configSnaplineEnabled),
-            "data-config-keyboard-enabled": String(props.configKeyboardEnabled),
-          },
-          payloads.map((payload, index) =>
-            h(
-              "button",
-              {
-                class: `flow-editor-stub-${index}`,
-                onClick: () => emit("graph-data-change", payload),
-              },
-              `emit-graph-data-change-${index}`,
-            ),
-          ),
-        );
-    },
-  });
-
+enableAutoUnmount(afterEach);
 describe("YysEditorEmbed update:data contract", () => {
-  it("emits update:data in edit mode when FlowEditor reports graph data change", async () => {
-    const payload: GraphData = {
-      nodes: [
-        {
-          id: "node-1",
-          type: "rect",
-          x: 120,
-          y: 240,
-        },
-      ],
-      edges: [],
-    };
-
-    const wrapper = mount(YysEditorEmbed, {
-      props: {
-        mode: "edit",
-        showToolbar: false,
-        showComponentPanel: false,
-      },
-      global: {
-        stubs: {
-          FlowEditor: createFlowEditorStub(payload),
-          Toolbar: true,
-          ComponentsPanel: true,
-          DialogManager: true,
-        },
-      },
-    });
-
-    await wrapper.find(".flow-editor-stub").trigger("click");
-
-    expect(wrapper.emitted("update:data")).toEqual([[payload]]);
-  });
-
-  it("forwards every graph-data-change emission in edit mode without dropping events", async () => {
+  it("forwards every graph-data-change emission in edit mode without dropping events", () => {
     const payloads: GraphData[] = [
       {
         nodes: [{ id: "node-drop-path", type: "rect", x: 100, y: 120 }],
@@ -203,150 +79,28 @@ describe("YysEditorEmbed update:data contract", () => {
       },
     ];
 
-    const wrapper = mount(YysEditorEmbed, {
-      props: {
-        mode: "edit",
-        showToolbar: false,
-        showComponentPanel: false,
-      },
-      global: {
-        stubs: {
-          FlowEditor: createFlowEditorMultiChangeStub(payloads),
-          Toolbar: true,
-          ComponentsPanel: true,
-          DialogManager: true,
-        },
-      },
-    });
-
-    await wrapper.find(".flow-editor-stub-0").trigger("click");
-    await wrapper.find(".flow-editor-stub-1").trigger("click");
-    await wrapper.find(".flow-editor-stub-2").trigger("click");
-
+    const { wrapper, editor } = mountEmbed();
+    for (const payload of payloads) {
+      editor.vm.$emit("graph-data-change", payload);
+    }
     expect(wrapper.emitted("update:data")).toEqual(
       payloads.map((payload) => [payload]),
     );
   });
 
-  it("keeps FlowEditor runtime wiring for initialization and core mutation event paths", () => {
-    const flowEditorRequiredSnippets = [
-      "useFlowEditorRuntime",
-      "mountFlowEditorRuntime({",
-      "configSnapGridEnabled?: boolean;",
-      "configSnaplineEnabled?: boolean;",
-      "configKeyboardEnabled?: boolean;",
-      "() => props.configSnapGridEnabled",
-      "() => props.configSnaplineEnabled",
-      "() => props.configKeyboardEnabled",
-    ];
-    flowEditorRequiredSnippets.forEach((snippet) => {
-      expect(flowEditorSource).toContain(snippet);
-    });
-
-    const runtimeRequiredSnippets = [
-      "lf.value = new LogicFlow({",
-      "setLogicFlowInstance(lfInstance, logicFlowScope);",
-      "lfInstance.on(EventType.NODE_ADD",
-      "lfInstance.on('node:dnd-add'",
-      "lfInstance.on(EventType.NODE_PROPERTIES_CHANGE",
-      "lfInstance.on(EventType.NODE_PROPERTIES_DELETE",
-      "lfInstance.on(EventType.NODE_DROP",
-      "lfInstance.on(EventType.TEXT_UPDATE",
-      "lfInstance.on(EventType.LABEL_UPDATE",
-      "lfInstance.on(EventType.EDGE_ADD",
-      "lfInstance.on(EventType.EDGE_DELETE",
-      "lfInstance.on(EventType.EDGE_ADJUST",
-      "lfInstance.on(EventType.EDGE_EXCHANGE_NODE",
-      "lfInstance.on(EventType.HISTORY_CHANGE",
-    ];
-    runtimeRequiredSnippets.forEach((snippet) => {
-      expectContainsIgnoringQuoteStyle(flowEditorRuntimeSource, snippet);
-    });
-  });
-
-  it("applies showPropertyPanel and config(grid/snapline/keyboard) in edit mode", async () => {
-    const payload: GraphData = {
-      nodes: [
-        {
-          id: "node-legacy",
-          type: "rect",
-          x: 10,
-          y: 20,
-        },
-      ],
-      edges: [],
-    };
-
-    const wrapper = mount(YysEditorEmbed, {
-      props: {
-        mode: "edit",
-        showToolbar: false,
-        showComponentPanel: false,
-        showPropertyPanel: false,
-        config: {
-          grid: false,
-          snapline: false,
-          keyboard: false,
-        },
-      },
-      global: {
-        stubs: {
-          FlowEditor: createFlowEditorStub(payload),
-          Toolbar: true,
-          ComponentsPanel: true,
-          DialogManager: true,
-        },
-      },
-    });
-
-    expect(wrapper.find(".flow-editor-stub").exists()).toBe(true);
-    expect(
-      wrapper.find(".flow-editor-stub").attributes("data-show-property-panel"),
-    ).toBe("false");
-    expect(
-      wrapper
-        .find(".flow-editor-stub")
-        .attributes("data-config-snap-grid-enabled"),
-    ).toBe("false");
-    expect(
-      wrapper
-        .find(".flow-editor-stub")
-        .attributes("data-config-snapline-enabled"),
-    ).toBe("false");
-    expect(
-      wrapper
-        .find(".flow-editor-stub")
-        .attributes("data-config-keyboard-enabled"),
-    ).toBe("false");
-
-    await wrapper.find(".flow-editor-stub").trigger("click");
-    expect(wrapper.emitted("update:data")).toEqual([[payload]]);
-
-    await wrapper.setProps({
-      showPropertyPanel: true,
-      config: {
-        grid: true,
-        snapline: true,
-        keyboard: true,
-      },
-    });
-    expect(
-      wrapper.find(".flow-editor-stub").attributes("data-show-property-panel"),
-    ).toBe("true");
-    expect(
-      wrapper
-        .find(".flow-editor-stub")
-        .attributes("data-config-snap-grid-enabled"),
-    ).toBe("true");
-    expect(
-      wrapper
-        .find(".flow-editor-stub")
-        .attributes("data-config-snapline-enabled"),
-    ).toBe("true");
-    expect(
-      wrapper
-        .find(".flow-editor-stub")
-        .attributes("data-config-keyboard-enabled"),
-    ).toBe("true");
+  it("updates the property panel, grid, snapline and keyboard when the host changes settings", async () => {
+    const { wrapper, editor } = mountEmbed();
+    for (const enabled of [false, true]) {
+      await wrapper.setProps({
+        showPropertyPanel: enabled,
+        config: { grid: enabled, snapline: !enabled, keyboard: enabled },
+      });
+      expect(editor.props()).toMatchObject({
+        showPropertyPanel: enabled,
+        configSnapGridEnabled: enabled,
+        configSnaplineEnabled: !enabled,
+        configKeyboardEnabled: enabled,
+      });
+    }
   });
 });

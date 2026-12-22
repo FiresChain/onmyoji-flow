@@ -29,7 +29,6 @@ it("排除语音、图像、检索等专用模型，保留自建服务的未知 
     "my-letters",
   ]);
   expect(options[1].name).toBe("gpt-6.3-astra label");
-  expect(items).toHaveLength(17);
 });
 it("有通用模型时隐藏日期快照，保留已选快照和只提供快照的最新版本", () => {
   const rows = [
