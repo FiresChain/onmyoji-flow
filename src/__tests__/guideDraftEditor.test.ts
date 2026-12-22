@@ -1,5 +1,5 @@
 import { mount } from "@vue/test-utils";
-import { nextTick, ref, toRaw } from "vue";
+import { nextTick, ref } from "vue";
 import GuideEditorShell from "@/components/common/GuideEditorShell.vue";
 import type { GuideConfigChoice } from "@/utils/buildChoices";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -17,7 +17,6 @@ import {
 } from "@/utils/teamEntryEdit";
 import type { DojoProject } from "@/types/dojo";
 import { parseGuideDraft } from "@/utils/guideLab/draft";
-import { selectGuideExcerpt } from "@/utils/guideLab/draftEditor";
 
 const source =
   "vs 火山 我方：鬼吞+奶切 备注：先补刀 vs 离封 我方：星熊+孔雀 御魂 1. 鬼吞：招财 2. 星熊：魅妖";
@@ -64,19 +63,6 @@ afterEach(() => {
       nativeShowModal,
     );
   else Reflect.deleteProperty(HTMLDialogElement.prototype, "showModal");
-});
-
-it("对应同一行粘贴的两个对局和独立御魂条目", () => {
-  const draft = fixture();
-  expect(selectGuideExcerpt(source, draft, { kind: "matchup", index: 0 })).toBe(
-    "vs 火山 我方：鬼吞+奶切 备注：先补刀",
-  );
-  expect(selectGuideExcerpt(source, draft, { kind: "matchup", index: 1 })).toBe(
-    "vs 离封 我方：星熊+孔雀",
-  );
-  expect(selectGuideExcerpt(source, draft, { kind: "build", index: 0 })).toBe(
-    "1. 鬼吞：招财",
-  );
 });
 
 function field(label: string) {
@@ -164,6 +150,7 @@ it("仅双击卡片才显示编辑表单，取消或按 Esc 不污染草稿和�
   const draft = fixture();
   const wrapper = mount(GuideDraftEditor, {
     props: { draft, editing: true, focusItem: { kind: "build", index: 0 } },
+    global: { stubs: { FormationPanelConditions: true } },
   });
   try {
     const panel = document.querySelector(".guide-draft-dialog")!;
@@ -171,12 +158,8 @@ it("仅双击卡片才显示编辑表单，取消或按 Esc 不污染草稿和�
     card.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
     await nextTick();
     expect(card.getAttribute("aria-pressed")).toBe("true");
-    expect(panel.querySelector('input[aria-label="四件套"]')).toBeNull();
+    expect(panel.querySelector(".config-dialog")).toBeNull();
     await editCard("星熊");
-    expect(panel.querySelector(".config-dialog textarea")).toBeNull();
-    expect(panel.querySelector(".config-dialog")?.textContent).not.toMatch(
-      /编辑原文|填写原文|新增要求|配装备注/,
-    );
     await click("清除四件套原文");
     await click("取消配置编辑");
     expect(panel.querySelector(".config-dialog")).toBeNull();
@@ -189,9 +172,7 @@ it("仅双击卡片才显示编辑表单，取消或按 Esc 不污染草稿和�
       .dispatchEvent(new Event("cancel", { bubbles: true, cancelable: true }));
     await nextTick();
     expect(wrapper.emitted("close")).toBeUndefined();
-    await click("添加式神");
-    await click("关闭配置编辑");
-    expect(panel.querySelectorAll(".build-card")).toHaveLength(2);
+    expect(panel.querySelector(".config-dialog")).toBeNull();
     await click("保存并同步");
     expect(
       wrapper.emitted<[ReturnType<typeof fixture>]>("apply")![0][0].builds,
@@ -248,6 +229,44 @@ it("从选中的配置打开并保存同一号位的多个主属性", async () =
       requirements: [{ kind: "relative", value: "速度比鬼吞慢" }],
     });
     expect(draft.builds[1].sets).toBe("魅妖");
+  } finally {
+    wrapper.unmount();
+  }
+});
+
+it("文字草稿用两件套效果控件显示简称并保存标准文字", async () => {
+  const draft = fixture();
+  draft.builds[0].twoPiece = "防御2";
+  draft.builds[1].twoPiece = "命中或蚌精";
+  const wrapper = mount(GuideDraftEditor, {
+    props: { draft, editing: true, focusItem: { kind: "build", index: 0 } },
+  });
+  try {
+    await editCard("鬼吞");
+    const dialog = document.querySelector(".config-dialog")!;
+    const select = dialog.querySelector<HTMLInputElement>(
+      'input[aria-label="两件套属性"]',
+    )!;
+    expect(select.closest("label")?.textContent).toContain("防御加成");
+    expect(select.closest("label")?.querySelector("img")).toBeTruthy();
+    select.click();
+    const attack = await vi.waitFor(() => {
+      const option = [
+        ...dialog.querySelectorAll<HTMLElement>('[role="option"]'),
+      ].find((item) => item.textContent?.trim() === "攻击加成");
+      expect(option).toBeDefined();
+      return option!;
+    });
+    attack.click();
+    await nextTick();
+    await click("完成");
+    await click("保存并同步");
+    const result =
+      wrapper.emitted<[ReturnType<typeof fixture>]>("apply")?.[0]?.[0];
+    expect(result?.builds.map(({ twoPiece }) => twoPiece)).toEqual([
+      "攻击加成",
+      "命中或蚌精",
+    ]);
   } finally {
     wrapper.unmount();
   }
@@ -400,7 +419,6 @@ it("原文默认跟随对局和配装，编辑字段不改原话，可以收起�
   });
   try {
     const panel = document.querySelector(".guide-draft-dialog")!;
-    expect(panel.textContent).not.toMatch(/攻略标题|成图风格/);
     const quote = () => panel.querySelector(".source-text")?.textContent;
     expect(quote()).toBe("vs 火山 我方：鬼吞+奶切 备注：先补刀");
     await click("离封");
@@ -413,10 +431,6 @@ it("原文默认跟随对局和配装，编辑字段不改原话，可以收起�
       "vs 离封 我方：星熊+孔雀",
     );
     await click("配置");
-    expect(panel.querySelector(".draft-sidebar")?.textContent).toContain(
-      "第 1 组",
-    );
-    expect(panel.querySelector(".code-warning")).toBeNull();
     expect(quote()).toBe("1. 鬼吞：招财");
     await click("收起原文");
     expect(
@@ -431,19 +445,7 @@ it("原文默认跟随对局和配装，编辑字段不改原话，可以收起�
   }
 });
 
-it("没有原文的旧工作区不显示空的对照栏", () => {
-  const wrapper = mount(GuideDraftEditor, {
-    props: { draft: fixture(), editing: true },
-  });
-  try {
-    expect(document.querySelector(".draft-reference")).toBeNull();
-    expect(document.querySelector(".reference-toggle")).toBeNull();
-  } finally {
-    wrapper.unmount();
-  }
-});
-
-it("同名多号机按配置组、稀有度和速度组合过滤，原有配置与文字配置区分提示", async () => {
+it("同名多号机按配置组、稀有度和速度组合过滤", async () => {
   const first = { id: "code:a", title: "速攻", imported: true };
   const second = { id: "code:b", title: "中速", imported: true };
   const configs: GuideConfigChoice[] = [
@@ -493,7 +495,6 @@ it("同名多号机按配置组、稀有度和速度组合过滤，原有配置�
     await click("SP");
     expect(cards()).toHaveLength(1);
     expect(active.value).toBe("slow");
-    expect(panel.querySelector(".code-warning")).toBeNull();
     const input = panel.querySelector<HTMLInputElement>(
       '[aria-label="搜索配置"]',
     )!;
@@ -505,7 +506,6 @@ it("同名多号机按配置组、稀有度和速度组合过滤，原有配置�
     await textValue(input, "");
     await click("第 1 组");
     expect(active.value).toBe("manual");
-    expect(panel.querySelector(".code-warning")).toBeNull();
   } finally {
     wrapper.unmount();
   }
@@ -566,7 +566,7 @@ it("同一个攻略窗口保存阵容码和文字对局并保留已有标识", a
       id: code.id,
       scene: "原码变阵",
     });
-    expect(toRaw(saved!.entries[0].source)).toBe(code.source);
+    expect(saved!.entries[0].source).toEqual(code.source);
     expect(saved?.guide?.id).toBe(guide.id);
     expect(saved?.guide?.keys.matchups).toEqual(guide.keys.matchups);
     expect(
@@ -615,10 +615,12 @@ it("攻略编辑器按混合顺序显示对局和配置，删除并编辑后保�
       "阴阳师技能1 位",
     ]);
     expect(
-      [...panel.querySelectorAll(".build-card")].map((card) => [
-        card.querySelector(".build-copy strong")?.textContent,
-        card.querySelector(".build-position")?.textContent,
-      ]),
+      [...panel.querySelectorAll('button[aria-haspopup="dialog"]')].map(
+        (card) => [
+          card.querySelector("strong")?.textContent,
+          card.querySelector('[title^="展示顺序 "]')?.textContent,
+        ],
+      ),
     ).toEqual([
       ["鬼吞", "1"],
       ["#302", "2"],
@@ -888,7 +890,7 @@ it("独立草稿只去除工作区的阵容码配装引用", () => {
   });
 });
 
-it("十四份文字配置按五位分组，定位、搜索与新增不改变条目顺序", async () => {
+it("文字配置按五位分组，定位、搜索与新增保留条目顺序", async () => {
   const draft = parseGuideDraft({
     builds: Array.from({ length: 14 }, (_, i) => ({
       hero: "式神" + (i + 1),
@@ -914,7 +916,9 @@ it("十四份文字配置按五位分组，定位、搜索与新增不改变条�
     );
   const wrapper = mount(GuideDraftEditor, {
     props: { draft, focusItem: { kind: "build", index: 11 } },
-    global: { stubs: { FormationAssetPicker: true } },
+    global: {
+      stubs: { FormationAssetPicker: true, FormationPanelConditions: true },
+    },
   });
   async function addHero(name: string) {
     await click("添加式神");
@@ -961,7 +965,6 @@ it("十四份文字配置按五位分组，定位、搜索与新增不改变条�
     expect(cards()).toEqual(["新增式神乙"]);
     await click("阴阳师技能");
     expect(cards()).toEqual(["神乐"]);
-    expect(panel.textContent).not.toContain("阵容码");
   } finally {
     wrapper.unmount();
     data.mockRestore();

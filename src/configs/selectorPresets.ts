@@ -1,5 +1,6 @@
 import type { GroupConfig, SelectorConfig } from "@/types/selector";
 import type { AssetLibraryId } from "@/types/assets";
+import { twoPieceAssets } from "@/utils/yuhunEffects";
 import { getAssetDataSource } from "@/configs/assetCatalog";
 import {
   normalizeAssetLibraryIdWithFallback,
@@ -107,11 +108,13 @@ const buildYuhunPreset = (
   localeInput: unknown,
   t?: TranslateFn,
 ): SelectorConfig => {
-  const dataSource = getAssetDataSource("yuhun", localeInput) as Array<
-    Record<string, any>
-  >;
+  const dataSource = [
+    ...getAssetDataSource("yuhun", localeInput),
+    ...twoPieceAssets,
+  ];
   const groups = buildGroupsFromField(dataSource, "type", {
     order: [
+      "team-code-two-piece-effect",
       "attack",
       "Crit",
       "Health",
@@ -122,6 +125,7 @@ const buildYuhunPreset = (
       "CritDamage",
     ],
     labelMap: {
+      "team-code-two-piece-effect": "两件套效果",
       attack: translate(t, "selector.group.yuhun.attack", "攻击类"),
       Crit: translate(t, "selector.group.yuhun.Crit", "暴击类"),
       Health: translate(t, "selector.group.yuhun.Health", "生命类"),
@@ -136,6 +140,7 @@ const buildYuhunPreset = (
     title: translate(t, "selector.title.yuhun", "请选择御魂"),
     dataSource,
     groupField: "type",
+    searchFields: ["name", "shortName"],
     groups: [createAllGroup(t), ...groups],
     itemRender: {
       imageField: "avatar",

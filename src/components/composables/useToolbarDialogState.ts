@@ -1,6 +1,8 @@
 import { reactive, ref } from "vue";
 import type { GuideSettingsTarget } from "@/utils/guideLab/credentials";
 
+export type WatermarkSource = "custom" | "author";
+
 interface ToolbarDialogStateLike {
   showPreferences: boolean;
   showUpdateLogDialog: boolean;
@@ -22,7 +24,10 @@ export function useToolbarDialogState(options: UseToolbarDialogStateOptions) {
       : fallback;
   }
 
+  const source: WatermarkSource =
+    localStorage.getItem("watermark.source") === "author" ? "author" : "custom";
   const watermark = reactive({
+    source,
     text: localStorage.getItem("watermark.text") ?? "",
     fontSize: readNumber("fontSize", 30, 10, 100),
     color:
@@ -52,6 +57,7 @@ export function useToolbarDialogState(options: UseToolbarDialogStateOptions) {
   };
 
   const applyWatermarkSettings = () => {
+    localStorage.setItem("watermark.source", watermark.source);
     localStorage.setItem("watermark.text", watermark.text);
     localStorage.setItem("watermark.fontSize", String(watermark.fontSize));
     localStorage.setItem("watermark.color", watermark.color);

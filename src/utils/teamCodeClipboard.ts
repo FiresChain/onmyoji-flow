@@ -18,23 +18,18 @@ export function pastedTeamInputs(data: DataTransfer): (string | File)[] {
     : pastedTeamImages(data);
 }
 
-// Called only by an explicit clipboard button click. A copied web image may
-// also include unrelated text, so only prefer text if it is a team code.
-export async function readTeamCodeClipboard(): Promise<string | File[]> {
+async function readClipboardItems() {
   if (!navigator.clipboard?.read) {
     throw new Error("浏览器不支持读取剪贴板，请直接粘贴截图或选择图片");
   }
-  let items: ClipboardItem[];
   try {
-    items = await navigator.clipboard.read();
+    return await navigator.clipboard.read();
   } catch {
     throw new Error("无法读取剪贴板，请直接粘贴截图或选择图片");
   }
-  for (const item of items) {
-    if (!item.types.includes("text/plain")) continue;
-    const text = (await (await item.getType("text/plain")).text()).trim();
-    if (text.startsWith("#TA#") && text.length > 4) return text;
-  }
+}
+
+async function clipboardImages(items: ClipboardItem[]) {
   const files: File[] = [];
   for (const item of items) {
     const type = item.types.find((t) => t.startsWith("image/"));
@@ -42,6 +37,24 @@ export async function readTeamCodeClipboard(): Promise<string | File[]> {
     const blob = await item.getType(type);
     files.push(new File([blob], `剪贴板图片 ${files.length + 1}`, { type }));
   }
+  return files;
+}
+
+// An explicit cover replacement never reads other clipboard formats or
+// interprets the selected image as a team code.
+export async function readClipboardImages() {
+  return clipboardImages(await readClipboardItems());
+}
+
+// A copied web image may also include unrelated text. Only prefer a team code.
+export async function readTeamCodeClipboard(): Promise<string | File[]> {
+  const items = await readClipboardItems();
+  for (const item of items) {
+    if (!item.types.includes("text/plain")) continue;
+    const text = (await (await item.getType("text/plain")).text()).trim();
+    if (text.startsWith("#TA#") && text.length > 4) return text;
+  }
+  const files = await clipboardImages(items);
   if (!files.length) throw new Error("剪贴板中没有阵容码或二维码图片");
   return files;
 }

@@ -268,7 +268,7 @@ const codeConfigs = computed(() => {
         name: asset?.name || (id ? "#" + id : "选择式神"),
         avatar: asset?.avatar,
         rarity: asset?.library === "shikigami" ? asset.rarity : undefined,
-        suitAvatar: configured?.suitAvatar,
+        suits: configured?.suits,
         summary: configured?.summary ?? "",
       });
     }

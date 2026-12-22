@@ -137,6 +137,9 @@ export function useToolbarWorkspaceCommands(
                   }
                 : { entries: [], guide: undefined }),
               origin: undefined,
+              prefaceHeight: undefined,
+              longTextHeights: undefined,
+              longBodyHeights: undefined,
               title: "",
               note: "",
             };

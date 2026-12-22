@@ -58,12 +58,15 @@ describe("useToolbarCanvasRefresh", () => {
     });
 
     refreshLogicFlowCanvas();
-    expect(logicFlowInstance.clearData).not.toHaveBeenCalled();
+    vi.runAllTimers();
 
-    vi.advanceTimersByTime(100);
-
-    expect(logicFlowInstance.clearData).toHaveBeenCalledTimes(1);
-    expect(logicFlowInstance.render).toHaveBeenCalledTimes(1);
+    expect(logicFlowInstance.render).toHaveBeenCalledWith(
+      expect.objectContaining({
+        nodes: expect.arrayContaining([
+          { id: "node-a", type: "rect", zIndex: 12 },
+        ]),
+      }),
+    );
     expect(nodeModelA.setZIndex).toHaveBeenCalledWith(12);
     expect(nodeModelB.setZIndex).toHaveBeenCalledWith(3);
     expect(logicFlowInstance.zoom).toHaveBeenCalledWith(1.5);
@@ -99,13 +102,17 @@ describe("useToolbarCanvasRefresh", () => {
     });
 
     refreshLogicFlowCanvas();
-    vi.advanceTimersByTime(100);
+    vi.runAllTimers();
 
-    expect(logicFlowInstance.clearData).toHaveBeenCalledTimes(1);
-    expect(logicFlowInstance.render).toHaveBeenCalledTimes(1);
+    expect(logicFlowInstance.render).toHaveBeenCalledWith(
+      expect.objectContaining({
+        nodes: [expect.objectContaining({ id: "node-a" })],
+      }),
+    );
     expect(nodeModel.setZIndex).not.toHaveBeenCalled();
     expect(logicFlowInstance.zoom).not.toHaveBeenCalled();
   });
+
   it("never clears a different tab when a scheduled refresh runs late", () => {
     const lf = { clearData: vi.fn(), render: vi.fn() };
     vi.mocked(getLogicFlowInstance).mockReturnValue(lf as never);

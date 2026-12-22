@@ -50,8 +50,8 @@
             type="button"
             :title="t('flowEditor.controls.undo')"
             :aria-label="t('flowEditor.controls.undo')"
-            :disabled="!canUndo"
-            @click="lf?.undo()"
+            :disabled="!(historyControls?.canUndo ?? canUndo)"
+            @click="historyControls ? historyControls.undo() : lf?.undo()"
           >
             <RefreshLeft aria-hidden="true" />
           </button>
@@ -60,8 +60,8 @@
             type="button"
             :title="t('flowEditor.controls.redo')"
             :aria-label="t('flowEditor.controls.redo')"
-            :disabled="!canRedo"
-            @click="lf?.redo()"
+            :disabled="!(historyControls?.canRedo ?? canRedo)"
+            @click="historyControls ? historyControls.redo() : lf?.redo()"
           >
             <RefreshRight aria-hidden="true" />
           </button>
@@ -164,8 +164,8 @@
             {{ t("flowEditor.problems.tab") }}
             <span
               class="problems-badge"
-              :class="{ 'has-warnings': groupRuleWarnings.length > 0 }"
-              >{{ groupRuleWarnings.length }}</span
+              :class="{ 'has-warnings': problemCount > 0 }"
+              >{{ problemCount }}</span
             >
           </button>
           <TeamCardActions
@@ -177,17 +177,42 @@
         </div>
         <div v-if="problemsPanelOpen" class="problems-panel">
           <div class="problems-header">
-            <span>{{ t("flowEditor.problems.header") }}</span>
+            <span>{{
+              t(
+                textOverflows?.length
+                  ? "flowEditor.problems.canvas"
+                  : "flowEditor.problems.header",
+              )
+            }}</span>
             <span>{{
               t("flowEditor.problems.count", {
-                count: groupRuleWarnings.length,
+                count: problemCount,
               })
             }}</span>
           </div>
-          <div v-if="!groupRuleWarnings.length" class="problems-empty">
+          <div v-if="!problemCount" class="problems-empty">
             {{ t("flowEditor.problems.empty") }}
           </div>
           <div v-else class="problems-list">
+            <button
+              v-for="issue in textOverflows"
+              :key="'overflow-' + issue.id"
+              type="button"
+              class="problem-item"
+              @click="inspectOverflow(issue.id)"
+            >
+              <span class="problem-severity">{{
+                t("flowEditor.problems.text")
+              }}</span>
+              <span class="problem-content">
+                <span class="problem-message">{{
+                  t("flowEditor.problems.clipped", {
+                    name: issue.name || t("flowEditor.problems.text"),
+                  })
+                }}</span>
+                <span class="problem-meta">{{ issue.excerpt }}</span>
+              </span>
+            </button>
             <button
               v-for="(warning, index) in groupRuleWarnings"
               :key="warning.id || `${warning.groupId}-${warning.code}-${index}`"
@@ -210,14 +235,16 @@
         </div>
       </div>
     </div>
-    <!-- 右侧属性面板 -->
-    <PropertyPanel
-      v-if="showPropertyPanel"
-      :height="height"
-      :node="selectedNode"
-      :preview-team-template="previewTeamTemplate"
-      :lf="lf"
-    />
+    <div v-if="showPropertyPanel" class="property-dock">
+      <slot name="property-toggle" />
+      <!-- 右侧属性面板 -->
+      <PropertyPanel
+        :height="height"
+        :node="selectedNode"
+        :preview-team-template="previewTeamTemplate"
+        :lf="lf"
+      />
+    </div>
   </div>
 </template>
 
@@ -272,6 +299,8 @@ import {
   useCanvasSettings,
 } from "@/ts/useCanvasSettings";
 import { useSafeI18n } from "@/ts/useSafeI18n";
+import type { WorkspaceHistoryControls } from "@/components/composables/useWorkspaceHistory";
+import type { LongTextOverflow } from "@/utils/longSectionCanvas";
 
 const MOVE_STEP = 2;
 const MOVE_STEP_LARGE = 10;
@@ -286,6 +315,8 @@ const props = withDefaults(
     configSnaplineEnabled?: boolean;
     configKeyboardEnabled?: boolean;
     canvasSettingsInToolbar?: boolean;
+    historyControls?: WorkspaceHistoryControls;
+    textOverflows?: LongTextOverflow[];
   }>(),
   {
     enableLabel: false,
@@ -297,6 +328,7 @@ const props = withDefaults(
 );
 const emit = defineEmits<{
   "graph-data-change": [data: GraphData];
+  "inspect-overflow": [id: string];
 }>();
 
 const flowHostRef = ref<HTMLElement | null>(null);
@@ -316,6 +348,13 @@ const selectedNode = ref<any>(null);
 const arrangePanelOpen = ref(false);
 const arrangeToggleRef = ref<HTMLButtonElement | null>(null);
 const problemsPanelOpen = ref(false);
+const problemCount = computed(
+  () => groupRuleWarnings.value.length + (props.textOverflows?.length ?? 0),
+);
+function inspectOverflow(id: string) {
+  problemsPanelOpen.value = false;
+  emit("inspect-overflow", id);
+}
 const zoomPercent = ref(100);
 const canUndo = ref(false);
 const canRedo = ref(false);
@@ -995,6 +1034,9 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
+.property-dock {
+  display: contents;
+}
 .editor-layout {
   display: flex;
   height: 100%;

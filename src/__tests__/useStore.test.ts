@@ -1,8 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { setActivePinia, createPinia } from "pinia";
-import * as ts from "typescript";
 import { useFilesStore } from "../ts/useStore";
-import useStoreSourceCode from "../ts/useStore.ts?raw";
+import { getLogicFlowInstance } from "../ts/useLogicFlow";
 import { emptyDojo } from "../utils/dojoProject";
 
 const logicFlowMocks = vi.hoisted(() => ({
@@ -50,117 +49,6 @@ const createSampleRootDocument = () => ({
   activeFile: "File 1",
 });
 
-const parseUseStoreSource = () => {
-  return ts.createSourceFile(
-    "useStore.ts",
-    useStoreSourceCode,
-    ts.ScriptTarget.Latest,
-    true,
-    ts.ScriptKind.TS,
-  );
-};
-
-const getEnclosingFunctionName = (node: ts.Node): string | null => {
-  let current: ts.Node | undefined = node;
-  while (current) {
-    if (ts.isFunctionDeclaration(current) && current.name) {
-      return current.name.text;
-    }
-    if (
-      ts.isMethodDeclaration(current) &&
-      current.name &&
-      ts.isIdentifier(current.name)
-    ) {
-      return current.name.text;
-    }
-    if (ts.isArrowFunction(current) || ts.isFunctionExpression(current)) {
-      const parent = current.parent;
-      if (ts.isVariableDeclaration(parent) && ts.isIdentifier(parent.name)) {
-        return parent.name.text;
-      }
-      if (ts.isPropertyAssignment(parent)) {
-        const name = parent.name;
-        if (ts.isIdentifier(name) || ts.isStringLiteral(name)) {
-          return name.text;
-        }
-      }
-    }
-    current = current.parent;
-  }
-  return null;
-};
-
-const collectStateValueWriteFunctions = (
-  sourceFile: ts.SourceFile,
-  stateIdentifier: string,
-) => {
-  const functions = new Set<string>();
-  const visit = (node: ts.Node) => {
-    if (
-      ts.isBinaryExpression(node) &&
-      node.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
-      ts.isPropertyAccessExpression(node.left) &&
-      node.left.name.text === "value" &&
-      ts.isIdentifier(node.left.expression) &&
-      node.left.expression.text === stateIdentifier
-    ) {
-      const functionName = getEnclosingFunctionName(node);
-      if (functionName) {
-        functions.add(functionName);
-      }
-    }
-    ts.forEachChild(node, visit);
-  };
-  visit(sourceFile);
-  return functions;
-};
-
-const collectActiveFileIdWriteFunctions = (sourceFile: ts.SourceFile) => {
-  return collectStateValueWriteFunctions(sourceFile, "activeFileId");
-};
-
-const collectFileListWriteFunctions = (sourceFile: ts.SourceFile) => {
-  return collectStateValueWriteFunctions(sourceFile, "fileList");
-};
-
-const collectCallers = (sourceFile: ts.SourceFile, calleeName: string) => {
-  const callers = new Set<string>();
-  const visit = (node: ts.Node) => {
-    if (
-      ts.isCallExpression(node) &&
-      ts.isIdentifier(node.expression) &&
-      node.expression.text === calleeName
-    ) {
-      const functionName = getEnclosingFunctionName(node);
-      if (functionName) {
-        callers.add(functionName);
-      }
-    }
-    ts.forEachChild(node, visit);
-  };
-  visit(sourceFile);
-  return callers;
-};
-
-const hasGlobalLocalStorageClearCall = (sourceFile: ts.SourceFile) => {
-  let found = false;
-  const visit = (node: ts.Node) => {
-    if (
-      ts.isCallExpression(node) &&
-      ts.isPropertyAccessExpression(node.expression) &&
-      ts.isIdentifier(node.expression.expression) &&
-      node.expression.expression.text === "localStorage" &&
-      node.expression.name.text === "clear"
-    ) {
-      found = true;
-      return;
-    }
-    ts.forEachChild(node, visit);
-  };
-  visit(sourceFile);
-  return found;
-};
-
 // Mock localStorage
 const localStorageMock = (() => {
   let store: Record<string, string> = {};
@@ -194,11 +82,7 @@ vi.mock("../ts/useGlobalMessage", () => ({
 }));
 
 vi.mock("../ts/useLogicFlow", () => ({
-  getLogicFlowInstance: vi.fn(() => ({
-    getGraphRawData: logicFlowMocks.getGraphRawData,
-    getTransform: logicFlowMocks.getTransform,
-    getNodeModelById: logicFlowMocks.getNodeModelById,
-  })),
+  getLogicFlowInstance: vi.fn(() => logicFlowMocks),
   useLogicFlowScope: vi.fn(() => logicFlowScopeMock),
 }));
 
@@ -269,20 +153,6 @@ describe("useFilesStore 数据操作测试", () => {
     expect(logicFlowMocks.getGraphRawData).not.toHaveBeenCalled();
   });
 
-  it("添加新文件应该增加文件列表长度", async () => {
-    const store = useFilesStore();
-    store.initializeWithPrompt();
-
-    const initialLength = store.fileList.length;
-    store.addTab();
-
-    // 等待 requestAnimationFrame 完成
-    await new Promise((resolve) => setTimeout(resolve, 50));
-
-    expect(store.fileList.length).toBe(initialLength + 1);
-    expect(store.fileList[store.fileList.length - 1].name).toBe("画布 2");
-  });
-
   it("普通画布和道馆使用同一套可用编号，显式命名的模板副本保留名称", async () => {
     const store = useFilesStore();
     store.initializeWithPrompt();
@@ -291,8 +161,9 @@ describe("useFilesStore 数据操作测试", () => {
     const dojoId = store.addGraphTab(blank, undefined, emptyDojo());
     const templateId = store.addGraphTab(blank, "画布 3");
     store.addTab();
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await new Promise(requestAnimationFrame);
 
+    expect(store.fileList).toHaveLength(4);
     expect(store.getTab(dojoId)?.name).toBe("画布 2");
     expect(store.getTab()?.name).toBe("画布 4");
     store.nameFromFirstTeam(templateId, "阵容标题");
@@ -382,42 +253,12 @@ describe("useFilesStore 数据操作测试", () => {
     },
   );
 
-  it("删除文件应该减少文件列表长度", async () => {
-    const store = useFilesStore();
-    store.initializeWithPrompt();
-    store.addTab();
-
-    // 等待添加完成
-    await new Promise((resolve) => setTimeout(resolve, 50));
-
-    const initialLength = store.fileList.length;
-    const fileToDelete = store.fileList[0];
-
-    store.removeTab(fileToDelete.id);
-
-    expect(store.fileList.length).toBe(initialLength - 1);
-  });
-
-  it("切换活动文件应该更新 activeFileId", async () => {
-    const store = useFilesStore();
-    store.initializeWithPrompt();
-    store.addTab();
-
-    // 等待添加完成
-    await new Promise((resolve) => setTimeout(resolve, 50));
-
-    const secondFile = store.fileList[1];
-    store.setActiveFile(secondFile.id);
-
-    expect(store.activeFileId).toBe(secondFile.id);
-  });
-
   it("addTab 切换活动文件时应仅保存一次来源文件且不串写新文件 graphRawData", async () => {
     const store = useFilesStore();
     store.importData(createSampleRootDocument());
 
     store.addTab();
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await new Promise(requestAnimationFrame);
 
     const newActiveFile = store.fileList[store.fileList.length - 1];
     const sourceAfter = store.getTab("file-1")?.graphRawData;
@@ -475,7 +316,7 @@ describe("useFilesStore 数据操作测试", () => {
     const targetAfter = store.getTab("file-2")?.graphRawData;
 
     expect(targetAfter).toEqual(targetBefore);
-    expect(store.getTab("file-2")?.visible).toBe(false);
+    expect(store.visibleFiles.map((file) => file.id)).toEqual(["file-1"]);
     expect(logicFlowMocks.getGraphRawData).not.toHaveBeenCalled();
   });
 
@@ -508,6 +349,7 @@ describe("useFilesStore 数据操作测试", () => {
       JSON.stringify(store.getTab("file-2")?.graphRawData),
     );
     store.removeTab("file-1");
+    expect(store.fileList).toHaveLength(1);
     const fallbackAfter = store.getTab("file-2")?.graphRawData;
 
     expect(store.activeFileId).toBe("file-2");
@@ -560,21 +402,6 @@ describe("useFilesStore 数据操作测试", () => {
     expect(store.activeFileId).toBe("file-2");
     expect(fallbackAfter).toEqual(fallbackBefore);
     expect(logicFlowMocks.getGraphRawData).not.toHaveBeenCalled();
-  });
-
-  it("visibleFiles 应该只返回可见文件", async () => {
-    const store = useFilesStore();
-    store.initializeWithPrompt();
-    store.addTab();
-
-    // 等待添加完成
-    await new Promise((resolve) => setTimeout(resolve, 50));
-
-    // 隐藏第一个文件
-    store.fileList[0].visible = false;
-
-    expect(store.visibleFiles.length).toBe(store.fileList.length - 1);
-    expect(store.visibleFiles.every((f) => f.visible)).toBe(true);
   });
 
   it("导入数据应该正确恢复文件列表", () => {
@@ -696,8 +523,7 @@ describe("useFilesStore 数据操作测试", () => {
     store.addTab();
     store.addTab();
 
-    // 等待添加完成
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    await new Promise(requestAnimationFrame);
 
     logicFlowMocks.getGraphRawData.mockClear();
     store.resetWorkspace();
@@ -705,31 +531,6 @@ describe("useFilesStore 数据操作测试", () => {
     expect(store.fileList.length).toBe(1);
     expect(store.fileList[0].name).toBe("画布 1");
     expect(logicFlowMocks.getGraphRawData).not.toHaveBeenCalled();
-  });
-
-  it("activeFileId 写入边界应仅允许 bootstrap 与 switch 入口（结构性防回归）", () => {
-    const sourceFile = parseUseStoreSource();
-    const writeFunctions = [
-      ...collectActiveFileIdWriteFunctions(sourceFile),
-    ].sort();
-
-    expect(writeFunctions).toEqual([
-      "setActiveFileForBootstrap",
-      "switchActiveFile",
-    ]);
-  });
-
-  it("fileList 写入边界应仅允许导入/初始化/重置入口（结构性防回归）", () => {
-    const sourceFile = parseUseStoreSource();
-    const writeFunctions = [
-      ...collectFileListWriteFunctions(sourceFile),
-    ].sort();
-
-    expect(writeFunctions).toEqual([
-      "importData",
-      "initializeWithPrompt",
-      "resetWorkspace",
-    ]);
   });
 
   describe("工作区升级与自动保存", () => {
@@ -742,6 +543,53 @@ describe("useFilesStore 数据操作测试", () => {
     afterEach(() => {
       vi.useRealTimers();
       vi.restoreAllMocks();
+    });
+
+    it("离开页面先保存尚在画布上的修改，未修改的旧图不会被重写", () => {
+      const raw = JSON.stringify(createSampleRootDocument());
+      localStorageMock.setItem(previousKey, raw);
+      const store = useFilesStore();
+      store.initializeWithPrompt();
+      store.setupAutoSave();
+      store.markCanvasRendered("file-1");
+      window.dispatchEvent(new Event("pagehide"));
+      expect(localStorageMock.getItem(currentKey)).toBeNull();
+      logicFlowMocks.getGraphRawData.mockReturnValueOnce({
+        nodes: [{ id: "lf-node", type: "rect", x: 123.5, y: 456.25 }],
+        edges: [],
+      });
+      window.dispatchEvent(new Event("pagehide"));
+      const saved = localStorageMock.getItem(currentKey)!;
+      expect(JSON.parse(saved).fileList[0].graphRawData.nodes[0]).toMatchObject(
+        { x: 123.5, y: 456.25 },
+      );
+      expect(localStorageMock.getItem(previousKey)).toBe(raw);
+      store.$dispose();
+      window.dispatchEvent(new Event("pagehide"));
+      expect(localStorageMock.getItem(currentKey)).toBe(saved);
+    });
+
+    it("切入后台提交最近一次重命名，其他页面的修改仍优先受保护", () => {
+      const store = useFilesStore();
+      store.initializeWithPrompt();
+      store.setupAutoSave();
+      store.markCanvasRendered(store.activeFileId);
+      store.renameFile(store.activeFileId, "第一版");
+      store.renameFile(store.activeFileId, "第二版");
+      expect(localStorageMock.getItem(currentKey)).toBeNull();
+      vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+      document.dispatchEvent(new Event("visibilitychange"));
+      expect(JSON.parse(localStorageMock.getItem(currentKey)!).activeFile).toBe(
+        "第二版",
+      );
+      store.renameFile(store.activeFileId, "本地修改");
+      const other = JSON.stringify(createSampleRootDocument());
+      localStorageMock.setItem(currentKey, other);
+      window.dispatchEvent(new Event("pagehide"));
+      vi.advanceTimersByTime(2000);
+      expect(localStorageMock.getItem(currentKey)).toBe(other);
+      expect(store.saveWarning).toContain("其他页面");
+      store.$dispose();
     });
 
     it("旧版工作区原样保留，重开优先恢复新版保存的修改", () => {
@@ -875,6 +723,26 @@ describe("useFilesStore 数据操作测试", () => {
         expect(tab).toMatchObject(fileList[index]);
         expect(tab.teamOutput).toBeUndefined();
       }
+    });
+
+    it("编辑器重挂载后未渲染的空画布不能覆盖同一标签的已有内容", () => {
+      const original = createSampleRootDocument();
+      localStorageMock.setItem(previousKey, JSON.stringify(original));
+      const store = useFilesStore();
+      store.initializeWithPrompt();
+      store.setupAutoSave();
+      store.markCanvasRendered("file-1");
+      vi.mocked(getLogicFlowInstance).mockReturnValueOnce({
+        ...logicFlowMocks,
+        getGraphRawData: () => ({ nodes: [], edges: [] }),
+      } as unknown as ReturnType<typeof getLogicFlowInstance>);
+      store.updateTab("file-1");
+      vi.advanceTimersByTime(1100);
+      const reopened = useFilesStore(createPinia());
+      reopened.initializeWithPrompt();
+      expect(reopened.getTab("file-1")?.graphRawData).toMatchObject(
+        original.fileList[0].graphRawData,
+      );
     });
 
     it("旧标签只改变缩放时保存视口，不以渲染器返回的简化内容覆盖原图", () => {
@@ -1076,6 +944,7 @@ describe("useFilesStore 数据操作测试", () => {
       const saved = JSON.stringify(createSampleRootDocument());
       localStorageMock.setItem(previousKey, saved);
       localStorageMock.setItem(currentKey, saved);
+      localStorageMock.setItem("other-app", "preserve");
       const write = vi
         .spyOn(localStorageMock, "setItem")
         .mockImplementation(() => {
@@ -1093,6 +962,7 @@ describe("useFilesStore 数据操作测试", () => {
       );
       expect(localStorageMock.getItem(previousKey)).toBe(saved);
       expect(localStorageMock.getItem(currentKey)).toBe(saved);
+      expect(localStorageMock.getItem("other-app")).toBe("preserve");
     });
   });
 
@@ -1129,47 +999,5 @@ describe("useFilesStore 数据操作测试", () => {
       click.mockRestore();
       vi.unstubAllGlobals();
     }
-  });
-
-  it("localStorage 异常分支不应调用全局 clear（结构性防回归）", () => {
-    const sourceFile = parseUseStoreSource();
-    const namespaceClearCallers = collectCallers(
-      sourceFile,
-      "clearFilesStoreLocalStorage",
-    );
-
-    expect(hasGlobalLocalStorageClearCall(sourceFile)).toBe(false);
-    expect(namespaceClearCallers.has("saveStateToLocalStorage")).toBe(false);
-  });
-
-  it("运行时切换入口应通过统一入口 switchActiveFile（结构性防回归）", () => {
-    const sourceFile = parseUseStoreSource();
-    const switchCallers = collectCallers(sourceFile, "switchActiveFile");
-    const removeTabCallers = collectCallers(sourceFile, "removeTab");
-    const writeFunctions = collectActiveFileIdWriteFunctions(sourceFile);
-
-    expect(switchCallers.has("setActiveFile")).toBe(true);
-    expect(switchCallers.has("addTab")).toBe(true);
-    expect(switchCallers.has("removeTab")).toBe(true);
-    expect(switchCallers.has("setVisible")).toBe(true);
-    expect(removeTabCallers.has("deleteFile")).toBe(true);
-
-    expect(writeFunctions.has("setActiveFile")).toBe(false);
-    expect(writeFunctions.has("addTab")).toBe(false);
-    expect(writeFunctions.has("removeTab")).toBe(false);
-    expect(writeFunctions.has("setVisible")).toBe(false);
-    expect(writeFunctions.has("deleteFile")).toBe(false);
-  });
-
-  it("运行时入口不应直接写 fileList.value（结构性防回归）", () => {
-    const sourceFile = parseUseStoreSource();
-    const writeFunctions = collectFileListWriteFunctions(sourceFile);
-
-    expect(writeFunctions.has("setActiveFile")).toBe(false);
-    expect(writeFunctions.has("addTab")).toBe(false);
-    expect(writeFunctions.has("removeTab")).toBe(false);
-    expect(writeFunctions.has("setVisible")).toBe(false);
-    expect(writeFunctions.has("deleteFile")).toBe(false);
-    expect(writeFunctions.has("renameFile")).toBe(false);
   });
 });

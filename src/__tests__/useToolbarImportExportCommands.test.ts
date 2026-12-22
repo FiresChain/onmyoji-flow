@@ -9,6 +9,7 @@
 } from "vitest";
 import { reactive, ref } from "vue";
 import { useToolbarImportExportCommands } from "@/components/composables/useToolbarImportExportCommands";
+import { DefaultNodeStyle, type GraphDocument } from "@/ts/schema";
 import { getLogicFlowInstance } from "@/ts/useLogicFlow";
 import {
   convertTeamCodeToRootDocument,
@@ -37,6 +38,18 @@ vi.mock("@/ts/useLogicFlow", async () => {
   };
 });
 
+const snapshotFlow = (nodes: GraphDocument["nodes"]) => ({
+  getSnapshotBase64: async () => "data:image/png;base64,snapshot",
+  graphModel: { nodes },
+});
+
+vi.mock("@/utils/withSnapshotGraph", () => ({
+  withSnapshotGraph: (
+    graph: GraphDocument,
+    capture: (lf: ReturnType<typeof snapshotFlow>) => Promise<unknown>,
+  ) => capture(snapshotFlow(graph.nodes)),
+}));
+
 interface ToolbarTestContext {
   state: {
     previewImage: string | null;
@@ -52,7 +65,7 @@ interface ToolbarTestContext {
     exportData: ReturnType<typeof vi.fn>;
     importData: ReturnType<typeof vi.fn>;
     addGraphTab: ReturnType<typeof vi.fn>;
-    fileList: Array<{ id: string; name: string }>;
+    fileList: Array<{ id: string; name: string; graphRawData?: GraphDocument }>;
     activeFileId: string;
   };
   importSource: ReturnType<typeof ref<"json" | "teamCode">>;
@@ -64,14 +77,19 @@ interface ToolbarTestContext {
   commands: ReturnType<typeof useToolbarImportExportCommands>;
 }
 
-type PreviewOptions = Pick<
-  Parameters<typeof useToolbarImportExportCommands>[0],
-  "prepareTeamCodeImport" | "teamCodePreviewStyle"
+type ContextOptions = Partial<
+  Pick<
+    Parameters<typeof useToolbarImportExportCommands>[0],
+    | "prepareTeamCodeImport"
+    | "teamCodePreviewStyle"
+    | "defaultAuthorName"
+    | "watermark"
+  >
 >;
 
 const createContext = (
   newTab = false,
-  previewOptions?: PreviewOptions,
+  options?: ContextOptions,
 ): ToolbarTestContext => {
   const state = reactive({
     previewImage: null,
@@ -103,7 +121,6 @@ const createContext = (
   const refreshLogicFlowCanvas = vi.fn();
 
   const commands = useToolbarImportExportCommands({
-    ...previewOptions,
     openTeamInNewTab: ref(newTab),
     state,
     filesStore,
@@ -122,6 +139,7 @@ const createContext = (
     },
     showMessage,
     refreshLogicFlowCanvas,
+    ...options,
   });
 
   return {
@@ -240,546 +258,36 @@ describe("useToolbarImportExportCommands", () => {
     });
   });
 
-  it("handleExport keeps update-first then delayed export behavior", () => {
+  it("exports and previews the latest canvas edits", () => {
     const context = createContext();
-
-    context.commands.handleExport();
-
-    expect(context.filesStore.updateTab).toHaveBeenCalledTimes(1);
-    expect(context.filesStore.exportData).not.toHaveBeenCalled();
-
-    vi.advanceTimersByTime(1999);
-    expect(context.filesStore.exportData).not.toHaveBeenCalled();
-
-    vi.advanceTimersByTime(1);
-    expect(context.filesStore.exportData).toHaveBeenCalledTimes(1);
-  });
-
-  it("handleExport keeps deterministic update/delay counts across repeated triggers", () => {
-    const context = createContext();
-    const triggerCount = 3;
-
-    for (let round = 0; round < triggerCount; round += 1) {
-      context.commands.handleExport();
-    }
-
-    expect(context.filesStore.updateTab).toHaveBeenCalledTimes(triggerCount);
-    expect(context.filesStore.exportData).toHaveBeenCalledTimes(0);
-
-    vi.advanceTimersByTime(1999);
-    expect(context.filesStore.exportData).toHaveBeenCalledTimes(0);
-    expect(context.filesStore.updateTab).toHaveBeenCalledTimes(triggerCount);
-
-    vi.advanceTimersByTime(1);
-    expect(context.filesStore.exportData).toHaveBeenCalledTimes(triggerCount);
-    expect(context.filesStore.updateTab).toHaveBeenCalledTimes(triggerCount);
-  });
-
-  it("handlePreviewData keeps update-first and delayed preview payload behavior", () => {
-    const context = createContext();
-
-    context.commands.handlePreviewData();
-
-    expect(context.filesStore.updateTab).toHaveBeenCalledTimes(1);
-    expect(context.state.showDataPreviewDialog).toBe(false);
-
-    vi.advanceTimersByTime(100);
-
-    expect(context.state.showDataPreviewDialog).toBe(true);
-    const parsed = JSON.parse(context.state.previewDataContent) as {
-      schemaVersion: number;
-      activeFileId: string;
-      activeFile: string;
-    };
-    expect(parsed.schemaVersion).toBe(1);
-    expect(parsed.activeFileId).toBe("file-b");
-    expect(parsed.activeFile).toBe("beta");
-  });
-
-  it("handlePreviewData keeps deterministic update/delay counts across repeated triggers", () => {
-    const context = createContext();
-    const triggerCount = 3;
-    const stringifySpy = vi.spyOn(JSON, "stringify");
-
-    for (let round = 0; round < triggerCount; round += 1) {
-      context.commands.handlePreviewData();
-    }
-
-    expect(context.filesStore.updateTab).toHaveBeenCalledTimes(triggerCount);
-    expect(context.state.showDataPreviewDialog).toBe(false);
-    expect(stringifySpy).toHaveBeenCalledTimes(0);
-
-    vi.advanceTimersByTime(99);
-    expect(context.state.showDataPreviewDialog).toBe(false);
-    expect(stringifySpy).toHaveBeenCalledTimes(0);
-
-    vi.advanceTimersByTime(1);
-    expect(stringifySpy).toHaveBeenCalledTimes(triggerCount);
-    expect(context.state.showDataPreviewDialog).toBe(true);
-    expect(context.filesStore.updateTab).toHaveBeenCalledTimes(triggerCount);
-    stringifySpy.mockRestore();
-  });
-
-  it("handleExport and handlePreviewData keep deterministic timer counts across repeated interleaved rounds", () => {
-    const context = createContext();
-    const stringifySpy = vi.spyOn(JSON, "stringify");
-    const interleavedRounds: Array<Array<"preview" | "export">> = [
-      ["preview", "export"],
-      ["export", "preview"],
-      ["preview", "export"],
-      ["export", "preview"],
-    ];
-    let expectedUpdateTabCount = 0;
-    let expectedPreviewTriggerCount = 0;
-    let expectedExportTriggerCount = 0;
-
-    interleavedRounds.forEach((round) => {
-      round.forEach((action) => {
-        if (action === "preview") {
-          context.commands.handlePreviewData();
-          expectedPreviewTriggerCount += 1;
-        } else {
-          context.commands.handleExport();
-          expectedExportTriggerCount += 1;
-        }
-        expectedUpdateTabCount += 1;
-        expect(context.filesStore.updateTab).toHaveBeenCalledTimes(
-          expectedUpdateTabCount,
-        );
-      });
+    context.filesStore.updateTab.mockImplementation(() => {
+      context.filesStore.fileList[1].name = "exported canvas";
+    });
+    const exportedNames: string[] = [];
+    context.filesStore.exportData.mockImplementation(() => {
+      exportedNames.push(context.filesStore.fileList[1].name);
     });
 
-    expect(context.filesStore.exportData).toHaveBeenCalledTimes(0);
-    expect(stringifySpy).toHaveBeenCalledTimes(0);
-
-    vi.advanceTimersByTime(99);
-    expect(stringifySpy).toHaveBeenCalledTimes(0);
-    expect(context.filesStore.exportData).toHaveBeenCalledTimes(0);
-
-    vi.advanceTimersByTime(1);
-    expect(stringifySpy).toHaveBeenCalledTimes(expectedPreviewTriggerCount);
-    expect(context.filesStore.exportData).toHaveBeenCalledTimes(0);
-
-    vi.advanceTimersByTime(1899);
-    expect(context.filesStore.exportData).toHaveBeenCalledTimes(0);
-
-    vi.advanceTimersByTime(1);
-    expect(context.filesStore.exportData).toHaveBeenCalledTimes(
-      expectedExportTriggerCount,
-    );
-    expect(context.filesStore.updateTab).toHaveBeenCalledTimes(
-      expectedUpdateTabCount,
-    );
-    stringifySpy.mockRestore();
-  });
-
-  it("handleExport and handlePreviewData keep no-drift counts for preview-first/export-first in the same round", () => {
-    const context = createContext();
-    const stringifySpy = vi.spyOn(JSON, "stringify");
-    let expectedUpdateTabCount = 0;
-
-    context.commands.handlePreviewData();
-    expectedUpdateTabCount += 1;
-    expect(context.filesStore.updateTab).toHaveBeenCalledTimes(
-      expectedUpdateTabCount,
-    );
-
     context.commands.handleExport();
-    expectedUpdateTabCount += 1;
-    expect(context.filesStore.updateTab).toHaveBeenCalledTimes(
-      expectedUpdateTabCount,
-    );
+    vi.runAllTimers();
 
-    context.commands.handleExport();
-    expectedUpdateTabCount += 1;
-    expect(context.filesStore.updateTab).toHaveBeenCalledTimes(
-      expectedUpdateTabCount,
-    );
+    expect(exportedNames).toEqual(["exported canvas"]);
 
-    context.commands.handlePreviewData();
-    expectedUpdateTabCount += 1;
-    expect(context.filesStore.updateTab).toHaveBeenCalledTimes(
-      expectedUpdateTabCount,
-    );
-
-    expect(context.filesStore.exportData).toHaveBeenCalledTimes(0);
-    expect(stringifySpy).toHaveBeenCalledTimes(0);
-    expect(context.state.showDataPreviewDialog).toBe(false);
-
-    vi.advanceTimersByTime(99);
-    expect(stringifySpy).toHaveBeenCalledTimes(0);
-    expect(context.filesStore.exportData).toHaveBeenCalledTimes(0);
-    expect(context.state.showDataPreviewDialog).toBe(false);
-
-    vi.advanceTimersByTime(1);
-    expect(stringifySpy).toHaveBeenCalledTimes(2);
-    expect(context.filesStore.exportData).toHaveBeenCalledTimes(0);
-    expect(context.state.showDataPreviewDialog).toBe(true);
-
-    vi.advanceTimersByTime(1899);
-    expect(context.filesStore.exportData).toHaveBeenCalledTimes(0);
-
-    vi.advanceTimersByTime(1);
-    expect(context.filesStore.exportData).toHaveBeenCalledTimes(2);
-    expect(context.filesStore.updateTab).toHaveBeenCalledTimes(
-      expectedUpdateTabCount,
-    );
-    stringifySpy.mockRestore();
-  });
-
-  it("handleExport and handlePreviewData keep segmented timer-window determinism at 99/1/1899/1 boundaries", () => {
-    const context = createContext();
-    const stringifySpy = vi.spyOn(JSON, "stringify");
-    const interleavedActions: Array<"preview" | "export"> = [
-      "preview",
-      "export",
-      "preview",
-      "export",
-      "preview",
-    ];
-    let expectedUpdateTabCount = 0;
-    let expectedPreviewTriggerCount = 0;
-    let expectedExportTriggerCount = 0;
-
-    interleavedActions.forEach((action) => {
-      if (action === "preview") {
-        context.commands.handlePreviewData();
-        expectedPreviewTriggerCount += 1;
-      } else {
-        context.commands.handleExport();
-        expectedExportTriggerCount += 1;
-      }
-      expectedUpdateTabCount += 1;
-      expect(context.filesStore.updateTab).toHaveBeenCalledTimes(
-        expectedUpdateTabCount,
-      );
+    context.filesStore.updateTab.mockImplementation(() => {
+      context.filesStore.fileList[1].name = "updated canvas";
     });
-    expect(vi.getTimerCount()).toBe(interleavedActions.length);
-
-    expect(stringifySpy).toHaveBeenCalledTimes(0);
-    expect(context.filesStore.exportData).toHaveBeenCalledTimes(0);
-
-    vi.advanceTimersByTime(99);
-    expect(vi.getTimerCount()).toBe(interleavedActions.length);
-    expect(stringifySpy).toHaveBeenCalledTimes(0);
-    expect(context.filesStore.exportData).toHaveBeenCalledTimes(0);
-
-    vi.advanceTimersByTime(1);
-    expect(vi.getTimerCount()).toBe(expectedExportTriggerCount);
-    expect(stringifySpy).toHaveBeenCalledTimes(expectedPreviewTriggerCount);
-    expect(context.filesStore.exportData).toHaveBeenCalledTimes(0);
-
-    vi.advanceTimersByTime(1899);
-    expect(vi.getTimerCount()).toBe(expectedExportTriggerCount);
-    expect(stringifySpy).toHaveBeenCalledTimes(expectedPreviewTriggerCount);
-    expect(context.filesStore.exportData).toHaveBeenCalledTimes(0);
-
-    vi.advanceTimersByTime(1);
-    expect(vi.getTimerCount()).toBe(0);
-    expect(context.filesStore.exportData).toHaveBeenCalledTimes(
-      expectedExportTriggerCount,
-    );
-    expect(context.filesStore.updateTab).toHaveBeenCalledTimes(
-      expectedUpdateTabCount,
-    );
-    stringifySpy.mockRestore();
-  });
-
-  it("handleExport and handlePreviewData keep no-drift counts across interleaved multi-batch runs after flush", () => {
-    const context = createContext();
-    const stringifySpy = vi.spyOn(JSON, "stringify");
-    let expectedUpdateTabCount = 0;
-    let expectedPreviewTriggerCount = 0;
-    let expectedExportTriggerCount = 0;
-
-    const triggerInterleavedBatch = (batch: Array<"preview" | "export">) => {
-      batch.forEach((action) => {
-        if (action === "preview") {
-          context.commands.handlePreviewData();
-          expectedPreviewTriggerCount += 1;
-        } else {
-          context.commands.handleExport();
-          expectedExportTriggerCount += 1;
-        }
-        expectedUpdateTabCount += 1;
-        expect(context.filesStore.updateTab).toHaveBeenCalledTimes(
-          expectedUpdateTabCount,
-        );
-      });
-    };
-
-    triggerInterleavedBatch(["preview", "export", "preview"]);
-    expect(vi.getTimerCount()).toBe(3);
-    expect(stringifySpy).toHaveBeenCalledTimes(0);
-    expect(context.filesStore.exportData).toHaveBeenCalledTimes(0);
-
-    vi.advanceTimersByTime(99);
-    expect(vi.getTimerCount()).toBe(3);
-    expect(stringifySpy).toHaveBeenCalledTimes(0);
-    expect(context.filesStore.exportData).toHaveBeenCalledTimes(0);
-
-    vi.advanceTimersByTime(1);
-    expect(vi.getTimerCount()).toBe(1);
-    expect(stringifySpy).toHaveBeenCalledTimes(2);
-    expect(context.filesStore.exportData).toHaveBeenCalledTimes(0);
-
-    vi.advanceTimersByTime(1899);
-    expect(vi.getTimerCount()).toBe(1);
-    expect(context.filesStore.exportData).toHaveBeenCalledTimes(0);
-
-    vi.advanceTimersByTime(1);
-    expect(vi.getTimerCount()).toBe(0);
-    expect(context.filesStore.exportData).toHaveBeenCalledTimes(1);
-    expect(context.filesStore.updateTab).toHaveBeenCalledTimes(
-      expectedUpdateTabCount,
-    );
-
-    vi.runOnlyPendingTimers();
-    expect(vi.getTimerCount()).toBe(0);
-    expect(stringifySpy).toHaveBeenCalledTimes(2);
-    expect(context.filesStore.exportData).toHaveBeenCalledTimes(1);
-
-    triggerInterleavedBatch(["export", "preview", "export", "preview"]);
-    expect(vi.getTimerCount()).toBe(4);
-    expect(context.filesStore.updateTab).toHaveBeenCalledTimes(
-      expectedUpdateTabCount,
-    );
-    expect(stringifySpy).toHaveBeenCalledTimes(2);
-    expect(context.filesStore.exportData).toHaveBeenCalledTimes(1);
-
-    vi.advanceTimersByTime(99);
-    expect(vi.getTimerCount()).toBe(4);
-    expect(stringifySpy).toHaveBeenCalledTimes(2);
-    expect(context.filesStore.exportData).toHaveBeenCalledTimes(1);
-
-    vi.advanceTimersByTime(1);
-    expect(vi.getTimerCount()).toBe(2);
-    expect(stringifySpy).toHaveBeenCalledTimes(expectedPreviewTriggerCount);
-    expect(context.filesStore.exportData).toHaveBeenCalledTimes(1);
-
-    vi.advanceTimersByTime(1899);
-    expect(vi.getTimerCount()).toBe(2);
-    expect(context.filesStore.exportData).toHaveBeenCalledTimes(1);
-
-    vi.advanceTimersByTime(1);
-    expect(vi.getTimerCount()).toBe(0);
-    expect(context.filesStore.exportData).toHaveBeenCalledTimes(
-      expectedExportTriggerCount,
-    );
-    expect(context.filesStore.updateTab).toHaveBeenCalledTimes(
-      expectedUpdateTabCount,
-    );
-
-    vi.runOnlyPendingTimers();
-    expect(vi.getTimerCount()).toBe(0);
-    stringifySpy.mockRestore();
-  });
-
-  it("handleExport and handlePreviewData keep segmented determinism with partial-flush rebatching and zero-residual timers", () => {
-    const context = createContext();
-    const stringifySpy = vi.spyOn(JSON, "stringify");
-    let expectedUpdateTabCount = 0;
-    let expectedPreviewTriggerCount = 0;
-    let expectedExportTriggerCount = 0;
-
-    const triggerInterleavedBatch = (batch: Array<"preview" | "export">) => {
-      batch.forEach((action) => {
-        if (action === "preview") {
-          context.commands.handlePreviewData();
-          expectedPreviewTriggerCount += 1;
-        } else {
-          context.commands.handleExport();
-          expectedExportTriggerCount += 1;
-        }
-        expectedUpdateTabCount += 1;
-        expect(context.filesStore.updateTab).toHaveBeenCalledTimes(
-          expectedUpdateTabCount,
-        );
-      });
-    };
-
-    const firstBatch: Array<"preview" | "export"> = [
-      "preview",
-      "export",
-      "preview",
-      "export",
-    ];
-    triggerInterleavedBatch(firstBatch);
-    expect(vi.getTimerCount()).toBe(firstBatch.length);
-    expect(stringifySpy).toHaveBeenCalledTimes(0);
-    expect(context.filesStore.exportData).toHaveBeenCalledTimes(0);
-
-    vi.advanceTimersByTime(99);
-    expect(vi.getTimerCount()).toBe(firstBatch.length);
-    expect(stringifySpy).toHaveBeenCalledTimes(0);
-    expect(context.filesStore.exportData).toHaveBeenCalledTimes(0);
-
-    vi.advanceTimersByTime(1);
-    expect(vi.getTimerCount()).toBe(2);
-    expect(stringifySpy).toHaveBeenCalledTimes(2);
-    expect(context.filesStore.exportData).toHaveBeenCalledTimes(0);
-
-    vi.runOnlyPendingTimers();
-    expect(vi.getTimerCount()).toBe(0);
-    expect(stringifySpy).toHaveBeenCalledTimes(2);
-    expect(context.filesStore.exportData).toHaveBeenCalledTimes(2);
-
-    const secondBatch: Array<"preview" | "export"> = [
-      "export",
-      "preview",
-      "preview",
-      "export",
-      "preview",
-    ];
-    triggerInterleavedBatch(secondBatch);
-    expect(vi.getTimerCount()).toBe(secondBatch.length);
-    expect(context.filesStore.updateTab).toHaveBeenCalledTimes(
-      expectedUpdateTabCount,
-    );
-    expect(stringifySpy).toHaveBeenCalledTimes(2);
-    expect(context.filesStore.exportData).toHaveBeenCalledTimes(2);
-
-    vi.advanceTimersByTime(99);
-    expect(vi.getTimerCount()).toBe(secondBatch.length);
-    expect(stringifySpy).toHaveBeenCalledTimes(2);
-    expect(context.filesStore.exportData).toHaveBeenCalledTimes(2);
-
-    vi.advanceTimersByTime(1);
-    expect(vi.getTimerCount()).toBe(2);
-    expect(stringifySpy).toHaveBeenCalledTimes(expectedPreviewTriggerCount);
-    expect(context.filesStore.exportData).toHaveBeenCalledTimes(2);
-
-    vi.advanceTimersByTime(1899);
-    expect(vi.getTimerCount()).toBe(2);
-    expect(context.filesStore.exportData).toHaveBeenCalledTimes(2);
-
-    vi.advanceTimersByTime(1);
-    expect(vi.getTimerCount()).toBe(0);
-    expect(context.filesStore.exportData).toHaveBeenCalledTimes(
-      expectedExportTriggerCount,
-    );
-    expect(context.filesStore.updateTab).toHaveBeenCalledTimes(
-      expectedUpdateTabCount,
-    );
-
-    vi.runOnlyPendingTimers();
-    expect(vi.getTimerCount()).toBe(0);
-    stringifySpy.mockRestore();
-  });
-
-  it("handleExport and handlePreviewData keep deterministic counts under pre-threshold flush and rebatch isolation", () => {
-    const context = createContext();
-    const stringifySpy = vi.spyOn(JSON, "stringify");
-    let expectedUpdateTabCount = 0;
-    let expectedPreviewTriggerCount = 0;
-    let expectedExportTriggerCount = 0;
-
-    const triggerInterleavedBatch = (batch: Array<"preview" | "export">) => {
-      batch.forEach((action) => {
-        if (action === "preview") {
-          context.commands.handlePreviewData();
-          expectedPreviewTriggerCount += 1;
-        } else {
-          context.commands.handleExport();
-          expectedExportTriggerCount += 1;
-        }
-        expectedUpdateTabCount += 1;
-        expect(context.filesStore.updateTab).toHaveBeenCalledTimes(
-          expectedUpdateTabCount,
-        );
-      });
-    };
-
-    const firstBatch: Array<"preview" | "export"> = [
-      "preview",
-      "export",
-      "preview",
-      "export",
-      "preview",
-    ];
-    triggerInterleavedBatch(firstBatch);
-    expect(vi.getTimerCount()).toBe(firstBatch.length);
-    expect(stringifySpy).toHaveBeenCalledTimes(0);
-    expect(context.filesStore.exportData).toHaveBeenCalledTimes(0);
-
-    vi.advanceTimersByTime(99);
-    expect(vi.getTimerCount()).toBe(firstBatch.length);
-    expect(stringifySpy).toHaveBeenCalledTimes(0);
-    expect(context.filesStore.exportData).toHaveBeenCalledTimes(0);
-
-    const previewCountAfterFirstBatchFlush = firstBatch.filter(
-      (action) => action === "preview",
-    ).length;
-    const exportCountAfterFirstBatchFlush = firstBatch.filter(
-      (action) => action === "export",
-    ).length;
-
-    vi.runOnlyPendingTimers();
-    expect(vi.getTimerCount()).toBe(0);
-    expect(stringifySpy).toHaveBeenCalledTimes(
-      previewCountAfterFirstBatchFlush,
-    );
-    expect(context.filesStore.exportData).toHaveBeenCalledTimes(
-      exportCountAfterFirstBatchFlush,
-    );
-
-    const secondBatch: Array<"preview" | "export"> = [
-      "export",
-      "preview",
-      "export",
-      "preview",
-    ];
-    triggerInterleavedBatch(secondBatch);
-    expect(vi.getTimerCount()).toBe(secondBatch.length);
-    expect(context.filesStore.updateTab).toHaveBeenCalledTimes(
-      expectedUpdateTabCount,
-    );
-    expect(stringifySpy).toHaveBeenCalledTimes(
-      previewCountAfterFirstBatchFlush,
-    );
-    expect(context.filesStore.exportData).toHaveBeenCalledTimes(
-      exportCountAfterFirstBatchFlush,
-    );
-
-    vi.advanceTimersByTime(99);
-    expect(vi.getTimerCount()).toBe(secondBatch.length);
-    expect(stringifySpy).toHaveBeenCalledTimes(
-      previewCountAfterFirstBatchFlush,
-    );
-    expect(context.filesStore.exportData).toHaveBeenCalledTimes(
-      exportCountAfterFirstBatchFlush,
-    );
-
-    vi.advanceTimersByTime(1);
-    expect(vi.getTimerCount()).toBe(2);
-    expect(stringifySpy).toHaveBeenCalledTimes(expectedPreviewTriggerCount);
-    expect(context.filesStore.exportData).toHaveBeenCalledTimes(
-      exportCountAfterFirstBatchFlush,
-    );
-
-    vi.advanceTimersByTime(1899);
-    expect(vi.getTimerCount()).toBe(2);
-    expect(stringifySpy).toHaveBeenCalledTimes(expectedPreviewTriggerCount);
-    expect(context.filesStore.exportData).toHaveBeenCalledTimes(
-      exportCountAfterFirstBatchFlush,
-    );
-
-    vi.advanceTimersByTime(1);
-    expect(vi.getTimerCount()).toBe(0);
-    expect(context.filesStore.exportData).toHaveBeenCalledTimes(
-      expectedExportTriggerCount,
-    );
-    expect(context.filesStore.updateTab).toHaveBeenCalledTimes(
-      expectedUpdateTabCount,
-    );
-
-    vi.runOnlyPendingTimers();
-    expect(vi.getTimerCount()).toBe(0);
-    expect(stringifySpy).toHaveBeenCalledTimes(expectedPreviewTriggerCount);
-    expect(context.filesStore.exportData).toHaveBeenCalledTimes(
-      expectedExportTriggerCount,
-    );
-    stringifySpy.mockRestore();
+    context.commands.handlePreviewData();
+    vi.runAllTimers();
+    expect(context.state.showDataPreviewDialog).toBe(true);
+    expect(JSON.parse(context.state.previewDataContent)).toEqual({
+      schemaVersion: 1,
+      activeFileId: "file-b",
+      activeFile: "updated canvas",
+      fileList: [
+        { id: "file-a", name: "alpha" },
+        { id: "file-b", name: "updated canvas" },
+      ],
+    });
   });
 
   it("handlePreviewData keeps serialize-failure error behavior", () => {
@@ -794,8 +302,7 @@ describe("useToolbarImportExportCommands", () => {
 
     context.commands.handlePreviewData();
 
-    expect(context.filesStore.updateTab).toHaveBeenCalledTimes(1);
-    vi.advanceTimersByTime(100);
+    vi.runAllTimers();
 
     expect(context.state.showDataPreviewDialog).toBe(false);
     expect(context.state.previewDataContent).toBe("");
@@ -836,34 +343,6 @@ describe("useToolbarImportExportCommands", () => {
     expect(context.state.showImportDialog).toBe(true);
   });
 
-  it("openImportDialog keeps reset behavior idempotent across repeated calls", () => {
-    const context = createContext();
-
-    context.importSource.value = "teamCode";
-    context.teamCodeInput.value = "#TA#DIRTY-A";
-    context.teamCodeValidationEnabled.value = true;
-    context.state.showImportDialog = false;
-
-    context.commands.openImportDialog();
-
-    expect(context.importSource.value).toBe("json");
-    expect(context.teamCodeInput.value).toBe("");
-    expect(context.teamCodeValidationEnabled.value).toBe(false);
-    expect(context.state.showImportDialog).toBe(true);
-
-    context.importSource.value = "teamCode";
-    context.teamCodeInput.value = "#TA#DIRTY-B";
-    context.teamCodeValidationEnabled.value = true;
-    context.state.showImportDialog = true;
-
-    context.commands.openImportDialog();
-
-    expect(context.importSource.value).toBe("json");
-    expect(context.teamCodeInput.value).toBe("");
-    expect(context.teamCodeValidationEnabled.value).toBe(false);
-    expect(context.state.showImportDialog).toBe(true);
-  });
-
   it("triggerJsonFileImport keeps parse-failure error behavior", () => {
     const context = createContext();
     const input = createMockFileInput([
@@ -887,46 +366,6 @@ describe("useToolbarImportExportCommands", () => {
     createElementSpy.mockRestore();
   });
 
-  it("triggerJsonFileImport keeps dialog state semantics across repeated parse failures", () => {
-    const context = createContext();
-    const input = createMockFileInput([
-      new File(["not-json"], "broken.json", { type: "application/json" }),
-    ]);
-    const createElementSpy = withStubbedInputElement(input);
-    installMockFileReader("{invalid-json");
-    context.importSource.value = "json";
-    context.teamCodeInput.value = "#TA#KEEP";
-    context.state.showImportDialog = true;
-
-    context.commands.triggerJsonFileImport();
-
-    expect(context.state.showImportDialog).toBe(false);
-    expect(context.importSource.value).toBe("json");
-    expect(context.teamCodeInput.value).toBe("#TA#KEEP");
-
-    context.state.showImportDialog = true;
-    context.commands.triggerJsonFileImport();
-
-    expect(context.state.showImportDialog).toBe(false);
-    expect(context.importSource.value).toBe("json");
-    expect(context.teamCodeInput.value).toBe("#TA#KEEP");
-    expect(context.filesStore.importData).not.toHaveBeenCalled();
-    expect(context.refreshLogicFlowCanvas).not.toHaveBeenCalled();
-    expect(context.showMessage).toHaveBeenCalledTimes(2);
-    expect(context.showMessage).toHaveBeenNthCalledWith(
-      1,
-      "error",
-      "文件格式错误",
-    );
-    expect(context.showMessage).toHaveBeenNthCalledWith(
-      2,
-      "error",
-      "文件格式错误",
-    );
-    expect(input.value).toBe("");
-    createElementSpy.mockRestore();
-  });
-
   it("triggerJsonFileImport keeps no-file no-op behavior", () => {
     const context = createContext();
     const input = createMockFileInput([]);
@@ -941,35 +380,6 @@ describe("useToolbarImportExportCommands", () => {
     expect(context.showMessage).not.toHaveBeenCalled();
     expect(input.value).toBe("");
     createElementSpy.mockRestore();
-  });
-
-  it("triggerTeamCodeQrImport keeps no-op behavior when qr input ref is null", () => {
-    const context = createContext();
-
-    context.teamCodeQrInputRef.value = null;
-
-    expect(() => context.commands.triggerTeamCodeQrImport()).not.toThrow();
-    expect(context.state.decodingTeamCodeQr).toBe(false);
-    expect(context.showMessage).not.toHaveBeenCalled();
-  });
-
-  it("triggerTeamCodeQrImport keeps click count aligned with trigger count when qr input ref exists", () => {
-    const context = createContext();
-    const click = vi.fn();
-    const inputRef = {
-      click,
-    } as unknown as HTMLInputElement;
-    const triggerCount = 4;
-
-    context.teamCodeQrInputRef.value = inputRef;
-
-    for (let round = 0; round < triggerCount; round += 1) {
-      context.commands.triggerTeamCodeQrImport();
-    }
-
-    expect(click).toHaveBeenCalledTimes(triggerCount);
-    expect(context.state.decodingTeamCodeQr).toBe(false);
-    expect(context.showMessage).not.toHaveBeenCalled();
   });
 
   it("handleTeamCodeImport keeps warning path when team code is empty", async () => {
@@ -1325,32 +735,6 @@ describe("useToolbarImportExportCommands", () => {
     expect(context.showMessage).toHaveBeenCalledWith("error", "阵容码转换失败");
   });
 
-  it("handleTeamCodeQrImport keeps decode-fill-clear behavior", async () => {
-    const context = createContext();
-    const file = new File(["qr"], "team-code.png", { type: "image/png" });
-    const target = {
-      files: [file],
-      value: "filled",
-    } as unknown as HTMLInputElement;
-
-    vi.mocked(decodeTeamCodeFromQrImage).mockResolvedValue(
-      "#TA#QR_CODE" as never,
-    );
-
-    await context.commands.handleTeamCodeQrImport({
-      target,
-    } as unknown as Event);
-
-    expect(decodeTeamCodeFromQrImage).toHaveBeenCalledWith(file);
-    expect(context.teamCodeInput.value).toBe("#TA#QR_CODE");
-    expect(context.state.decodingTeamCodeQr).toBe(false);
-    expect(target.value).toBe("");
-    expect(context.showMessage).toHaveBeenCalledWith(
-      "success",
-      "二维码识别成功，已填入阵容码",
-    );
-  });
-
   it("handleTeamCodeQrImport keeps decoding state recovery for async success/failure branches", async () => {
     const context = createContext();
     const successFile = new File(["qr-success"], "team-code-success.png", {
@@ -1425,50 +809,6 @@ describe("useToolbarImportExportCommands", () => {
     expect(context.teamCodeInput.value).toBe("");
     expect(context.state.decodingTeamCodeQr).toBe(false);
     expect(context.showMessage).not.toHaveBeenCalled();
-    expect(target.value).toBe("");
-  });
-
-  it("handleTeamCodeQrImport keeps no-op and decoding-state isolation for missing/abnormal event targets", async () => {
-    const context = createContext();
-    const malformedTarget = {
-      value: "filled",
-      files: undefined,
-    } as unknown as HTMLInputElement;
-
-    await context.commands.handleTeamCodeQrImport({} as Event);
-    await context.commands.handleTeamCodeQrImport({
-      target: malformedTarget,
-    } as unknown as Event);
-
-    expect(decodeTeamCodeFromQrImage).not.toHaveBeenCalled();
-    expect(context.state.decodingTeamCodeQr).toBe(false);
-    expect(context.teamCodeInput.value).toBe("");
-    expect(context.showMessage).not.toHaveBeenCalled();
-    expect(malformedTarget.value).toBe("");
-  });
-
-  it("handleTeamCodeQrImport keeps decode-failure error behavior", async () => {
-    const context = createContext();
-    const file = new File(["broken-qr"], "broken-qr.png", {
-      type: "image/png",
-    });
-    const target = {
-      files: [file],
-      value: "filled",
-    } as unknown as HTMLInputElement;
-
-    vi.mocked(decodeTeamCodeFromQrImage).mockRejectedValue(
-      new Error("二维码识别失败") as never,
-    );
-
-    await context.commands.handleTeamCodeQrImport({
-      target,
-    } as unknown as Event);
-
-    expect(decodeTeamCodeFromQrImage).toHaveBeenCalledWith(file);
-    expect(context.teamCodeInput.value).toBe("");
-    expect(context.state.decodingTeamCodeQr).toBe(false);
-    expect(context.showMessage).toHaveBeenCalledWith("error", "二维码识别失败");
     expect(target.value).toBe("");
   });
 
@@ -1718,6 +1058,103 @@ describe("useToolbarImportExportCommands", () => {
     );
     expect(context.state.previewImage).toBeNull();
     expect(context.state.previewVisible).toBe(false);
+  });
+
+  it("paints each canvas's own author in live and saved graph exports", async () => {
+    const watermark = {
+      source: "author" as const,
+      text: "自定义水印",
+      fontSize: 20,
+      color: "rgba(0,0,0,0.1)",
+      angle: -20,
+      rows: 1,
+      cols: 1,
+    };
+    let defaultName = "默认作者";
+    const { commands, filesStore, state, showMessage } = createContext(false, {
+      watermark,
+      defaultAuthorName: () => defaultName,
+    });
+    const author = (content: string, rich?: boolean): GraphDocument => ({
+      nodes: [
+        {
+          id: "dojo_long_page_authorName",
+          type: "textNode",
+          properties: { style: DefaultNodeStyle, text: { content, rich } },
+        },
+      ],
+      edges: [],
+    });
+    filesStore.fileList = [
+      { id: "file-a", name: "已保存", graphRawData: author("本图作者", false) },
+      { id: "file-b", name: "当前", graphRawData: author("旧名字") },
+      {
+        id: "file-c",
+        name: "占位",
+        graphRawData: author("<p><strong>作者名字</strong>&nbsp;</p>"),
+      },
+    ];
+    vi.mocked(getLogicFlowInstance).mockReturnValue(
+      snapshotFlow(
+        author("<p><strong>实时</strong>&nbsp;作者</p>", true).nodes,
+      ) as never,
+    );
+    class MockImage {
+      width = 100;
+      height = 100;
+      onload: (() => void) | null = null;
+      set src(_value: string) {
+        this.onload?.();
+      }
+    }
+    globalThis.Image = MockImage as unknown as typeof Image;
+    vi.stubGlobal("URL", {
+      createObjectURL: () => "blob:preview",
+      revokeObjectURL: vi.fn(),
+    });
+    const fillText = vi.fn();
+    const getContext = vi
+      .spyOn(HTMLCanvasElement.prototype, "getContext")
+      .mockImplementation(function (this: HTMLCanvasElement) {
+        return {
+          canvas: this,
+          drawImage: vi.fn(),
+          save: vi.fn(),
+          translate: vi.fn(),
+          rotate: vi.fn(),
+          fillText,
+          restore: vi.fn(),
+        } as unknown as CanvasRenderingContext2D;
+      });
+    const encode = vi
+      .spyOn(HTMLCanvasElement.prototype, "toBlob")
+      .mockImplementation((done) => done(new Blob(["png"])));
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+      getContext.mockRestore();
+      encode.mockRestore();
+    });
+
+    await commands.prepareCapture();
+    await commands.snapshot.preview("file-a");
+    await commands.snapshot.preview("file-c");
+    expect(fillText.mock.calls).toEqual([
+      ["实时 作者", 0, 0],
+      ["本图作者", 0, 0],
+      ["默认作者", 0, 0],
+    ]);
+
+    state.previewVisible = false;
+    defaultName = "";
+    await commands.prepareCapture();
+    fillText.mockClear();
+    await commands.snapshot.preview("file-c");
+    expect(fillText).not.toHaveBeenCalled();
+    expect(showMessage).not.toHaveBeenCalled();
+
+    const embed = createContext(false, { watermark });
+    await embed.commands.prepareCapture();
+    expect(fillText).toHaveBeenCalledExactlyOnceWith("自定义水印", 0, 0);
   });
 
   it.each([

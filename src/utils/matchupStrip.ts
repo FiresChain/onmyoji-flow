@@ -7,6 +7,7 @@ import {
 } from "./linkedTeamLayout";
 import type { LinkedTeamTheme } from "./linkedTeamArt";
 import type { LinkedGroup, LinkedMember } from "./linkedTeams";
+import { soulAsset } from "./guideInlineAssets";
 
 const heroKey = (member: LinkedMember) =>
   member.asset.assetId || member.asset.id || member.name;
@@ -71,6 +72,7 @@ export function matchupStrip(
   group: LinkedGroup,
   showNames: boolean,
   numberOf: ReturnType<typeof buildNumbers>,
+  keepLayers = false,
 ) {
   if (!group.members.length) return top;
   const hands = group.members.map((primary, index) => {
@@ -149,18 +151,24 @@ export function matchupStrip(
         );
       });
       y += size + 4;
-      if (labels.some(Boolean)) {
+      const visible = labels.some(Boolean);
+      if (visible || keepLayers) {
         const { text: name, font } = pickLabel(
-          labels.map((v) => v || "—"),
+          visible
+            ? labels.map((v) => v || "—")
+            : row.map((member) => member.name),
           w,
         );
-        const h = textHeight(name, w, font);
-        c.text(row[0].key + "_name", "成员姓名", [left, y, w, h], name, font, {
-          align: "center",
-          weight: 660,
-          color: master ? theme.accent : theme.ink,
-        });
-        y += h;
+        const labelKey = row[0].key + "_name";
+        const h = c.fitText(labelKey, textHeight(name, w, font));
+        c.withVisibility(visible, () =>
+          c.text(labelKey, "成员姓名", [left, y, w, h], name, font, {
+            align: "center",
+            weight: 660,
+            color: master ? theme.accent : theme.ink,
+          }),
+        );
+        if (visible) y += h;
       }
       y += 10;
     }
@@ -168,4 +176,292 @@ export function matchupStrip(
     left += w;
   }
   return bottom;
+}
+
+type GuidePick = LinkedMember & { key: string };
+
+const lastHand = 6;
+const masterSlot = 0;
+const portraitAdvance = 0.73;
+const columnGap = 16;
+const masterGap = 20;
+const rowGap = 10;
+
+function guideHands(group: LinkedGroup) {
+  const hands = new Map<number, GuidePick[]>();
+  let nextHand = 1;
+  group.members.forEach((primary, index) => {
+    const slot = group.memberSlots?.[index];
+    const master = primary.asset.library === "onmyoji";
+    const hand = master ? masterSlot : slot || nextHand;
+    if (!master) nextHand = hand + 1;
+    hands.set(hand, [
+      { ...primary, key: "member_" + index },
+      ...(slot == null ? [] : (group.alternatives?.[slot] ?? [])),
+    ]);
+  });
+  return hands;
+}
+
+function guidePickRows(picks: GuidePick[]) {
+  const count = Math.ceil(picks.length / 3);
+  const perRow = Math.floor(picks.length / count);
+  const larger = picks.length % count;
+  let offset = 0;
+  return Array.from({ length: count }, (_, index) => {
+    const end = offset + perRow + Number(index < larger);
+    const row = picks.slice(offset, end);
+    offset = end;
+    return row;
+  });
+}
+
+type GuideBadge = { number: number; asset?: ReturnType<typeof soulAsset> };
+
+function guideBadges(configs: LinkedGroup[], legacy: boolean) {
+  const byHero = new Map<string, Map<string, GuideBadge>>();
+  configs
+    .flatMap((group) => group.members)
+    .forEach((member, index) => {
+      if (!member.configKey || member.asset.library === "onmyoji") return;
+      const hero = heroKey(member);
+      const builds = byHero.get(hero) ?? new Map();
+      if (!builds.has(member.configKey))
+        builds.set(member.configKey, {
+          number: index + 1,
+          asset: soulAsset(member.soulNames ?? member.sets, false, legacy),
+        });
+      byHero.set(hero, builds);
+    });
+  const badges = new Map<string, GuideBadge>();
+  for (const builds of byHero.values()) {
+    if (builds.size < 2) continue;
+    const iconCounts = new Map<string, number>();
+    for (const { asset } of builds.values()) {
+      if (asset)
+        iconCounts.set(asset.assetId, (iconCounts.get(asset.assetId) ?? 0) + 1);
+    }
+    for (const [key, { number, asset }] of builds) {
+      badges.set(key, {
+        number,
+        asset: asset && iconCounts.get(asset.assetId) === 1 ? asset : undefined,
+      });
+    }
+  }
+  return badges;
+}
+
+export function createGuideStrip(
+  battles: LinkedGroup[],
+  configs: LinkedGroup[],
+  showNames: boolean,
+  showBadges: boolean,
+  keepLayers: boolean,
+  legacy = false,
+) {
+  const lineups = new Map(battles.map((group) => [group, guideHands(group)]));
+  const handCount = [...lineups.values()].some((hands) => hands.has(lastHand))
+    ? lastHand
+    : lastHand - 1;
+  const slots = [
+    ...Array.from({ length: handCount }, (_, index) => index + 1),
+    masterSlot,
+  ];
+  const spans = slots.map((slot) => {
+    const max = Math.max(
+      1,
+      ...[...lineups.values()].map((hands) => hands.get(slot)?.length ?? 0),
+    );
+    const rowLength = Math.min(3, max === 4 ? 2 : max);
+    return 1 + (rowLength - 1) * portraitAdvance;
+  });
+  const available = bodyWidth - columnGap * slots.length - masterGap;
+  const units = spans.reduce((total, span) => total + span, 0);
+  const size = Math.min(108, Math.floor(available / units));
+  const spacing = (available - size * units) / slots.length + columnGap;
+  let left = inset;
+  const columns = slots.map((slot, index) => {
+    if (slot === masterSlot) left += masterGap;
+    const width = spans[index] * size + spacing;
+    const column = { slot, width, left, center: left + width / 2 };
+    left += width;
+    return column;
+  });
+  const badges =
+    showBadges || keepLayers ? guideBadges(configs, legacy) : new Map();
+
+  return (c: Page, theme: LinkedTeamTheme, top: number, group: LinkedGroup) => {
+    if (!group.members.length) return top;
+    const hands = lineups.get(group) ?? guideHands(group);
+    const stacks = columns.map((column) => {
+      const picks = hands.get(column.slot) ?? [];
+      const rows = guidePickRows(picks).map((row, index) => {
+        const displayedNames = row
+          .filter((member) => showNames || member.missingPortrait)
+          .map((member) => member.name);
+        const visible = displayedNames.length > 0;
+        const label = pickLabel(
+          visible ? displayedNames : row.map((member) => member.name),
+          column.width,
+        );
+        // Keep the saved label ID for each row that existed in the old strip.
+        const key = (picks[index * 5] ?? row[0]).key + "_name";
+        const height =
+          visible || keepLayers
+            ? c.fitText(key, textHeight(label.text, column.width, label.font))
+            : 0;
+        return { row, label, key, height, visible };
+      });
+      const height = rows.length
+        ? rows.reduce(
+            (total, row) =>
+              total + size + rowGap + (row.visible ? row.height : 0),
+            -rowGap,
+          )
+        : size;
+      return { ...column, rows, height };
+    });
+    const height = Math.max(...stacks.map((stack) => stack.height));
+
+    for (const stack of stacks) {
+      const master = stack.slot === masterSlot;
+      let y = top + (height - stack.height) / 2;
+      if (master) {
+        c.box(
+          "masterRule",
+          "阴阳师分隔线",
+          [stack.left - masterGap / 2 - 1, top + 6, 2, height - 12],
+          theme.line,
+        );
+      }
+      if (!stack.rows.length) {
+        const rect: [number, number, number, number] = [
+          stack.center - size / 2,
+          y,
+          size,
+          size,
+        ];
+        c.box(
+          "emptyHand_" + stack.slot,
+          master ? "空阴阳师位" : "空手位",
+          rect,
+          theme.tint,
+          { radius: size / 2 },
+        );
+        c.text("emptyHandMark_" + stack.slot, "空位标记", rect, "—", 22, {
+          align: "center",
+          color: theme.accent,
+        });
+        continue;
+      }
+      for (const {
+        row,
+        key,
+        label,
+        height: labelHeight,
+        visible,
+      } of stack.rows) {
+        row.forEach((member, index) => {
+          const center =
+            stack.center +
+            (index - (row.length - 1) / 2) * size * portraitAdvance;
+          const rect: [number, number, number, number] = [
+            center - size / 2,
+            y,
+            size,
+            size,
+          ];
+          if (member.missingPortrait) {
+            c.box(
+              member.key + "_fallback",
+              "待确认头像",
+              rect,
+              theme.tint,
+              {
+                radius: size / 2,
+              },
+              5,
+            );
+            c.text(member.key + "_unknown", "待确认", rect, "?", 28, {
+              align: "center",
+              color: theme.accent,
+            });
+          } else {
+            c.portrait(member.key + "_portrait", member, rect);
+          }
+          const badge = member.configKey && badges.get(member.configKey);
+          if (!master && badge) {
+            c.withVisibility(showBadges, () => {
+              const badgeSize = Math.max(26, Math.round(size * 0.37));
+              const badgeRect: [number, number, number, number] = [
+                rect[0] + size - badgeSize + 3,
+                y + size - badgeSize + 3,
+                badgeSize,
+                badgeSize,
+              ];
+              c.box(
+                member.key + "_buildBadgePaper",
+                "配装标记底色",
+                badgeRect,
+                theme.surface,
+                { radius: badgeSize / 2, stroke: theme.line, strokeWidth: 1 },
+                8,
+              );
+              if (badge.asset) {
+                c.soul(
+                  member.key + "_buildBadgeIcon",
+                  "配装御魂",
+                  [
+                    badgeRect[0] + 2,
+                    badgeRect[1] + 2,
+                    badgeSize - 4,
+                    badgeSize - 4,
+                  ],
+                  badge.asset,
+                  9,
+                );
+              } else {
+                const number = String(badge.number).padStart(2, "0");
+                // The editable text frame needs room for TextNode's 8px padding.
+                const width = badgeSize + 12;
+                const font = oneLineSize(number, width, 17, 10);
+                const height = textHeight(number, width, font);
+                c.text(
+                  member.key + "_buildBadgeNumber",
+                  "配装序号",
+                  [
+                    badgeRect[0] + (badgeSize - width) / 2,
+                    badgeRect[1] + (badgeSize - height) / 2,
+                    width,
+                    height,
+                  ],
+                  number,
+                  font,
+                  { align: "center", color: theme.accent, weight: 720 },
+                );
+              }
+            });
+          }
+        });
+        if (visible || keepLayers) {
+          c.withVisibility(visible, () =>
+            c.text(
+              key,
+              "成员姓名",
+              [stack.left, y + size + 5, stack.width, labelHeight],
+              label.text,
+              label.font,
+              {
+                align: "center",
+                weight: 660,
+                color: master ? theme.accent : theme.ink,
+              },
+            ),
+          );
+        }
+        y += size + rowGap + (visible ? labelHeight : 0);
+      }
+    }
+    return top + height + rowGap;
+  };
 }

@@ -72,21 +72,48 @@ describe("workspace storage overflow", () => {
     vi.unstubAllGlobals();
     vi.useRealTimers();
     localStorage.clear();
+    sessionStorage.clear();
   });
 
-  it("saves an oversized workspace and reopens it through the marker", async () => {
+  it("刷新中断大工作区的异步写入时，从本页恢复最近一版且不提前发布指针", async () => {
     limitLocalStorage();
     const storage = openStorage();
-    expect(await storage.read()).toBe(legacy);
-
+    await storage.read();
     storage.save(() => largeSnapshot);
     await vi.advanceTimersByTimeAsync(1000);
+    const marker = localStorage.getItem(currentKey);
+    vi.mocked(writeSnapshot).mockImplementationOnce(
+      () => new Promise(() => {}),
+    );
+    storage.save(() => updatedSnapshot);
+    storage.flush();
+    storage.flush();
+    expect(writeSnapshot).toHaveBeenCalledTimes(2);
+    expect(localStorage.getItem(currentKey)).toBe(marker);
+    const restored = openStorage();
+    expect(await restored.read()).toBe(updatedSnapshot);
+    expect(restored.hasRecovery()).toBe(true);
+    restored.save(() => updatedSnapshot);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(sessionStorage.length).toBe(0);
+    expect(localStorage.getItem(currentKey)).not.toBe(marker);
+    expect(await openStorage().read()).toBe(updatedSnapshot);
+  });
 
-    expect(localStorage.getItem(currentKey)).toMatch(/^idb:/);
-    expect(localStorage.getItem(legacyKey)).toBe(legacy);
-    expect(storage.saveWarning.value).toBe("");
-    expect(snapshots.size).toBe(1);
-    expect(await openStorage().read()).toBe(largeSnapshot);
+  it("离开时正在写入的旧副本不会盖过另一页面已提交的工作区", async () => {
+    limitLocalStorage();
+    const storage = openStorage();
+    await storage.read();
+    vi.mocked(writeSnapshot).mockImplementationOnce(
+      () => new Promise(() => {}),
+    );
+    storage.save(() => largeSnapshot);
+    await vi.advanceTimersByTimeAsync(1000);
+    storage.flush();
+    expect(storage.hasRecovery()).toBe(true);
+    localStorage.setItem(currentKey, original);
+    expect(await openStorage().read()).toBe(original);
+    expect(sessionStorage.length).toBe(0);
   });
 
   it("preserves the earlier snapshot when saving the marker fails", async () => {
@@ -129,14 +156,15 @@ describe("workspace storage overflow", () => {
     expect(await openStorage().read()).toBe(original);
   });
 
-  it("cleans up the previous snapshot after replacing it with a newer one", async () => {
+  it("reopens oversized saves and drops the old snapshot after replacement", async () => {
     limitLocalStorage();
     const storage = openStorage();
-    await storage.read();
+    expect(await storage.read()).toBe(legacy);
     storage.save(() => largeSnapshot);
     await vi.advanceTimersByTimeAsync(1000);
     const previousMarker = localStorage.getItem(currentKey);
     expect(previousMarker).toMatch(/^idb:/);
+    expect(await openStorage().read()).toBe(largeSnapshot);
 
     storage.save(() => updatedSnapshot);
     await vi.advanceTimersByTimeAsync(1000);
@@ -144,6 +172,7 @@ describe("workspace storage overflow", () => {
     expect(localStorage.getItem(currentKey)).toMatch(/^idb:/);
     expect(localStorage.getItem(currentKey)).not.toBe(previousMarker);
     expect(localStorage.getItem(legacyKey)).toBe(legacy);
+    expect(storage.saveWarning.value).toBe("");
     expect([...snapshots.values()]).toEqual([updatedSnapshot]);
     expect(await openStorage().read()).toBe(updatedSnapshot);
   });

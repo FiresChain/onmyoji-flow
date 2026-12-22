@@ -48,13 +48,15 @@
               t("prepareCapture")
             }}</el-dropdown-item>
             <el-dropdown-item
-              v-if="templateAuthoringEnabled"
+              v-if="templateAuthoringEnabled || teamTemplates.isDesignTab()"
               divided
               @click="teamTemplates.openCapture"
               >{{ t("toolbar.menu.file.saveTemplate") }}</el-dropdown-item
             >
             <el-dropdown-item
-              :divided="!templateAuthoringEnabled"
+              :divided="
+                !templateAuthoringEnabled && !teamTemplates.isDesignTab()
+              "
               @click="teamTemplates.openManager"
               >{{ t("toolbar.menu.file.templates") }}</el-dropdown-item
             >
@@ -75,7 +77,7 @@
           </el-dropdown-menu>
         </template>
       </el-dropdown>
-      <el-button text class="menu-trigger" @click="openPreferences">{{
+      <el-button text class="menu-trigger" @click="openContentSettings()">{{
         t("toolbar.menu.settings")
       }}</el-button>
       <el-dropdown
@@ -119,12 +121,34 @@
       :language="currentLanguage"
       :languages="languageOptions"
       :watermark="watermark"
+      :content="content"
+      :content-target="contentTarget"
+      @content-applied="emit('content-applied', $event)"
       :controls="canvasTools"
       :ai-target="aiSettingsTarget"
       @close="state.showPreferences = false"
       @save="savePreferences"
       @apply="applyThemeToCurrentCanvas"
     >
+      <template #themeActions>
+        <el-button class="theme-management" @click="manageThemes"
+          >{{ t("settings.myThemes") }}<TopRight
+        /></el-button>
+      </template>
+      <template #theme>
+        <p v-if="project?.layout !== 'portrait'" class="theme-hint">
+          {{ t("settings.themeScope") }}
+        </p>
+        <ThemeGallery
+          :selected="themeDraft ?? activeTheme"
+          :templates="
+            project?.layout === 'portrait'
+              ? teamTemplates.userTemplates.value
+              : undefined
+          "
+          @select="themeDraft = $event"
+        />
+      </template>
       <template #managers>
         <button type="button" @click="openAssetManager">
           <Collection />{{ t("assetManager") }}<TopRight />
@@ -952,9 +976,13 @@
   <TeamTemplateDialogs
     v-if="
       teamTemplates.managerVisible.value ||
-      (templateAuthoringEnabled && teamTemplates.captureVisible.value)
+      (allowTemplateTools && teamTemplates.captureVisible.value)
     "
     :controller="teamTemplates"
+    :authoring="allowTemplateTools"
+    :choosing-theme="state.showPreferences"
+    :builtins-only="state.showPreferences && project?.layout !== 'portrait'"
+    @choose-theme="themeDraft = $event"
     @use-template="useSelectedTemplate"
   />
 </template>
@@ -987,6 +1015,11 @@ import {
   Crop,
   Aim,
 } from "@element-plus/icons-vue";
+import type { LongContentController } from "./composables/useLongContent";
+import type { ContentKind } from "@/types/longContent";
+import { defaultAuthorName } from "@/utils/longContentLibrary";
+import ThemeGallery from "./flow/ThemeGallery.vue";
+import type { DojoProject } from "@/types/dojo";
 import EditorSettings from "./flow/EditorSettings.vue";
 import { resolveAssetUrl } from "@/utils/assetUrl";
 import { applyAssetThemeToCurrentFile } from "@/utils/assetTheme";
@@ -1023,13 +1056,19 @@ import TeamGuideComparison from "@/components/templates/TeamGuideComparison.vue"
 const props = withDefaults(
   defineProps<{
     isEmbed?: boolean;
+    content?: LongContentController;
+    project?: DojoProject;
     piniaInstance?: Pinia;
   }>(),
   {
     isEmbed: false,
   },
 );
-const emit = defineEmits<{ "use-template": [template: TeamTemplate] }>();
+const emit = defineEmits<{
+  "use-template": [template: TeamTemplate];
+  "choose-theme": [id: string];
+  "content-applied": [kind: ContentKind];
+}>();
 
 const filesStore = props.piniaInstance
   ? useFilesStore(props.piniaInstance)
@@ -1272,6 +1311,7 @@ const savePreferences = (draft: {
     control.value.value = draft.controls[index];
   });
   if (draft.sizes) writeNodeCreateSizeConfig(draft.sizes);
+  if (themeDraft.value !== undefined) emit("choose-theme", themeDraft.value);
   Object.assign(watermark, draft.watermark);
   applyWatermarkSettings();
 };
@@ -1356,14 +1396,57 @@ const {
   teamCodeInput,
   teamCodeValidationEnabled,
   teamCodeQrInputRef,
+  defaultAuthorName: props.content
+    ? () => defaultAuthorName(props.content!.library)
+    : undefined,
   watermark,
   showMessage,
   refreshLogicFlowCanvas,
 });
 
+const allowTemplateTools = computed(
+  () => !props.isEmbed || templateAuthoringEnabled,
+);
+const activeTheme = computed(
+  () =>
+    (props.project?.layout === "portrait" &&
+      props.project.customTemplate?.id) ||
+    props.project?.theme ||
+    "",
+);
+const themeDraft = ref<string>();
+watch(
+  () => state.showPreferences,
+  () => {
+    themeDraft.value = undefined;
+  },
+  { flush: "sync" },
+);
+watch(
+  () => filesStore.activeFileId,
+  () => {
+    // Editing a copy opens its own tab. Never apply the old tab's settings there.
+    if (state.showPreferences) state.showPreferences = false;
+  },
+);
+function manageThemes() {
+  teamTemplates.openManager();
+  const id = themeDraft.value ?? activeTheme.value;
+  if (teamTemplates.templates.value.some((t) => t.id === id))
+    teamTemplates.managerId.value = id;
+}
+const contentTarget = ref<ContentKind | "theme">();
+function openContentSettings(kind?: ContentKind | "theme") {
+  contentTarget.value = kind;
+  openPreferences();
+}
+
 const openWorkspaceFile = triggerJsonFileImport;
 defineExpose({
   openWorkspaceFile,
+  openContentSettings,
+  userTemplates: teamTemplates.userTemplates,
+  isDesignTab: teamTemplates.isDesignTab,
   openAISettings,
   previewTeamTemplate: teamTemplates.openTrial,
 });
@@ -1479,6 +1562,17 @@ watch(
 </script>
 
 <style scoped>
+.theme-hint {
+  margin: 0 0 10px;
+  font-size: var(--flow-small, 12px);
+  color: var(--el-text-color-secondary);
+}
+.theme-management svg {
+  width: 14px;
+  height: 14px;
+  margin-inline-start: 6px;
+}
+
 :global(.team-import-dialog.el-dialog) {
   display: flex;
   flex-direction: column;

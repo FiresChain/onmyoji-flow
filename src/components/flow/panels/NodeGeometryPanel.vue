@@ -1,14 +1,12 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, shallowRef, watch } from "vue";
-import {
-  EventType,
-  type BaseEdgeModel,
-  type BaseNodeModel,
-} from "@logicflow/core";
+import { EventType } from "@logicflow/core";
+import { updateConnectedAnchors } from "@/utils/nodeGeometry";
 import { getLogicFlowInstance, useLogicFlowScope } from "@/ts/useLogicFlow";
 import { useSafeI18n } from "@/ts/useSafeI18n";
 import type { GraphNode, NodeProperties } from "@/ts/schema";
 import { isAssetNameLabel } from "@/utils/templateFieldAuthoring";
+import { longMinimum, setLongMinimumEvent } from "@/utils/longSectionCanvas";
 
 const props = defineProps<{ node: GraphNode }>();
 const scope = useLogicFlowScope();
@@ -36,6 +34,7 @@ const geometry = shallowRef<{
   y: number;
   width: number;
   height: number;
+  minimum: number;
   locked: boolean;
   isAssetLabel: boolean;
 } | null>(null);
@@ -62,6 +61,7 @@ function syncGeometry() {
     y,
     width,
     height,
+    minimum: model.type === "textNode" ? longMinimum(properties.meta) : 0,
     locked: properties.meta?.locked === true,
     isAssetLabel: isAssetNameLabel({
       id: model.id,
@@ -93,18 +93,16 @@ onMounted(() => {
 });
 onBeforeUnmount(() => removeListeners?.());
 
-function updateConnectedAnchors(model: BaseNodeModel, edges: BaseEdgeModel[]) {
-  const anchors: { id: string; x: number; y: number }[] = model.anchors;
-  for (const edge of edges) {
-    if (edge.sourceNodeId === model.id) {
-      const anchor = anchors.find(({ id }) => id === edge.sourceAnchorId);
-      if (anchor) edge.updateStartPoint({ x: anchor.x, y: anchor.y });
-    }
-    if (edge.targetNodeId === model.id) {
-      const anchor = anchors.find(({ id }) => id === edge.targetAnchorId);
-      if (anchor) edge.updateEndPoint({ x: anchor.x, y: anchor.y });
-    }
-  }
+// Only the standalone long sheet handles this request. Other node types and
+// embedded canvases retain the normal fixed-size geometry controls.
+function requestMinimum(minimum?: number) {
+  const lf = getLogicFlowInstance(scope);
+  const model = lf?.getNodeModelById(props.node.id);
+  if (!lf || model?.type !== "textNode" || geometry.value?.locked) return false;
+  const request = { model, minimum, handled: false };
+  lf.graphModel?.eventCenter?.emit(setLongMinimumEvent, request);
+  if (request.handled) syncGeometry();
+  return request.handled;
 }
 
 function updateField(key: Field, event: Event) {
@@ -129,6 +127,10 @@ function updateField(key: Field, event: Event) {
     return;
   }
   if (value === model[key]) return;
+  if (key === "height" && requestMinimum(value)) {
+    input.value = String(model.height);
+    return;
+  }
 
   if (isPosition) {
     const delta = value - model[key];
@@ -186,6 +188,16 @@ function updateField(key: Field, event: Event) {
         @keydown.enter="($event.currentTarget as HTMLInputElement).blur()"
       />
     </label>
+    <div class="height-minimum" v-if="geometry.minimum">
+      <span>{{ t("nodeSize.minHeight") }} {{ geometry.minimum }} px</span>
+      <button
+        type="button"
+        :disabled="geometry.locked"
+        @click="requestMinimum()"
+      >
+        {{ t("nodeSize.autoHeight") }}
+      </button>
+    </div>
   </section>
 </template>
 
@@ -226,6 +238,24 @@ function updateField(key: Field, event: Event) {
 .geometry-field input:disabled {
   background: var(--el-disabled-bg-color, #f5f7fa);
   color: var(--el-disabled-text-color, #a8abb2);
+}
+.height-minimum {
+  grid-column: 1/-1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+.height-minimum button {
+  background: none;
+  border: 0;
+  padding: 2px;
+  color: var(--el-color-primary);
+  font: inherit;
+  cursor: pointer;
 }
 
 @media (max-width: 720px) {

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref } from "vue";
+import { computed, inject, onBeforeUnmount, ref } from "vue";
 import { getAssetDataSource } from "@/configs/assetCatalog";
 import iconDynamicGroup from "@/assets/component-icons/dynamic-group.svg";
 import iconEllipse from "@/assets/component-icons/ellipse.svg";
@@ -16,10 +16,14 @@ import {
   resolveCreateNodeSize,
 } from "@/utils/nodeCreateSizeConfig";
 import { buildAssetNodeCreateProperties } from "@/utils/assetTheme";
-import { templateAuthoringEnabled } from "@/utils/templateAuthoring";
+import { templateAuthoringEnabled as defaultAuthoring } from "@/utils/templateAuthoring";
 import TemplateFieldShelf from "./TemplateFieldShelf.vue";
 
 defineProps<{ previewTeamTemplate?: () => void; managedWidth?: boolean }>();
+const designTab = inject("flow-design-tab", ref(false));
+const templateAuthoringEnabled = computed(
+  () => defaultAuthoring || designTab.value,
+);
 const emit = defineEmits<{ located: [nodeId: string] }>();
 const logicFlowScope = useLogicFlowScope();
 const { t } = useSafeI18n();

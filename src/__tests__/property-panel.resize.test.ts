@@ -58,60 +58,30 @@ describe("PropertyPanel resize", () => {
     document.body.style.userSelect = "";
   });
 
-  it("expands width when dragging the left resize handle outward", async () => {
+  it("resizes from the left handle within the panel's announced bounds", async () => {
     const wrapper = mountPanel();
-
-    await wrapper.find(".resize-handle").trigger("mousedown", {
-      button: 0,
-      clientX: 300,
-    });
-    window.dispatchEvent(
-      new MouseEvent("mousemove", {
-        bubbles: true,
-        clientX: 240,
-      }),
-    );
-    await nextTick();
-
-    expect(wrapper.find(".property-panel").attributes("style")).toContain(
-      "width: 340px;",
-    );
-
-    window.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
-  });
-
-  it("clamps width within the configured bounds", async () => {
-    const wrapper = mountPanel();
-
-    await wrapper.find(".resize-handle").trigger("mousedown", {
-      button: 0,
-      clientX: 300,
-    });
-    window.dispatchEvent(
-      new MouseEvent("mousemove", {
-        bubbles: true,
-        clientX: 600,
-      }),
-    );
-    await nextTick();
-
-    expect(wrapper.find(".property-panel").attributes("style")).toContain(
-      "width: 240px;",
-    );
-
-    window.dispatchEvent(
-      new MouseEvent("mousemove", {
-        bubbles: true,
-        clientX: -200,
-      }),
-    );
-    await nextTick();
-
-    expect(wrapper.find(".property-panel").attributes("style")).toContain(
-      "width: 460px;",
-    );
-
-    window.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+    const handle = wrapper.get('[role="separator"]');
+    const min = Number(handle.attributes("aria-valuemin"));
+    const max = Number(handle.attributes("aria-valuemax"));
+    const initial = Number(handle.attributes("aria-valuenow"));
+    const width = () => parseFloat(wrapper.element.style.width);
+    const dragTo = async (clientX: number) => {
+      window.dispatchEvent(new MouseEvent("mousemove", { clientX }));
+      await nextTick();
+    };
+    try {
+      await handle.trigger("mousedown", { button: 0, clientX: 300 });
+      await dragTo(270);
+      expect(width()).toBeGreaterThan(initial);
+      expect(width()).toBeLessThan(max);
+      await dragTo(1000);
+      expect(width()).toBe(min);
+      await dragTo(-1000);
+      expect(width()).toBe(max);
+    } finally {
+      window.dispatchEvent(new MouseEvent("mouseup"));
+      wrapper.unmount();
+    }
   });
 });
 

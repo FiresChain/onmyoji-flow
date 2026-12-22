@@ -1,8 +1,9 @@
 import { describe, it, expect, vi } from "vitest";
-import { dojoBuildChoices } from "@/utils/buildChoices";
+import { dojoBuildChoices, textBuildSuits } from "@/utils/buildChoices";
 import { guideBuildSummary } from "@/utils/guideLab/buildSummary";
 import { parseGuideDraft } from "@/utils/guideLab/draft";
 import { unlinkGuideBuild } from "@/utils/guideLab/draftEditor";
+import { effectAsset } from "@/utils/yuhunEffects";
 import {
   createTeamEntryDraft,
   entryTarget,
@@ -17,8 +18,11 @@ vi.mock("@/configs/assetCatalog", () => ({
       return [{ id: "301", name: "鬼王酒吞童子", library, avatar: "hero.png" }];
     if (library === "yuhun")
       return [
+        { id: "300000", name: "散件", library, avatar: "loose.png" },
         { id: "300021", name: "油赤子", library, avatar: "a.png" },
         { id: "300022", name: "火灵", library, avatar: "b.png" },
+        { id: "300023", name: "遗念火", library, avatar: "c.png" },
+        { id: "300024", name: "蚌精", library, avatar: "d.png" },
       ];
     return [];
   },
@@ -79,6 +83,66 @@ describe("翻牌配置选择", () => {
     expect(guideBuildSummary(build)).toBe("油赤子");
     build.requirements.push({ kind: "hard", value: "240+" });
     expect(guideBuildSummary(build)).toBe("速度 ≥240 · 油赤子");
+  });
+  it("配码配置仅叠放确定的四件套和两件套，保留独立的候选组", () => {
+    const team = newDojoEntry("config", "配置甲");
+    const { source } = createTeamEntryDraft(team);
+    replaceTeamEntryMember(source, 1, 301, true);
+    replaceTeamEntryMember(source, 2, 301, true);
+    setTeamEntrySuits(source, 1, [{ count: 4, ids: [300022] }], [7], new Map());
+    setTeamEntrySuits(
+      source,
+      2,
+      [
+        { count: 4, ids: [300022, 300021] },
+        { count: 2, ids: [300023, 300024] },
+      ],
+      [],
+      new Map(),
+    );
+
+    const [paired, alternatives] = dojoBuildChoices([{ ...team, source }]);
+    expect(paired.summary).toBe("火灵 + 防御加成两件套");
+    expect(paired.suits).toEqual([
+      {
+        suit: { name: "火灵", avatar: "b.png" },
+        pair: { name: "防御加成两件套", avatar: effectAsset(7)?.avatar },
+      },
+    ]);
+    expect(alternatives.summary).toBe(
+      "(火灵 / 油赤子) + (遗念火两件套 / 蚌精两件套)",
+    );
+    expect(
+      alternatives.suits?.map(({ separator, pair }) => [separator, pair]),
+    ).toEqual([
+      [undefined, undefined],
+      ["/", undefined],
+      ["+", undefined],
+      ["/", undefined],
+    ]);
+  });
+  it("文字配置的候选与优先级按原顺序显示，不截去后面的备选", () => {
+    const catalog = [
+      { id: "300000", name: "散件", avatar: "loose.png" },
+      { id: "300023", name: "遗念火", avatar: "c.png" },
+      { id: "300022", name: "火灵", avatar: "b.png" },
+      { id: "300024", name: "蚌精", avatar: "d.png" },
+    ].map((item) => ({
+      ...item,
+      library: "yuhun" as const,
+      shortName: item.name,
+      type: "防御加成",
+    }));
+    const display = textBuildSuits("散件／遗念火＞火灵或蚌精", null, catalog);
+    expect(display.summary).toBe("散件 / 遗念火 > 火灵 / 蚌精");
+    expect(
+      display.suits.map(({ suit, separator }) => [suit.avatar, separator]),
+    ).toEqual([
+      ["loose.png", undefined],
+      ["c.png", "/"],
+      ["b.png", ">"],
+      ["d.png", "/"],
+    ]);
   });
   it("删除一份配置只解绑其对应候选，保留同手另一份配装及变阵中的式神名", () => {
     const a = crypto.randomUUID(),

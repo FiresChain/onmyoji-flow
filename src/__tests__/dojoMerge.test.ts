@@ -32,6 +32,68 @@ function label(
 const graph = (...nodes: GraphNode[]): GraphDocument => ({ nodes, edges: [] });
 
 describe("重新排版道馆画布", () => {
+  it("重排时把原始御魂图升级为素材选择器，保留位移及手动替换的图片", () => {
+    const id = "dojo_team_config_member_0_sets_icon_0";
+    const icon = label(id, 120, 100, "", "team");
+    icon.type = "assetSelector";
+    delete icon.properties.text;
+    Object.assign(icon.properties, {
+      assetLibrary: "yuhun",
+      assetFit: "cover",
+      assetName: { visible: false },
+      selectedAsset: {
+        id: "300019",
+        assetId: "yuhun:300019",
+        name: "火灵",
+        library: "yuhun",
+        avatar: "/fire.png",
+      },
+    });
+    const saved = label(id, 137, 100, "", "team");
+    saved.type = "imageNode";
+    delete saved.properties.text;
+    saved.properties.image = {
+      url: "/fire.png",
+      fit: "contain",
+      effect: "still",
+    };
+    const next = graph({ ...icon, y: 240 });
+    const upgrade = () =>
+      mergeDojoGraph(graph(icon), graph(saved), next).nodes[0];
+    const migrated = upgrade();
+    expect(migrated).toMatchObject({
+      type: "assetSelector",
+      x: 137,
+      y: 240,
+      properties: {
+        assetLibrary: "yuhun",
+        selectedAsset: { assetId: "yuhun:300019" },
+      },
+    });
+    expect(migrated.properties.image).toBeUndefined();
+    saved.properties.image.url = "/custom.png";
+    expect(upgrade()).toMatchObject({
+      type: "imageNode",
+      x: 137,
+      y: 240,
+      properties: { image: { url: "/custom.png" } },
+    });
+  });
+
+  it("配装撑高只移动绑定页尾的附加内容，独立图层原地保留", () => {
+    const footer = label("dojo_long_page_footer", 540, 400, "署名", "A");
+    const caption = label("caption", 540, 280, "请单独扫码");
+    caption.properties.meta!.longSection = "footer";
+    const free = label("free", 460, 280, "自由批注");
+    const updated = mergeDojoGraph(
+      graph(footer),
+      graph(footer, caption, free),
+      graph({ ...footer, y: 600 }),
+    );
+    expect(updated.nodes.find((n) => n.id === caption.id)?.y).toBe(480);
+    expect(updated.nodes.find((n) => n.id === free.id)).toEqual(free);
+  });
+
   it("常规转道馆允许编辑器自动补的展开状态，但仍保护作者主动折叠的组", () => {
     const group = label("member", 10, 20, "式神");
     group.type = "dynamic-group";

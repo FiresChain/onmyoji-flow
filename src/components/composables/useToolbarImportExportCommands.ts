@@ -1,4 +1,5 @@
 import { useSnapshotPreview, type CapturedCanvas } from "./useSnapshotPreview";
+import type { WatermarkSource } from "./useToolbarDialogState";
 import { getLogicFlowInstance, type LogicFlowScope } from "@/ts/useLogicFlow";
 import {
   convertTeamCodeToRootDocument,
@@ -21,6 +22,8 @@ import {
 import { adaptTeamCodeDocument } from "@/utils/teamTemplateImport";
 import { createTeamVideoCover } from "@/utils/teamVideoCover";
 import { cloneTemplateValue } from "@/utils/teamTemplate";
+import { watermarkAuthorName } from "@/utils/longContent";
+import { renderSavedGraph } from "@/utils/renderSavedGraph";
 import {
   setCardTitle,
   stackTeamCards,
@@ -69,6 +72,7 @@ interface ToolbarImportExportState {
 }
 
 interface WatermarkSettings {
+  source?: WatermarkSource;
   text: string;
   fontSize: number;
   color: string;
@@ -101,6 +105,7 @@ interface UseToolbarImportExportCommandsOptions {
   teamCodeValidationEnabled?: Ref<boolean>;
   teamCodeQrInputRef: Ref<HTMLInputElement | null>;
   watermark: WatermarkSettings;
+  defaultAuthorName?: () => string;
   showMessage: ShowMessage;
   refreshLogicFlowCanvas: (message?: string) => void;
 }
@@ -195,7 +200,7 @@ const addWatermarkToImage = (
 };
 
 export function renderWithLayers(lf: LogicFlow, graph: GraphDocument) {
-  lf.render(graph as Parameters<LogicFlow["render"]>[0]);
+  renderSavedGraph(lf, graph as Parameters<LogicFlow["render"]>[0]);
   for (const node of graph.nodes) {
     if (node.zIndex != null)
       lf.getNodeModelById(node.id)?.setZIndex?.(node.zIndex);
@@ -302,12 +307,18 @@ export function useToolbarImportExportCommands(
 
     let sheetBounds: DOMRect | undefined;
     let dojoPages = false;
+    const captureWatermark = { ...watermark };
     const snapshotResult =
       await withDynamicGroupsHiddenForSnapshot<SnapshotResult>(
         logicFlowInstance,
         async () => {
           const graph = logicFlowInstance.graphModel;
           const nodes = graph?.nodes ?? [];
+          if (captureWatermark.source === "author" && options.defaultAuthorName)
+            captureWatermark.text = watermarkAuthorName(
+              nodes,
+              options.defaultAuthorName(),
+            );
           const papers = nodes.filter(isOutputPaper);
           const hasPaper = papers.length > 0;
           const fullBleed =
@@ -369,7 +380,7 @@ export function useToolbarImportExportCommands(
     return {
       images: await addWatermarkToImage(
         base64,
-        watermark,
+        captureWatermark,
         sheetBounds,
         dojoPages ? pageRects : undefined,
       ),

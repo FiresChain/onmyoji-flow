@@ -1,6 +1,67 @@
 import type { GuidePresentation, TeamTemplate } from "@/types/teamTemplate";
 import type { LinkedEntry, LinkedRole } from "@/utils/linkedTeams";
 
+// Shared by guide generation, live measurement and workspace restoration.
+export const guideHeightLimit = 14000;
+export const guideNodeLimit = 1300;
+
+export const longSectionKeys = [
+  "cover",
+  "description",
+  "author",
+  "preface",
+  "lineups",
+  "builds",
+  "skills",
+  "footer",
+] as const;
+export const authorFields = [
+  "authorAvatar",
+  "authorName",
+  "authorBio",
+] as const;
+export type AuthorField = (typeof authorFields)[number];
+export const longDetailKeys = [
+  ...authorFields,
+  "title",
+  "counts",
+  "tactics",
+  "buildNames",
+  "requirements",
+  "skillUse",
+  "pickNames",
+  "badges",
+  "numbers",
+  "buildNotes",
+  "skillLevels",
+  "lineupTitle",
+  "buildsTitle",
+  "skillsTitle",
+  "codesTitle",
+] as const;
+export const longTextKeys = [
+  "authorName",
+  "authorBio",
+  "heading",
+  "counts",
+  "lineups",
+  "builds",
+  "skills",
+  "codes",
+  "unresolved",
+  "footer",
+] as const;
+export const longDisplayDefaults = {
+  hero: "both",
+  soul: "icons",
+  master: "both",
+  skill: "both",
+} as const;
+export type LongDisplayMode = "both" | "icons" | "text";
+export type LongTextKey = (typeof longTextKeys)[number];
+export type LongDetail = (typeof longDetailKeys)[number];
+export type LongSection = (typeof longSectionKeys)[number];
+
 /** Decoded display data only. Raw codes, files and network state stay out of the project. */
 export interface DojoEntry extends Omit<LinkedEntry, "code"> {
   id: string;
@@ -21,6 +82,19 @@ export interface DojoProject {
   layout?: "portrait" | "cover" | "dojo";
   /** Legacy dojo projects without this field use pagination. */
   dojoLayout?: "long" | "pages";
+  /** Absent on existing drawings. Only a new guide or an explicit switch opts in. */
+  longEdition?: "article";
+  longDisplay?: Partial<
+    Record<keyof typeof longDisplayDefaults, LongDisplayMode>
+  >;
+  pendingLongContent?: import("./longContent").PendingLongContent;
+  longDetails?: Partial<Record<LongDetail, boolean>>;
+  longSections?: Partial<Record<LongSection, boolean>>;
+  /** Baseline for automatic reflow. Rich text lives only on the canvas. */
+  prefaceHeight?: number;
+  /** Measured body rows keyed by stable generated text node IDs. Zero collapses an optional field. */
+  longBodyHeights?: Record<string, number>;
+  longTextHeights?: Partial<Record<LongTextKey, number>>;
   customTemplate?: TeamTemplate;
   version: 1;
   entries: DojoEntry[];

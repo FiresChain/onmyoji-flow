@@ -74,6 +74,24 @@ export interface NodeMeta {
   compactGuide?: true;
   /** Long paper with one heading per matchup and numbered builds. */
   matchupGuide?: true;
+  /** Article build rows use a centered identity column and a trailing annotation line. */
+  centeredBuilds?: true;
+  /** Saved column order for merging manual edits against the original drawing. */
+  buildRowLayout?:
+    | "columns"
+    | "metric-first"
+    | "soul-stack"
+    | "soul-groups"
+    | "inline-souls";
+  /** Body text participates in a row. Optional rows can collapse when emptied. */
+  longBodyText?: true | "optional";
+  /** User-reserved vertical space for one flowing text box. */
+  longMinHeight?: number;
+  longSection?: import("@/types/dojo").LongSection | "codes" | "unresolved";
+  /** A layer already hidden by the user before its section was collapsed. */
+  hiddenBeforeSection?: true;
+  /** An explicitly chosen cover stays fixed even when it matches a theme's artwork. */
+  fixedCover?: true;
   /** A decoration hidden only because its member or image was absent. */
   hiddenByTemplateScope?: boolean;
   /** Original spacing of a repeated member. The node itself is the prototype. */

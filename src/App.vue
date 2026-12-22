@@ -1,7 +1,10 @@
 <script setup lang="ts">
 import { rememberCanvasSettings } from "@/ts/useCanvasSettings";
+import { EventType } from "@logicflow/core";
+import { isOriginalDesign } from "@/configs/originals";
 import { cloneTemplateValue } from "@/utils/teamTemplate";
 import { createCanvasClipboard } from "@/utils/canvasClipboard";
+import { measureSectionEvent } from "@/utils/longSectionCanvas";
 import Toolbar from "./components/Toolbar.vue";
 import ComponentsPanel from "./components/flow/ComponentsPanel.vue";
 import {
@@ -19,6 +22,8 @@ import {
   readTeamCodeClipboard,
 } from "@/utils/teamCodeClipboard";
 import {
+  ArrowLeft,
+  ArrowRight,
   Cpu,
   FolderOpened,
   Grid,
@@ -42,6 +47,7 @@ import {
   provideLogicFlowScope,
 } from "@/ts/useLogicFlow";
 import { migrateGraphData } from "@/utils/nodeMigration";
+import { renderSavedGraph } from "@/utils/renderSavedGraph";
 import { restoreCanvasTransform } from "@/components/composables/useToolbarCanvasRefresh";
 import { useSafeI18n } from "@/ts/useSafeI18n";
 import { useGlobalMessage } from "@/ts/useGlobalMessage";
@@ -49,6 +55,7 @@ import { useGlobalMessage } from "@/ts/useGlobalMessage";
 import { getAssetDataSource } from "@/configs/assetCatalog";
 import type { GuideDraft } from "@/utils/guideLab/draft";
 import { createGuideProject } from "@/utils/guideLab/guideProject";
+import { placeLongContent } from "@/utils/longContent";
 import { buildDojoGraph } from "@/utils/dojoGraph";
 import { projectFromGuide } from "@/utils/dojoProject";
 import { appendGuideDraft } from "@/utils/guideLab/appendGuide";
@@ -77,10 +84,40 @@ filesStore.bindLogicFlowScope(logicFlowScope);
 const { showMessage } = useGlobalMessage();
 const { t } = useSafeI18n();
 const toolbar = ref<InstanceType<typeof Toolbar>>();
+provide(
+  "flow-design-tab",
+  computed(() => toolbar.value?.isDesignTab() ?? false),
+);
 const editor = ref<InstanceType<typeof FlowEditor>>();
-const panel = ref<"properties" | null>(null);
+const workspaceBody = ref<HTMLElement>();
+const floatingProperties = ref(false);
+const overlayOpen = ref(false);
+let propertiesObserver: ResizeObserver | undefined;
+function toggleProperties() {
+  if (floatingProperties.value) {
+    if (overlayOpen.value) hideProperties();
+    else openProperties();
+    return;
+  }
+  propertiesCollapsed.value = !propertiesCollapsed.value;
+  if (propertiesCollapsed.value) hideProperties();
+}
+function openProperties() {
+  sidebar.closeDrawer();
+  overlayOpen.value = true;
+}
+function hideProperties() {
+  overlayOpen.value = false;
+}
+// Only a docked inspector changes the viewport used to centre a node.
+function revealDockedProperties() {
+  if (floatingProperties.value || !propertiesCollapsed.value) return false;
+  propertiesCollapsed.value = false;
+  return true;
+}
 const inspectField = (nodeId: string) => {
-  closePanels();
+  revealDockedProperties();
+  openProperties();
   editor.value?.inspectNode(nodeId);
 };
 const shelves = [
@@ -92,6 +129,7 @@ const shelves = [
 const sidebar = useWorkspaceSidebar();
 const {
   drawer,
+  propertiesCollapsed,
   shelf,
   presets,
   sidebarOpen,
@@ -100,6 +138,12 @@ const {
   split,
   splitting,
 } = sidebar;
+const propertiesOpen = computed(() =>
+  floatingProperties.value ? overlayOpen.value : !propertiesCollapsed.value,
+);
+const propertyToggleLabel = computed(() =>
+  t(propertiesOpen.value ? "flow.property.collapse" : "flow.property.expand"),
+);
 const aiMounted = ref(shelf.value === "ai");
 watch(shelf, (key) => {
   if (key === "ai") aiMounted.value = true;
@@ -125,8 +169,12 @@ function addGuide(draft: GuideDraft, theme: string, original?: string) {
             ? "阴阳师技能"
             : "阵容攻略");
   const guide = createGuideProject({ ...draft, title: name }, theme);
-  const output = projectFromGuide(guide);
+  const { pendingLongContent, ...output } = workspace.content.newProject(
+    projectFromGuide(guide),
+  );
   const { graph } = buildDojoGraph(output);
+  if (pendingLongContent)
+    placeLongContent(graph, pendingLongContent, output.theme);
   const paper = graph.nodes.find((n) => n.id.startsWith("linkedPaper_long_"));
   const id = filesStore.addGraphTab(graph, name, output);
   editors.rememberOriginal(original);
@@ -147,12 +195,9 @@ function addGuide(draft: GuideDraft, theme: string, original?: string) {
 const pasteChoices = useTeamPasteChoices();
 const initializingWorkspace = ref(true);
 function closePanels() {
-  panel.value = null;
+  hideProperties();
   sidebar.closeDrawer();
 }
-watch(drawer, () => {
-  panel.value = null;
-});
 
 const workspace = useDojoWorkspace({
   store: filesStore,
@@ -191,6 +236,13 @@ const {
   cancel,
   configure,
 } = workspace;
+function chooseTheme(id: string) {
+  const personal = toolbar.value?.userTemplates.find((item) => item.id === id);
+  if (personal && project.value.layout === "portrait")
+    applyTemplate(personal, true);
+  else if (isOriginalDesign(id))
+    configure({ theme: id, customTemplate: undefined });
+}
 function appendGuide(draft: GuideDraft, original?: string) {
   const previous = project.value;
   workspace.saveDojo(previous, appendGuideDraft(previous, draft));
@@ -202,8 +254,8 @@ function appendGuide(draft: GuideDraft, original?: string) {
 const editors = useWorkspaceEditors(workspace);
 const { selection: editing, error: editorError } = editors;
 watch(
-  sidebarOpen,
-  (open) => {
+  [sidebarOpen, propertiesCollapsed],
+  ([open]) => {
     if (!open) pasteNew.value = false;
     editor.value?.resizeCanvas();
   },
@@ -211,7 +263,7 @@ watch(
 );
 function showShelf(key: (typeof shelves)[number]["key"]) {
   pasteNew.value = false;
-  panel.value = null;
+  if (drawer.value) hideProperties();
   sidebar.toggleShelf(key);
   if (shelf.value === "layers") {
     filesStore.updateTab();
@@ -219,10 +271,25 @@ function showShelf(key: (typeof shelves)[number]["key"]) {
   }
 }
 function showPresets() {
-  panel.value = null;
+  if (drawer.value) hideProperties();
   sidebar.togglePresets();
 }
-function locateLayer(id: string) {
+async function locateSection(
+  section: Parameters<typeof workspace.locateSection>[0],
+  mode?: "preview",
+) {
+  // Expanding a section should keep the preset drawer and inspector state intact.
+  if (mode === "preview") {
+    const id = workspace.locateSection(section);
+    if (id) editor.value?.inspectNode(id);
+    return;
+  }
+  if (revealDockedProperties()) await nextTick();
+  const id = workspace.locateSection(section);
+  if (id) inspectField(id);
+}
+async function locateLayer(id: string) {
+  if (revealDockedProperties()) await nextTick();
   const lf = getLogicFlowInstance(logicFlowScope);
   const layer = lf?.getNodeModelById(id);
   if (!lf || !layer) return;
@@ -233,6 +300,7 @@ function locateLayer(id: string) {
   lf.selectElementById(id, false, false);
   lf.focusOn(id);
   inspectField(id);
+  lf.graphModel.eventCenter.emit(measureSectionEvent, { id });
 }
 const activeFileModel = computed({
   get: () => filesStore.activeFileId,
@@ -374,6 +442,20 @@ function onWorkspacePaste(event: ClipboardEvent) {
 }
 
 onMounted(async () => {
+  // Reserve 360px for the canvas next to the default 280px inspector.
+  const body = workspaceBody.value;
+  if (body) {
+    const measure = () => {
+      floatingProperties.value = body.clientWidth < 640;
+    };
+    measure();
+    propertiesObserver = new ResizeObserver(measure);
+    propertiesObserver.observe(body);
+  }
+  const lf = getLogicFlowInstance(logicFlowScope);
+  lf?.on(EventType.NODE_CLICK, openProperties);
+  lf?.on(EventType.BLANK_CLICK, hideProperties);
+  lf?.on(EventType.GRAPH_RENDERED, hideProperties);
   rememberCanvasSettings(logicFlowScope);
   // 初始化自动保存功能
   await filesStore.initializeWithPrompt();
@@ -393,6 +475,11 @@ onMounted(async () => {
   window.addEventListener("hashchange", openAI);
 });
 onBeforeUnmount(() => {
+  propertiesObserver?.disconnect();
+  const lf = getLogicFlowInstance(logicFlowScope);
+  lf?.off(EventType.NODE_CLICK, openProperties);
+  lf?.off(EventType.BLANK_CLICK, hideProperties);
+  lf?.off(EventType.GRAPH_RENDERED, hideProperties);
   document.removeEventListener("paste", onWorkspacePaste);
   window.removeEventListener("hashchange", openAI);
 });
@@ -403,14 +490,14 @@ const tabOpened = new WeakSet<object>();
 watch(
   [() => filesStore.activeFileId, () => filesStore.fileList],
   ([id]) => {
-    panel.value = null;
+    hideProperties();
     const lf = getLogicFlowInstance(logicFlowScope);
     const tab = filesStore.getTab(id);
     if (!lf || !tab?.graphRawData) return;
     try {
       // Retain the saved artwork until the author explicitly edits its layout.
       const graph = normalizeGraphData(cloneTemplateValue(tab.graphRawData));
-      lf.render(graph);
+      renderSavedGraph(lf, graph);
       for (const node of graph.nodes) {
         if (node.zIndex !== undefined)
           lf.getNodeModelById(node.id)?.setZIndex(node.zIndex);
@@ -441,6 +528,7 @@ watch(
       }
       tabOpened.add(tab);
       filesStore.markCanvasRendered(id);
+      workspace.history.open(tab);
     } catch (error) {
       filesStore.canvasRenderFailed();
       console.warn("渲染画布数据失败:", error);
@@ -458,7 +546,14 @@ watch(
     :aria-busy="busy || initializingWorkspace"
   >
     <!-- 工具栏 -->
-    <Toolbar ref="toolbar" @use-template="applyTemplate" />
+    <Toolbar
+      ref="toolbar"
+      :content="workspace.content"
+      :project="project"
+      @choose-theme="chooseTheme"
+      @use-template="applyTemplate"
+      @content-applied="locateSection($event, 'preview')"
+    />
     <div v-if="filesStore.saveWarning" role="alert" class="workspace-warning">
       {{ filesStore.saveWarning }}
       <button
@@ -470,7 +565,14 @@ watch(
       </button>
     </div>
     <!-- 侧边栏和工作区 -->
-    <div class="main-content" :class="panel" @keydown.esc="closePanels">
+    <div
+      class="main-content"
+      :class="{
+        'properties-collapsed': !propertiesOpen,
+        'properties-overlay': floatingProperties,
+      }"
+      @keydown.esc="closePanels"
+    >
       <nav class="flow-rail" aria-label="侧栏">
         <button
           v-for="item in shelves"
@@ -614,6 +716,9 @@ watch(
           :key="filesStore.activeFileId"
         >
           <DojoPresetPanel
+            :templates="toolbar?.userTemplates"
+            @content-settings="toolbar?.openContentSettings($event)"
+            @use-custom="applyTemplate($event, true)"
             :project="project"
             :result="summary"
             :paste-choices="pasteChoices"
@@ -624,6 +729,7 @@ watch(
             "
             :disabled="busy || !filesStore.activeFileId"
             @change="configure"
+            @locate-section="locateSection"
           />
         </div>
         <div
@@ -663,23 +769,34 @@ watch(
             :name="file.id"
           />
         </el-tabs>
-        <div id="main-container" @copy="onCanvasCopy">
+        <div id="main-container" ref="workspaceBody" @copy="onCanvasCopy">
           <FlowEditor
             canvas-settings-in-toolbar
+            :history-controls="workspace.history.controls"
+            :text-overflows="workspace.textOverflows.value"
+            @inspect-overflow="locateLayer"
             :preview-team-template="toolbar?.previewTeamTemplate"
             ref="editor"
             height="100%"
             :enable-label="false"
-          />
-          <div v-if="!drawer || !sidebarOpen" class="panel-switches">
-            <el-button
-              size="small"
-              :aria-pressed="panel === 'properties'"
-              :type="panel === 'properties' ? 'primary' : 'default'"
-              @click="panel = panel === 'properties' ? null : 'properties'"
-              >{{ t("flow.property.title") }}</el-button
-            >
-          </div>
+          >
+            <template #property-toggle>
+              <div v-if="!drawer || !sidebarOpen" class="property-toggle-edge">
+                <button
+                  type="button"
+                  class="property-toggle"
+                  :aria-expanded="propertiesOpen"
+                  :aria-label="propertyToggleLabel"
+                  :title="propertyToggleLabel"
+                  @click="toggleProperties"
+                >
+                  <el-icon :size="15" aria-hidden="true">
+                    <ArrowRight v-if="propertiesOpen" /><ArrowLeft v-else />
+                  </el-icon>
+                </button>
+              </div>
+            </template>
+          </FlowEditor>
         </div>
       </div>
     </div>
@@ -791,33 +908,61 @@ watch(
 
 .main-content :deep(.property-panel) {
   height: 100% !important;
+  max-width: calc(100cqw - 360px);
   min-height: 0;
   overflow-y: auto;
 }
-.panel-switches {
+/* The zero-width anchor follows the divider as either sidebar is resized. */
+.property-toggle-edge {
+  display: block;
+  position: relative;
+  z-index: 21;
+  flex: 0 0 0;
+  align-self: stretch;
+}
+.property-toggle {
+  position: absolute;
+  top: 50%;
+  right: -5px;
+  transform: translateY(-50%);
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 52px;
+  border-radius: 6px 0 0 6px;
+  padding: 0;
+  border: 0;
+  background: var(--fc-tint, var(--el-color-primary-light-9, #ecf5ff));
+  color: var(--fc-accent, #409eff);
+  cursor: pointer;
+}
+.properties-collapsed :deep(.property-panel) {
   display: none;
 }
+.properties-collapsed .property-toggle {
+  right: 0;
+}
+.property-toggle:is(:hover, :focus-visible) {
+  background: color-mix(in srgb, currentColor 12%, var(--fc-tint, #ecf5ff));
+}
+.properties-overlay :deep(.property-dock) {
+  display: flex;
+  position: absolute;
+  inset: 0 0 0 auto;
+  z-index: 102;
+  pointer-events: none;
+}
+.properties-overlay :deep(.property-panel) {
+  max-width: min(85vw, 100cqw);
+  height: auto !important;
+  margin-bottom: 32px;
+  box-shadow: 0 4px 14px #1c31421f;
+  pointer-events: auto;
+}
+.properties-overlay .property-toggle {
+  pointer-events: auto;
+}
 @media (max-width: 1120px) {
-  .panel-switches {
-    display: flex;
-    position: absolute;
-    z-index: 105;
-    bottom: 4px;
-    right: 8px;
-  }
-  .main-content:not(.properties) :deep(.property-panel) {
-    display: none;
-  }
-  .main-content :deep(.property-panel) {
-    position: absolute;
-    z-index: 102;
-    bottom: 32px;
-    max-width: 85vw;
-    box-shadow: 0 4px 14px #1c31421f;
-    right: 0;
-    top: 0;
-    height: auto !important;
-  }
   .demo-tabs :deep(.el-tabs__item) {
     padding-inline: 12px !important;
   }

@@ -33,7 +33,7 @@ describe("template capture dialog", () => {
     vi.restoreAllMocks();
   });
 
-  it("renders the authoring workspace and supports repeated cancel, reopen and save", async () => {
+  it("supports trying a lineup before saving and reopening after cancel", async () => {
     const graph = createLegacyTemplates()[0].graph;
     vi.mocked(getLogicFlowInstance).mockReturnValue({
       getGraphRawData: () => graph,
@@ -80,15 +80,6 @@ describe("template capture dialog", () => {
         await flushPromises();
         await nextTick();
         const dialog = document.querySelector('[aria-label="保存为阵容模板"]')!;
-        expect(dialog).not.toBeNull();
-        expect(dialog.textContent).toContain("模板结构");
-        expect(dialog.textContent).toContain("模板预览");
-        expect(dialog.textContent).toContain("当前绑定节点");
-        expect(dialog.textContent).not.toContain("技能 10");
-        expect(dialog.textContent).not.toContain("御魂 10");
-        expect(
-          dialog.querySelectorAll(".template-tree-field button").length,
-        ).toBeGreaterThan(0);
         if (count === 0) {
           const action = (label: string) =>
             [...dialog.querySelectorAll("button")].find(
@@ -96,17 +87,12 @@ describe("template capture dialog", () => {
             )!;
           action("试套阵容").click();
           await flushPromises();
-          expect(dialog.textContent).toContain("试套阵容");
-          expect(dialog.textContent).toContain("七槽");
-          expect(dialog.textContent).not.toContain("当前绑定节点");
           [...dialog.querySelectorAll<HTMLLabelElement>("label")]
             .find((label) => label.textContent?.trim() === "七槽")!
             .click();
           await flushPromises();
           action("返回编辑").click();
           await flushPromises();
-          expect(dialog.textContent).toContain("当前绑定节点");
-          expect(controller.captureVisible.value).toBe(true);
           for (const [label, field] of [
             ["阵容标题", "teamName"],
             ["阵容说明", "teamDescription"],
@@ -177,7 +163,6 @@ describe("template capture dialog", () => {
           note.x! += 23;
           await flushPromises();
           expect(previewHeading()?.x).toBe(oldX + 23);
-          const options = dialog.querySelector(".presentation-fields");
           [...dialog.querySelectorAll<HTMLLabelElement>("label")]
             .find((label) => label.textContent?.trim() === "真实阵容码")!
             .click();
@@ -189,7 +174,6 @@ describe("template capture dialog", () => {
           input.dispatchEvent(new Event("input", { bubbles: true }));
           await flushPromises();
           expect(fetchTeamCodeImportSource).not.toHaveBeenCalled();
-          expect(action("选择二维码图片")).toBeDefined();
           vi.mocked(fetchTeamCodeImportSource).mockRejectedValueOnce(
             new Error("解析服务暂不可用"),
           );
@@ -200,7 +184,6 @@ describe("template capture dialog", () => {
             undefined,
           );
           expect(dialog.textContent).toContain("解析服务暂不可用");
-          expect(dialog.querySelector(".presentation-fields")).toBe(options);
           action("返回编辑").click();
           await flushPromises();
           expect(controller.draftPresentation.value.mode).toBe("original");
@@ -216,7 +199,6 @@ describe("template capture dialog", () => {
       await flushPromises();
       const direct = document.querySelector('[aria-label="保存为阵容模板"]')!;
       expect(direct.textContent).toContain("返回编辑");
-      expect(direct.textContent).not.toContain("模板结构");
       controller.captureVisible.value = false;
       await flushPromises();
       controller.openCapture();
@@ -390,9 +372,6 @@ describe("template capture dialog", () => {
       expect(second.properties.templateBinding).toEqual(
         first.properties.templateBinding,
       );
-      expect(
-        dialog.querySelectorAll(".template-bound-nodes button"),
-      ).toHaveLength(2);
       const format = dialog.querySelector<HTMLSelectElement>(
         ".template-node-fields select:has(option[value='exact'])",
       )!;

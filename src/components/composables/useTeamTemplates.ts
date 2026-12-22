@@ -443,8 +443,9 @@ export function useTeamTemplates(options: Options) {
   const overwriteId = ref("");
   const saveAsCopy = ref(false);
   const editSources = new Map<string, string>();
-  const designTabs = new Set<string>();
-  const isDesignTab = () => designTabs.has(options.filesStore.activeFileId);
+  const designTabs = ref(new Set<string>());
+  const isDesignTab = () =>
+    designTabs.value.has(options.filesStore.activeFileId);
   const defaultId = computed(() => library.value.defaultId);
   const useManaged = () => {
     if (!managedTemplate.value) return;
@@ -600,7 +601,7 @@ export function useTeamTemplates(options: Options) {
         `${template.name} · 模板编辑`,
       );
       editSources.set(fileId, template.id);
-      designTabs.add(fileId);
+      designTabs.value.add(fileId);
       managerVisible.value = false;
       options.refreshLogicFlowCanvas();
     });
@@ -1148,7 +1149,7 @@ export function useTeamTemplates(options: Options) {
             (node) => node.properties.meta?.teamCardId,
           )
         )
-          designTabs.add(options.filesStore.activeFileId);
+          designTabs.value.add(options.filesStore.activeFileId);
       }
       captureVisible.value = false;
       managerId.value = template.id;
@@ -1273,6 +1274,7 @@ export function useTeamTemplates(options: Options) {
   };
   return {
     templates,
+    userTemplates: computed(() => library.value.templates),
     selectedId,
     defaultId,
     useManaged,

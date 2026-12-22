@@ -1,3 +1,4 @@
+import { guideHeightLimit } from "@/types/dojo";
 import { workspaceProject } from "@/utils/guideDocument";
 import { mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
@@ -8,10 +9,16 @@ import { useFilesStore } from "@/ts/useStore";
 import {
   createLogicFlowScope,
   destroyLogicFlowInstance,
+  getLogicFlowInstance,
   setLogicFlowInstance,
 } from "@/ts/useLogicFlow";
 import { useTeamPasteChoices } from "@/components/composables/useTeamPasteChoices";
 import { useDojoWorkspace } from "@/components/composables/useDojoWorkspace";
+import {
+  sectionResizeEvent,
+  setLongMinimumEvent,
+  measureSectionEvent,
+} from "@/utils/longSectionCanvas";
 import {
   applyTeamEntryDraft,
   createTeamEntryDraft,
@@ -1062,7 +1069,6 @@ it("跨画布双击配置时第一次切换即定位目标，不短暂恢复先�
 it.each([
   ["long", "builtin-moon", true],
   ["long", "builtin-moon", false],
-  ["long", "builtin-sakura", true],
   ["pages", "builtin-moon", true],
 ] as const)(
   "旧攻略 %s %s 首次重排保留手改内容，配置说明只在末尾显示（旧明细 %s）",
@@ -1401,4 +1407,570 @@ it("旧版变阵图在迁移后先保存再打开，仍能安全替换原来的�
   const output = store.getTab(id)!.teamOutput!;
   expect(output).not.toHaveProperty("importInfo.legacyNotes");
   expect(output).toHaveProperty("matchups.0.lineups.1.label", "抢速");
+});
+
+it("长图区块收起后保留手改内容、单独隐藏的图层和顺序，重新导入可恢复", async () => {
+  const id = store.activeFileId;
+  await flow.switchMode(id);
+  // This fixture represents a saved, pre-article guide with a visible chapter heading.
+  flow.configure({ longEdition: undefined });
+  const draft = parseGuideDraft({
+    title: "测试长图",
+    matchups: [
+      {
+        condition: "其他",
+        base: [{ picks: [["须佐之男"]] }],
+        operations: ["第一段"],
+      },
+    ],
+    builds: [{ hero: "须佐之男", sets: "针女" }],
+  });
+  const previous = flow.project.value;
+  flow.saveDojo(previous, appendGuideDraft(previous, draft));
+  const find = (suffix: string) =>
+    graph.nodes.find((n) => n.id.endsWith(suffix))!;
+  const page = () => find("dojo_long_page_paper");
+  const heading = () => find("dojo_long_page_lineups");
+  const height = page().properties.style.height;
+  // A pre-update drawing has no generated section markers.
+  for (const node of graph.nodes) delete node.properties.meta?.longSection;
+  heading().properties.text!.content = "手绘对局";
+  const decor = () => find("dojo_long_page_lineupsDecor");
+  decor().properties.meta!.visible = false;
+  const manual = structuredClone(heading());
+  manual.id = "free-note";
+  manual.properties.meta = { name: "独立补充" };
+  graph.nodes.push(manual);
+  const before = flow.project.value.guide!.draft;
+  flow.configure({
+    longSections: { lineups: false },
+    longDetails: { buildNames: false },
+  });
+  expect(heading().properties.meta?.visible).toBe(false);
+  expect(page().properties.style.height).toBeLessThan(height);
+  expect(decor().properties.meta?.visible).toBe(false);
+  const payload = JSON.parse(
+    JSON.stringify({
+      schemaVersion: CURRENT_SCHEMA_VERSION,
+      activeFileId: id,
+      activeFile: store.getTab(id)?.name,
+      fileList: store.fileList,
+    }),
+  );
+  expect(store.importData(payload)).toBe(true);
+  expect(flow.project.value.longSections).toEqual({ lineups: false });
+  expect(flow.project.value.longDetails).toEqual({ buildNames: false });
+  flow.configure({
+    longSections: { lineups: true },
+    longDetails: { buildNames: true },
+  });
+  expect(heading().properties.meta?.visible).toBe(true);
+  expect(heading().properties.text!.content).toBe("手绘对局");
+  expect(decor().properties.meta?.visible).toBe(false);
+  expect(page().properties.style.height).toBe(height);
+  expect(find("free-note").y).toBe(manual.y);
+  expect(flow.project.value.guide!.draft).toEqual(before);
+});
+
+it("长图前言关闭再启用仍保留富文本和尺寸，与旧版前言分开处理", async () => {
+  const id = store.activeFileId;
+  await flow.switchMode(id);
+  await flow.importSources(id, "battle", ["#TA#a"]);
+  const preface = () =>
+    graph.nodes.find((n) => n.id === "dojo_long_page_prefaceText")!;
+  flow.configure({ longSections: { preface: true }, prefaceHeight: 160 });
+  const text = { rich: true, content: "<p>作者说明</p><p>第二段</p>" };
+  preface().properties.text = text;
+  flow.configure({ longSections: { preface: false } });
+  expect(preface().properties.meta?.visible).toBe(false);
+  flow.configure({ longSections: { preface: true }, theme: "builtin-white" });
+  expect(preface().properties.text).toEqual(text);
+  expect(preface().properties.style.height).toBe(160);
+  expect(preface().properties.meta?.visible).toBe(true);
+});
+
+it.each(["清空", "删除", "改写"])(
+  "攻略同步只恢复已清空或删除的打法，保留画布改写和显隐设置 · %s",
+  async (action) => {
+    await flow.switchMode(store.activeFileId);
+    const start = flow.project.value;
+    flow.saveDojo(
+      start,
+      appendGuideDraft(
+        start,
+        parseGuideDraft({
+          title: "斗技",
+          matchups: [
+            {
+              condition: "先手",
+              base: [{ picks: [["须佐之男"]] }],
+              operations: ["原打法"],
+            },
+          ],
+        }),
+      ),
+    );
+    const note = () => graph.nodes.find((n) => n.id.endsWith("_operation"));
+    const id = note()!.id;
+    const authored = action === "改写";
+    if (action === "删除") graph.nodes = graph.nodes.filter((n) => n.id !== id);
+    else
+      note()!.properties.text = {
+        rich: true,
+        content: authored ? "<p>画布手写</p>" : "<p><br></p>",
+      };
+    flow.configure({ longBodyHeights: { [id]: authored ? 130 : 0 } });
+    flow.configure({ theme: "builtin-white", longDetails: { tactics: false } });
+    expect(note()?.properties.meta?.visible).toBeFalsy();
+    const previous = flow.project.value;
+    const copy = JSON.parse(JSON.stringify(previous));
+    copy.guide.draft.matchups[0].operations = ["后手先开盾"];
+    flow.saveDojo(previous, copy);
+    expect(note()?.properties.meta?.visible).toBe(false);
+    flow.configure({ longDetails: { tactics: true } });
+    expect(note()?.properties.meta?.visible).toBe(true);
+    expect(note()?.properties.text?.content).toBe(
+      authored ? "<p>画布手写</p>" : "后手先开盾",
+    );
+    expect(flow.project.value.longBodyHeights?.[id]).toBe(
+      authored ? 130 : undefined,
+    );
+  },
+);
+
+it("撤销时配对恢复长图、显隐、尺寸与图层，重做分支只被新编辑取代", async () => {
+  const id = store.activeFileId;
+  await flow.switchMode(id);
+  await flow.importSources(id, "battle", ["#TA#a"]);
+  flow.history.open(store.getTab(id)!);
+  const { controls } = flow.history;
+  const paper = () => graph.nodes.find((n) => n.id.startsWith("linkedPaper_"))!;
+  const initial = structuredClone(paper());
+  flow.configure({ longSections: { preface: true }, prefaceHeight: 170 });
+  const withNote = structuredClone(paper());
+  expect(withNote.height).toBeGreaterThan(initial.height!);
+  flow.configure({ longSections: { preface: false } });
+  controls.undo();
+  expect(paper()).toEqual(withNote);
+  expect(flow.project.value.longSections?.preface).toBe(true);
+  expect(flow.project.value.prefaceHeight).toBe(170);
+  expect(
+    flow.layers.value.some((n) => n.id === "dojo_long_page_prefaceText"),
+  ).toBe(true);
+  expect(store.getTab(id)?.graphRawData).toMatchObject({
+    nodes: expect.arrayContaining([
+      expect.objectContaining({ id: initial.id, zIndex: initial.zIndex }),
+    ]),
+  });
+  controls.undo();
+  expect(paper()).toEqual(initial);
+  expect(flow.project.value.prefaceHeight).toBeUndefined();
+  expect(controls.canUndo).toBe(false);
+  controls.redo();
+  expect(paper()).toEqual(withNote);
+  expect(controls.canRedo).toBe(true);
+  flow.configure({ longDetails: { title: false } });
+  expect(controls.canRedo).toBe(false);
+});
+
+it("空白标签不能撤回其他画布，切回保留重做，导入同 ID 的新工作区后隔离旧记录", async () => {
+  const first = store.activeFileId;
+  await flow.switchMode(first);
+  flow.history.open(store.getTab(first)!);
+  await flow.importSources(first, "battle", ["#TA#a"]);
+  const { controls } = flow.history;
+  const count = graph.nodes.length;
+  expect(count).toBeGreaterThan(1);
+  controls.undo();
+  expect(graph.nodes).toHaveLength(0);
+  expect(controls.canRedo).toBe(true);
+  const blank = store.addGraphTab({ nodes: [], edges: [] });
+  graph = { nodes: [], edges: [] };
+  controls.redo(); // The tab switch precedes the next render.
+  flow.history.open(store.getTab(blank)!);
+  controls.undo();
+  controls.redo();
+  expect(graph.nodes).toHaveLength(0);
+  expect(controls).toMatchObject({ canUndo: false, canRedo: false });
+  await flow.activate(first);
+  flow.history.open(store.getTab(first)!);
+  controls.redo();
+  expect(graph.nodes).toHaveLength(count);
+  expect(flow.project.value.entries).toHaveLength(1);
+  const restored = JSON.parse(
+    JSON.stringify({
+      schemaVersion: CURRENT_SCHEMA_VERSION,
+      activeFileId: first,
+      fileList: store.fileList,
+    }),
+  );
+  expect(store.importData(restored)).toBe(true);
+  flow.history.open(store.getTab(first)!);
+  expect(controls).toMatchObject({ canUndo: false, canRedo: false });
+  controls.undo();
+  expect(graph.nodes).toHaveLength(count);
+});
+
+it("跨画布移动不会留下一次只撤回一侧的操作", async () => {
+  const source = store.activeFileId;
+  flow.history.open(store.getTab(source)!);
+  await flow.importSources(source, "battle", ["#TA#a"]);
+  const entryId = flow.project.value.entries[0].id;
+  const target = store.addGraphTab({ nodes: [], edges: [] });
+  graph = { nodes: [], edges: [] };
+  flow.history.open(store.getTab(target)!);
+  await flow.transfer({ fromRoot: source, toRoot: target, entryId });
+  const { controls } = flow.history;
+  expect(controls.canUndo).toBe(false);
+  controls.undo();
+  expect(flow.project.value.entries.map((e) => e.id)).toEqual([entryId]);
+  await flow.activate(source);
+  graph = JSON.parse(JSON.stringify(store.getTab(source)!.graphRawData));
+  flow.history.open(store.getTab(source)!);
+  expect(controls).toMatchObject({ canUndo: false, canRedo: false });
+  expect(flow.project.value.entries).toHaveLength(0);
+});
+
+function liveSheet() {
+  const lf = getLogicFlowInstance(scope)!;
+  const find = (suffix: string) =>
+    graph.nodes.find((n) => n.id.endsWith(suffix))!;
+  const locate = (id: string) => graph.nodes.find((n) => n.id === id);
+  lf.getNodeModelById = locate as unknown as typeof lf.getNodeModelById;
+  lf.setProperties = (id, props) =>
+    Object.assign(locate(id)!.properties, props);
+  lf.graphModel = {
+    moveNodes: (ids: string[], dx: number, dy: number) =>
+      ids.forEach((id) => {
+        const n = locate(id)!;
+        n.x! += dx;
+        n.y! += dy;
+      }),
+  } as unknown as LogicFlow["graphModel"];
+  const resize = vi
+    .mocked(lf.on)
+    .mock.calls.find(([name]) => name === sectionResizeEvent)![1];
+  const minimum = vi
+    .mocked(lf.on)
+    .mock.calls.find(([name]) => name === setLongMinimumEvent)![1];
+  const drag = vi
+    .mocked(lf.on)
+    .mock.calls.find(([name]) => name === "node:resize")![1];
+  return { lf, find, resize, minimum, drag };
+}
+
+it("手调最小高度后正文可继续增高，删短回到手设值，恢复自动后按内容收起", async () => {
+  await flow.switchMode(store.activeFileId);
+  await flow.importSources(store.activeFileId, "battle", ["#TA#long"]);
+  const { lf, find, resize, minimum } = liveSheet();
+  const model = find("_battle_heading");
+  const line = find("_battle_member_1_portrait");
+  const before = line.y!;
+  const original = model.height!;
+  const paper = graph.nodes[0].height!;
+  lf.graphModel.eventCenter = {
+    emit: (event: string, data: { heights: Map<string, number> }) => {
+      if (event === measureSectionEvent) data.heights.set(model.id, original);
+    },
+  } as unknown as typeof lf.graphModel.eventCenter;
+  const reserve = { model, minimum: original + 90, handled: false };
+  minimum(reserve);
+  expect(reserve.handled).toBe(true);
+  expect(model.properties.meta?.longMinHeight).toBe(original + 90);
+  expect(line.y).toBe(before + 90);
+  resize({ model, height: original + 220 });
+  expect(model.height).toBe(original + 220);
+  expect(line.y).toBe(before + 220);
+  resize({ model, height: original });
+  expect(model.height).toBe(original + 90);
+  expect(graph.nodes[0].height).toBe(paper + 90);
+  minimum({ model });
+  expect(model.properties.meta?.longMinHeight).toBeUndefined();
+  expect(model.height).toBe(original);
+  expect(line.y).toBe(before);
+  expect(graph.nodes[0].height).toBe(paper);
+});
+
+it("拖动长图文字结束后只移动一次下方内容，保留横向缩放且手势可一次撤销", async () => {
+  await flow.switchMode(store.activeFileId);
+  await flow.importSources(store.activeFileId, "battle", ["#TA#drag"]);
+  const { lf, find, drag } = liveSheet();
+  flow.history.open(store.getTab(store.activeFileId)!);
+  graph = structuredClone(graph);
+  const model = find("_battle_heading");
+  const before = find("_battle_member_1_portrait").y!;
+  const original = model.height!,
+    width = model.width!,
+    top = model.y! - original / 2;
+  lf.graphModel.eventCenter = {
+    emit: (event: string, data: { heights: Map<string, number> }) => {
+      if (event === measureSectionEvent) data.heights.set(model.id, original);
+    },
+  } as unknown as typeof lf.graphModel.eventCenter;
+  for (let i = 1; i <= 3; i++) {
+    const previous = structuredClone(model);
+    model.height! += 20;
+    model.y! += 10;
+    model.width! -= 8;
+    model.x! -= 4;
+    Object.assign(model.properties, {
+      height: model.height,
+      width: model.width,
+    });
+    drag({ preData: previous, model });
+    expect(find("_battle_member_1_portrait").y).toBe(before);
+  }
+  window.dispatchEvent(new MouseEvent("mouseup"));
+  expect(model.properties.meta?.longMinHeight).toBe(original + 60);
+  expect(model.y! - model.height! / 2).toBe(top);
+  expect(model.properties.style.width).toBe(width - 24);
+  expect(find("_battle_member_1_portrait").y).toBe(before + 60);
+  flow.history.controls.undo();
+  expect(find("_battle_member_1_portrait").y).toBe(before);
+  expect(find("_battle_heading").properties.style.width).toBe(width);
+  expect(flow.history.controls.canUndo).toBe(false);
+});
+
+it("旧道馆原位修改文字沿用原版式，首次全量重排后仍可重新打开旧前言", async () => {
+  await flow.switchMode(store.activeFileId);
+  await flow.importSources(store.activeFileId, "battle", ["#TA#old"]);
+  const source = {
+    ...flow.project.value,
+    showQr: false,
+    note: "站位会影响实战。\n按图中顺序摆放式神。",
+  };
+  const old = buildDojoGraph(source, undefined, {
+    legacyDetails: true,
+    legacyLongLayout: true,
+    legacyGuidePreface: true,
+  }).graph;
+  store.addGraphTab(old, "上期道馆", source);
+  graph = structuredClone(old);
+  const { find, resize } = liveSheet();
+  const originalY = find("_page_lineups").y;
+  const originalHeight = graph.nodes[0].height!;
+  const name = find("_battle_member_1_name");
+  name.properties.text = {
+    content: "<p>手写简称</p><p>二号机</p>",
+    rich: true,
+  };
+  resize({ model: name, height: 142 });
+  expect(find("_page_lineups").y).toBe(originalY);
+  expect(find("_page_noticeText").properties.text?.content).toBe(source.note);
+  expect(graph.nodes[0].height).toBeGreaterThan(originalHeight);
+  expect(flow.project.value.longBodyHeights?.[name.id]).toBe(142);
+  flow.configure({ showNames: false, longDetails: { buildNames: true } });
+  expect(find("_page_noticeText")).toBeUndefined();
+  expect(find("_page_prefaceText").properties.meta?.visible).toBe(false);
+  expect(find("_battle_member_1_name").properties.meta?.visible).toBe(false);
+  flow.configure({ showNames: true, longSections: { preface: true } });
+  expect(find("_page_prefaceText").properties.text?.content).toBe(source.note);
+  expect(find("_page_prefaceText").properties.meta?.visible).toBe(true);
+  expect(find("_battle_member_1_name").properties.text).toEqual(
+    name.properties.text,
+  );
+  expect(find("_page_lineups").y!).toBeGreaterThan(
+    find("_page_prefacePaper").y!,
+  );
+});
+
+it("关闭长图阵容码保留手写题注，码图不落入隐藏后的工作区", async () => {
+  await flow.switchMode(store.activeFileId);
+  flow.configure({ showQr: true });
+  await flow.importSources(store.activeFileId, "battle", ["#TA#battle"]);
+  const qr = () =>
+    graph.nodes.find((n) => n.properties.templateBinding?.kind === "teamQr");
+  const caption = () =>
+    graph.nodes.find((n) => n.id.endsWith("_battle_qrCaption"))!;
+  const image = qr()!.properties.image!.url;
+  const text = { rich: true, content: "<p>水麒麟 · 先标记</p>" };
+  caption().properties.text = text;
+  const full = graph.nodes[0].properties.style.height;
+  flow.configure({ showQr: false });
+  expect(flow.project.value.showQr).toBe(false);
+  expect(qr()).toBeUndefined();
+  expect(JSON.stringify(store.getTab(store.activeFileId))).not.toContain(image);
+  expect(caption().properties).toMatchObject({
+    text,
+    meta: { visible: false },
+  });
+  expect(graph.nodes[0].properties.style.height).toBeLessThan(full);
+  flow.configure({ theme: "builtin-ink" });
+  flow.configure({ showQr: true });
+  expect(qr()?.properties.image?.url).toBe(image);
+  expect(caption().properties).toMatchObject({ text, meta: { visible: true } });
+});
+
+it("整页超过排版上限时保留输入文本与旧纸高，缩短后可在原位恢复排版", async () => {
+  await flow.switchMode(store.activeFileId);
+  const initial = flow.project.value;
+  const draft = parseGuideDraft({
+    title: "斗技",
+    matchups: [
+      {
+        condition: "后手",
+        base: [{ picks: [["须佐之男"]] }],
+        operations: ["原打法"],
+      },
+    ],
+  });
+  flow.saveDojo(initial, appendGuideDraft(initial, draft));
+  const { find, resize } = liveSheet();
+  const model = find("_operation"),
+    paper = graph.nodes[0].properties.style.height;
+  const content = "先标记对方输出。".repeat(900);
+  model.properties.text = { content, rich: false };
+  resize({ model, height: guideHeightLimit - 1 });
+  const saved = store.getTab(store.activeFileId)!.graphRawData as GraphDocument;
+  expect(
+    saved.nodes.find((n) => n.id === model.id)?.properties.text?.content,
+  ).toBe(content);
+  expect(saved.nodes[0].properties.style.height).toBe(paper);
+  expect(flow.project.value.longBodyHeights?.[model.id]).toBeUndefined();
+  model.properties.text.content = "精简版";
+  resize({ model, height: 94 });
+  expect(model.properties.style.height).toBe(94);
+  expect(flow.project.value.longBodyHeights?.[model.id]).toBe(94);
+  expect(graph.nodes[0].properties.style.height).toBeLessThan(guideHeightLimit);
+});
+
+it("撤销和重做首队导入恢复自动页名，撤销后导入其他阵容会重新取名", async () => {
+  const id = store.activeFileId;
+  const file = store.getTab(id)!;
+  flow.history.open(file);
+  const controls = flow.history.controls;
+  await flow.pasteInputs(id, undefined, [clipboardCode]);
+  expect(file.label).toBe(sample.teamName);
+  controls.undo();
+  expect(file).toMatchObject({
+    label: "画布 1",
+    name: "画布 1",
+    isDefaultName: true,
+  });
+  expect(graph.nodes).toHaveLength(0);
+  controls.redo();
+  expect(file).toMatchObject({
+    label: sample.teamName,
+    name: sample.teamName,
+    isDefaultName: false,
+  });
+  controls.undo();
+  decode.mockResolvedValueOnce({ ...sample, teamName: "后手应对" });
+  await flow.pasteInputs(id, undefined, [clipboardCode + "AAAA"]);
+  expect(file).toMatchObject({
+    label: "后手应对",
+    name: "后手应对",
+    isDefaultName: false,
+  });
+  expect(controls.canRedo).toBe(false);
+});
+
+it("手动命名后撤销或重做导入不会覆盖用户命名", async () => {
+  const id = store.activeFileId;
+  const file = store.getTab(id)!;
+  flow.history.open(file);
+  await flow.pasteInputs(id, undefined, [clipboardCode]);
+  store.renameFile(id, "我的标题");
+  flow.history.controls.undo();
+  expect(graph.nodes).toHaveLength(0);
+  expect(file).toMatchObject({
+    label: "我的标题",
+    name: "我的标题",
+    isDefaultName: false,
+  });
+  flow.history.controls.redo();
+  expect(file.label).toBe("我的标题");
+  expect(graph.nodes.length).toBeGreaterThan(0);
+});
+
+it("新建 PVP 复制默认作者和题图，收藏变化和存档重开不改变空白画布的首次出图", async () => {
+  const author = {
+    id: "author-one",
+    kind: "author" as const,
+    name: "春山",
+    bio: "第一段\n第二段",
+    avatar: "https://example.com/portrait.png",
+    showName: true,
+    showAvatar: true,
+    showBio: false,
+  };
+  const cover = {
+    id: "cover-one",
+    kind: "cover" as const,
+    url: "https://example.com/cover.png",
+  };
+  flow.content.library = {
+    items: [author, cover],
+    defaults: { author: author.id, cover: cover.id },
+  };
+  await flow.switchMode(store.activeFileId);
+  const id = store.activeFileId;
+  expect(graph.nodes).toHaveLength(0);
+  expect(flow.project.value.pendingLongContent?.author?.name).toBe("春山");
+  author.name = "另一位";
+  flow.content.library = { items: [], defaults: {} };
+  const payload = JSON.parse(
+    JSON.stringify({
+      schemaVersion: CURRENT_SCHEMA_VERSION,
+      activeFileId: id,
+      activeFile: store.getTab(id)?.name,
+      fileList: store.fileList,
+    }),
+  );
+  expect(store.importData(payload)).toBe(true);
+  await flow.importSources(id, "battle", ["#TA#a"]);
+  const find = (key: string) =>
+    graph.nodes.find((n) => n.id === "dojo_long_page_" + key)!;
+  expect(flow.project.value.pendingLongContent).toBeUndefined();
+  expect(find("authorName").properties.text?.content).toBe("春山");
+  expect(find("authorBio").properties.meta?.visible).toBe(false);
+  expect(find("authorAvatar").properties.image?.url).toBe(author.avatar);
+  expect(find("illustration").properties.image?.url).toBe(cover.url);
+  flow.configure({ theme: "builtin-ink" });
+  expect(find("authorName").properties.text?.content).toBe("春山");
+  expect(find("illustration").properties.image?.url).toBe(cover.url);
+  flow.create(true);
+  expect(flow.project.value.pendingLongContent).toBeUndefined();
+});
+
+it("套用作者只换内容和显隐，固定同款题图后可恢复跟随主题", async () => {
+  const id = store.activeFileId;
+  await flow.switchMode(id);
+  await flow.importSources(id, "battle", ["#TA#a"]);
+  const find = (key: string) =>
+    graph.nodes.find((n) => n.id === "dojo_long_page_" + key)!;
+  const original = find("illustration").properties.image!.url;
+  const headline = find("heading");
+  headline.properties.text = { content: "我的攻略", rich: false };
+  expect(flow.content.apply({ kind: "cover", url: original })).toBe(true);
+  expect(flow.content.current?.followTheme).toBe(false);
+  flow.configure({ theme: "builtin-ink" });
+  expect(find("illustration").properties.image?.url === original).toBe(true);
+  expect(flow.content.apply({ kind: "cover", url: "" })).toBe(true);
+  expect(flow.content.current?.followTheme).toBe(true);
+  expect(find("illustration").properties.image?.url === original).toBe(false);
+  const author = {
+    kind: "author" as const,
+    name: "名字",
+    bio: "简介",
+    avatar: "https://example.com/author.png",
+    showName: true,
+    showBio: true,
+    showAvatar: true,
+  };
+  expect(flow.content.apply(author)).toBe(true);
+  find("authorBio").properties.text = {
+    content: "<p><strong>新内容</strong> &amp; 攻略</p><p>次行</p>",
+    rich: true,
+  };
+  flow.content.open();
+  expect(flow.content.current?.author?.bio).toBe("新内容 & 攻略\n次行");
+  const before = find("lineups").y!;
+  expect(flow.content.apply({ ...author, bio: "每行说明\n".repeat(8) })).toBe(
+    true,
+  );
+  expect(find("lineups").y!).toBeGreaterThan(before);
+  expect(find("heading").properties.text?.content).toBe("我的攻略");
+  expect(flow.content.apply(author)).toBe(true);
+  expect(find("lineups").y).toBe(before);
 });

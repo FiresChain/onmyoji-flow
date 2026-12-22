@@ -4,7 +4,7 @@ import type { GraphNode } from "@/ts/schema";
 import { normalizeNodeStyle } from "@/ts/nodeStyle";
 import type { TemplateBinding } from "@/types/teamTemplate";
 import type { useTeamTemplates } from "@/components/composables/useTeamTemplates";
-import { templateAuthoringEnabled } from "@/utils/templateAuthoring";
+import { templateAuthoringEnabled as defaultAuthoring } from "@/utils/templateAuthoring";
 import { isBuiltinTeamTemplate } from "@/configs/teamTemplates";
 import { templateFields, type TemplateField } from "@/utils/templateFields";
 import {
@@ -21,12 +21,30 @@ import TeamTemplatePreview from "./TeamTemplatePreview.vue";
 import TemplateTrialStudio from "./TemplateTrialStudio.vue";
 
 // The controller is reactive in the owning toolbar; it is never shared globally.
-const props = defineProps<{
-  controller: ReturnType<typeof useTeamTemplates>;
-}>();
+const props = withDefaults(
+  defineProps<{
+    controller: ReturnType<typeof useTeamTemplates>;
+    authoring?: boolean;
+    choosingTheme?: boolean;
+    builtinsOnly?: boolean;
+  }>(),
+  { authoring: defaultAuthoring },
+);
+const templateAuthoringEnabled = computed(() => props.authoring);
 const c = computed(() => props.controller);
-const emit = defineEmits<{ "use-template": [] }>();
+const emit = defineEmits<{
+  "use-template": [];
+  "choose-theme": [id: string];
+}>();
+const unavailable = computed(
+  () => props.builtinsOnly && !isBuiltinTeamTemplate(c.value.managerId.value),
+);
 const useTemplate = () => {
+  if (props.choosingTheme) {
+    emit("choose-theme", c.value.managerId.value);
+    c.value.managerVisible.value = false;
+    return;
+  }
   c.value.useManaged();
   emit("use-template");
 };
@@ -559,8 +577,17 @@ const saveElementEditor = () => {
           :graph="c.managedPreview.value ?? c.managedTemplate.value.graph"
         />
         <div class="template-actions">
-          <el-button type="primary" @click="useTemplate"
-            >用此模板出图</el-button
+          <el-button
+            type="primary"
+            @click="useTemplate"
+            :disabled="unavailable"
+            >{{
+              choosingTheme
+                ? unavailable
+                  ? "仅限常规竖版"
+                  : "选择此主题"
+                : "用此模板出图"
+            }}</el-button
           >
           <el-button v-if="templateAuthoringEnabled" @click="c.openManagedTrial"
             >试套与调整</el-button

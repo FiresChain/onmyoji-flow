@@ -7,7 +7,7 @@ type PastedImage = { url: string; width: number; height: number };
 const maxInlineBytes = 512 * 1024;
 const maxEmbeddedSide = 2048;
 
-function readDataUrl(blob: Blob): Promise<string> {
+export function readImageDataUrl(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(reader.result as string);
@@ -61,7 +61,7 @@ export async function preparePastedImage(file: File): Promise<PastedImage> {
       Math.max(width, height) > maxEmbeddedSide ||
       file.type.split(";", 1)[0] === "image/svg+xml";
     const blob = shouldCompact ? await encodeCompactImage(image) : file;
-    return { url: await readDataUrl(blob), width, height };
+    return { url: await readImageDataUrl(blob), width, height };
   } finally {
     URL.revokeObjectURL(objectUrl);
   }

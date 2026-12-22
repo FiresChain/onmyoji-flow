@@ -1,19 +1,16 @@
 <script setup lang="ts">
 import { computed, inject, type Ref } from "vue";
-import {
-  getAssetDataSource,
-  type DisplayAssetRecord,
-} from "@/configs/assetCatalog";
+import { getAssetDataSource } from "@/configs/assetCatalog";
 import {
   entryConfigEnabled,
   entryTarget,
   setTeamEntryConfig,
   setTeamEntrySuits,
   teamEntrySuitGroups,
-  TEAM_ENTRY_EFFECTS,
   type TeamEntrySource,
 } from "@/utils/teamEntryEdit";
 import { formationStats } from "@/utils/formationStats";
+import FormationEffectSelect from "./FormationEffectSelect.vue";
 import FormationPanelConditions from "./FormationPanelConditions.vue";
 import FormationYuhunFields, {
   type YuhunMainPosition,
@@ -36,7 +33,7 @@ type Bonus = (typeof bonuses)[number][0];
 
 const suits = getAssetDataSource("yuhun", "zh").filter((item) => {
   const id = Number(item.id);
-  return item.library === "yuhun" && Number.isSafeInteger(id) && id > 300000;
+  return item.library === "yuhun" && Number.isSafeInteger(id) && id >= 300000;
 });
 const suitNames = new Map(suits.map(({ id, name }) => [Number(id), name]));
 const member = computed(() => props.source.formation.members[props.slot]);
@@ -130,34 +127,11 @@ function setBonus(key: Bonus, value: number | undefined) {
         @update:metric-id="editableTarget().metricId = $event"
       >
         <template #after-suits>
-          <label class="config-field">
-            <span>两件套属性</span>
-            <el-select
-              :model-value="effects"
-              aria-label="两件套属性"
-              multiple
-              clearable
-              placeholder="不限属性"
-              :append-to="dialogHost ?? undefined"
-              popper-class="onmyoji-flow-popper"
-              @update:model-value="setEffects"
-            >
-              <el-option
-                v-for="[id, name] in TEAM_ENTRY_EFFECTS"
-                :key="id"
-                :label="name"
-                :value="id"
-              />
-              <el-option
-                v-for="id in effects.filter(
-                  (id) => !TEAM_ENTRY_EFFECTS.some(([known]) => known === id),
-                )"
-                :key="id"
-                :label="`效果 #${id}`"
-                :value="id"
-              />
-            </el-select>
-          </label>
+          <FormationEffectSelect
+            :model-value="effects"
+            multiple
+            @update:model-value="setEffects"
+          />
         </template>
         <template #after-metric>
           <FormationPanelConditions

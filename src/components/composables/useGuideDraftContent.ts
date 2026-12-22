@@ -1,12 +1,12 @@
 import { computed, ref } from "vue";
-import type { GuideConfigChoice } from "@/utils/buildChoices";
+import { textBuildSuits, type GuideConfigChoice } from "@/utils/buildChoices";
 import {
   guideHeroKey,
   parseGuideDraft,
   type GuideDraft,
 } from "@/utils/guideLab/draft";
 import { textBuildGroup, skillGroup } from "@/utils/guideLab/configGroups";
-import { guideBuildSummary } from "@/utils/guideLab/buildSummary";
+import { guideBuildSpeed } from "@/utils/guideLab/buildSummary";
 import {
   guideEditorAssets,
   guideEditorPortrait,
@@ -71,13 +71,16 @@ export function useGuideDraftContent(
     local.value.builds.map((build, index) => {
       const name = build.hero.trim();
       const hero = heroByName.get(guideHeroKey(name));
+      const display = textBuildSuits(build.sets, build.twoPiece, assets.suits);
       return {
         key: "build:" + key(build),
         group: textBuildGroup(index),
         name: name || "御魂配置 " + (index + 1),
         avatar: guideEditorPortrait(name, assets.heroes),
-        suitAvatar: guideEditorPortrait(build.sets, assets.suits),
-        summary: guideBuildSummary(build),
+        suits: display.suits,
+        summary: [guideBuildSpeed(build), display.summary]
+          .filter(Boolean)
+          .join(" · "),
         rarity: hero?.library === "shikigami" ? hero.rarity : undefined,
         heroId: Number(hero?.id),
         build,

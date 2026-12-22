@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { computed, inject, onBeforeUnmount, ref, watch } from "vue";
 import PropertyRulePanel from "./panels/PropertyRulePanel.vue";
 import ImagePanel from "./panels/ImagePanel.vue";
 import NodeGeometryPanel from "./panels/NodeGeometryPanel.vue";
@@ -17,7 +17,7 @@ import type {
 } from "@/types/teamTemplate";
 import { getLogicFlowInstance, useLogicFlowScope } from "@/ts/useLogicFlow";
 import { useSafeI18n } from "@/ts/useSafeI18n";
-import { templateAuthoringEnabled } from "@/utils/templateAuthoring";
+import { templateAuthoringEnabled as defaultAuthoring } from "@/utils/templateAuthoring";
 import {
   canEditTeamField,
   isAssetNameLabel,
@@ -26,6 +26,10 @@ import {
   teamFieldForBinding,
 } from "@/utils/templateFieldAuthoring";
 
+const designTab = inject("flow-design-tab", ref(false));
+const templateAuthoringEnabled = computed(
+  () => defaultAuthoring || designTab.value,
+);
 const logicFlowScope = useLogicFlowScope();
 const { t } = useSafeI18n();
 const MIN_PANEL_WIDTH = 240;
@@ -87,7 +91,7 @@ const panelComponent = computed(() => panelMap[nodeType.value] || null);
 const fieldNode = selectedNode;
 const showFieldEditor = computed(
   () =>
-    templateAuthoringEnabled &&
+    templateAuthoringEnabled.value &&
     fieldNode.value &&
     canEditTeamField(fieldNode.value),
 );
@@ -601,9 +605,31 @@ onBeforeUnmount(() => {
 }
 
 .panel-details > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  list-style: none;
   padding-block: 8px;
   cursor: pointer;
   font-weight: 600;
+}
+
+.panel-details > summary::-webkit-details-marker {
+  display: none;
+}
+
+.panel-details > summary::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  margin-inline-end: 5px;
+  border-inline-end: 1.5px solid currentColor;
+  border-block-end: 1.5px solid currentColor;
+  transform: translateY(-2px) rotate(45deg);
+}
+
+.panel-details[open] > summary::after {
+  transform: translateY(2px) rotate(225deg);
 }
 
 .panel-details > summary:focus-visible {

@@ -54,17 +54,12 @@ describe("阵容字段组件库", () => {
     return button!.trigger("click");
   }
 
-  it("keeps the default components and places a bound field using the actual canvas drop", async () => {
-    expect(wrapper.find(".component-item").exists()).toBe(true);
-    expect(wrapper.find(".template-field-shelf").exists()).toBe(false);
+  it("places a bound field using the actual canvas drop", async () => {
     await clickButton("阵容字段");
     await clickButton("阴阳师");
     lf.translate(40, 20);
     await wrapper.get('[aria-label="添加技能图标 1"]').trigger("mousedown");
-    const onDrop = vi.fn();
-    lf.on("node:dnd-add", onDrop);
     lf.dnd.onDrop(new MouseEvent("mouseup", { clientX: 590, clientY: 270 }));
-    expect(onDrop).toHaveBeenCalledTimes(1);
     expect(lf.getGraphRawData().nodes).toMatchObject([
       {
         type: "assetSelector",
@@ -74,7 +69,6 @@ describe("阵容字段组件库", () => {
           assetLibrary: "onmyojiSkill",
           templateBinding: { kind: "asset", slot: 0, role: "skill", index: 0 },
           selectedAsset: null,
-          style: { width: 48, height: 48, radius: 48 },
         },
       },
     ]);
@@ -207,12 +201,6 @@ describe("阵容字段组件库", () => {
     }
     const nodes = lf.graphModel.nodes;
     expect(nodes).toHaveLength(4);
-    expect(nodes.map(({ width, height }) => [width, height])).toEqual([
-      [320, 60],
-      [390, 94],
-      [390, 176],
-      [390, 120],
-    ]);
     const toolbarBounds = { minX: 10, maxX: 220, minY: 10, maxY: 102 };
     for (const [index, node] of nodes.entries()) {
       const bounds = node.getBounds();

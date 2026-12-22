@@ -1,3 +1,4 @@
+import { resolveAssetUrl } from "./assetUrl";
 import { normalizeNodeStyle } from "@/ts/nodeStyle";
 import type { GraphDocument, GraphEdge, GraphNode } from "@/ts/schema";
 import {
@@ -5,6 +6,14 @@ import {
   normalizeGraphRawDataSchema,
 } from "./graphSchema";
 import { cloneTemplateValue } from "./teamTemplate";
+import {
+  coverImageId,
+  authorAvatarId,
+  optionalTextDetail,
+  emptyLongText,
+  prefaceId,
+  footerId,
+} from "./longSectionCanvas";
 
 type Point = { x: number; y: number };
 type Fields = Record<string, unknown>;
@@ -20,7 +29,7 @@ const stationary: Point = { x: 0, y: 0 };
 const isRecord = (value: unknown): value is Fields =>
   !!value && typeof value === "object" && !Array.isArray(value);
 
-function sameValue(a: unknown, b: unknown): boolean {
+export function sameValue(a: unknown, b: unknown): boolean {
   if (a === b) return true;
   if (Array.isArray(a) && Array.isArray(b)) {
     return (
@@ -58,6 +67,11 @@ function comparableNode(node: GraphNode) {
   const { x, y, width, height, ...rest } = node;
   const properties: GraphNode["properties"] & Dimensions = node.properties;
   const { assetName } = properties;
+  // Ownership is generated, and is absent on drawings made before section controls.
+  const meta = { visible: true, locked: false, ...properties.meta };
+  delete meta.longSection;
+  delete meta.longBodyText;
+  delete meta.hiddenBeforeSection;
   const style = normalizeNodeStyle(properties.style, {
     width: properties.width ?? width,
     height: properties.height ?? height,
@@ -72,7 +86,7 @@ function comparableNode(node: GraphNode) {
       width: properties.width ?? width ?? style.width,
       height: properties.height ?? height ?? style.height,
       style,
-      meta: { visible: true, locked: false, ...properties.meta },
+      meta,
       // A hidden asset name with no label acquires editor theme defaults on render.
       assetName:
         assetName?.visible === false && !assetName.labelNodeId
@@ -137,8 +151,42 @@ function commonOffsets(previous: GraphDocument, live: Map<string, GraphNode>) {
   return (node: GraphNode) => scopes.get(generatedScope(node)) ?? stationary;
 }
 
+// Before the built-in picker, these generated icons held only an image URL.
+// Recreate that baseline so an edited image stays a user image, while an
+// untouched one can become a selector without losing its position or style.
+function legacySoulImage(node: GraphNode): GraphNode {
+  const properties = { ...node.properties };
+  const url = String(resolveAssetUrl(properties.selectedAsset?.avatar));
+  delete properties.assetLibrary;
+  delete properties.selectedAsset;
+  delete properties.assetFit;
+  delete properties.assetName;
+  properties.image = { url, fit: "contain", effect: "still" };
+  return { ...node, type: "imageNode", properties };
+}
+
+function isGuideSoul(node: GraphNode) {
+  return (
+    node.type === "assetSelector" &&
+    node.properties.assetLibrary === "yuhun" &&
+    !!node.properties.meta?.dojoEntryId &&
+    /_(?:(?:sets|twoPiece)_icon_\d+|buildBadgeIcon)$/.test(node.id)
+  );
+}
+
 function mergeNode(previous: GraphNode, live: GraphNode, next: GraphNode) {
-  if (previous.type !== live.type || previous.type !== next.type) {
+  const upgrade =
+    previous.type === "imageNode" &&
+    live.type === "imageNode" &&
+    isGuideSoul(next);
+  if (upgrade && !sameValue(previous.properties.image, live.properties.image)) {
+    // An author's replacement or image effect cannot be represented by a library item.
+    next = legacySoulImage(next);
+  }
+  if (
+    !upgrade &&
+    (previous.type !== live.type || previous.type !== next.type)
+  ) {
     throw new Error("图层类型已改变，无法安全重新排版。");
   }
   const before = comparableNode(previous);
@@ -147,6 +195,35 @@ function mergeNode(previous: GraphNode, live: GraphNode, next: GraphNode) {
     mergeFields(before, edited, next) as GraphNode,
     movement(previous, live),
   );
+  if (
+    node.id === coverImageId &&
+    edited.properties.meta?.fixedCover &&
+    node.properties.image &&
+    edited.properties.image
+  )
+    node.properties.image = {
+      ...node.properties.image,
+      url: edited.properties.image.url,
+    };
+  const section = next.properties.meta?.longSection;
+  if (section) {
+    const meta = { ...node.properties.meta, longSection: section };
+    if (next.properties.meta.longBodyText)
+      meta.longBodyText = next.properties.meta.longBodyText;
+    const collapsed = previous.properties.meta?.visible === false;
+    const alreadyHidden = collapsed
+      ? live.properties.meta?.hiddenBeforeSection
+      : live.properties.meta?.visible === false;
+    if (next.properties.meta.visible === false) {
+      meta.visible = false;
+      if (alreadyHidden) meta.hiddenBeforeSection = true;
+    } else if (collapsed) {
+      meta.visible = !alreadyHidden;
+      if (optionalTextDetail(node.id) && emptyLongText(edited.properties.text))
+        node.properties.text = next.properties.text;
+    }
+    node.properties = { ...node.properties, meta };
+  }
   for (const key of ["width", "height"] as const) {
     const actualSizeChanged = edited.properties[key] !== before.properties[key];
     const styledSizeChanged =
@@ -229,6 +306,7 @@ export function mergeDojoGraph(
   previous: GraphDocument,
   live: GraphDocument,
   next: GraphDocument,
+  resetText?: ReadonlySet<string>,
 ): GraphDocument {
   const oldTitle = previous.nodes.find(
     (node) =>
@@ -253,6 +331,10 @@ export function mergeDojoGraph(
   const before = elementIndex(normalizeGraphRawDataSchema(previous));
   const current = elementIndex(normalizeGraphRawDataSchema(live));
   const proposed = elementIndex(next);
+  for (const [id, old] of before.nodes) {
+    if (isGuideSoul(old) && current.nodes.get(id)?.type === "imageNode")
+      before.nodes.set(id, legacySoulImage(old));
+  }
   const offsets = commonOffsets(previous, current.nodes);
 
   for (const id of proposed.ids) {
@@ -274,9 +356,39 @@ export function mergeDojoGraph(
     const former = before.nodes.get(node.id);
     const generated = proposed.nodes.get(node.id);
     const edited = current.nodes.get(node.id);
-    if (!former) nodes.push(node);
-    else if (generated) nodes.push(mergeNode(former, edited, generated));
-    else if (
+    if (!former) {
+      // Only follow an explicit section attachment. An ordinary pasted layer
+      // must not move just because it overlaps the generated artwork.
+      const section = node.properties.meta?.longSection;
+      const anchor =
+        section && !node.properties.meta?.dojoEntryId
+          ? "dojo_long_page_" + section
+          : undefined;
+      const prior = anchor && before.nodes.get(anchor);
+      const nextAnchor = anchor && proposed.nodes.get(anchor);
+      if (prior && nextAnchor) {
+        const shifted = offsetNode(node, movement(prior, nextAnchor));
+        if (
+          prior.properties.meta?.visible !== nextAnchor.properties.meta?.visible
+        ) {
+          const meta = { ...node.properties.meta };
+          if (nextAnchor.properties.meta?.visible === false) {
+            if (meta.visible === false) meta.hiddenBeforeSection = true;
+            meta.visible = false;
+          } else {
+            meta.visible = !meta.hiddenBeforeSection;
+            delete meta.hiddenBeforeSection;
+          }
+          shifted.properties = { ...node.properties, meta };
+        }
+        nodes.push(shifted);
+      } else nodes.push(node);
+    } else if (generated) {
+      const merged = mergeNode(former, edited, generated);
+      if (resetText?.has(node.id))
+        merged.properties.text = generated.properties.text;
+      nodes.push(merged);
+    } else if (
       !sameMovement(movement(former, edited), offsets(former)) ||
       !sameValue(comparableNode(former), comparableNode(edited))
     ) {
@@ -287,7 +399,22 @@ export function mergeDojoGraph(
     }
   }
   for (const node of next.nodes) {
-    if (!before.nodes.has(node.id)) nodes.push(offsetNode(node, offsets(node)));
+    // Earlier versions omitted hidden lineup names and speed rows entirely.
+    // Re-enabling these fields (or a deleted preface) must recreate them.
+    const restoreHidden =
+      (node.id === prefaceId ||
+        node.id === footerId ||
+        node.id === coverImageId ||
+        node.id === authorAvatarId ||
+        !!optionalTextDetail(node.id) ||
+        (node.properties.meta?.longSection === "lineups" &&
+          /_(?:name|speed(?:Paper|_label|_bar)?)$/.test(node.id))) &&
+      !current.nodes.has(node.id) &&
+      before.nodes.get(node.id)?.properties.meta?.visible === false &&
+      node.properties.meta?.visible !== false;
+    const restoreNote = !current.nodes.has(node.id) && resetText?.has(node.id);
+    if (!before.nodes.has(node.id) || restoreHidden || restoreNote)
+      nodes.push(offsetNode(node, offsets(node)));
   }
 
   const mergedNodes = new Map(nodes.map((node) => [node.id, node]));

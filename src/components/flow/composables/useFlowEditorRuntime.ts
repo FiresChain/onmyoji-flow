@@ -17,7 +17,7 @@ import {
 import { register } from "@logicflow/vue-node-registry";
 import PropertySelectNode from "../nodes/yys/PropertySelectNode.vue";
 import ImageNode from "../nodes/common/ImageNode.vue";
-import AssetSelectorNode from "../nodes/common/AssetSelectorNode.vue";
+import { assetSelectorRegistration } from "../nodes/common/assetSelectorRegistration.js";
 import TextNode from "../nodes/common/TextNode.vue";
 import TextNodeModel from "../nodes/common/TextNodeModel";
 import VectorNode from "../nodes/common/VectorNode.vue";
@@ -77,7 +77,7 @@ function registerNodes(lfInstance: LogicFlow) {
     lfInstance,
   );
   register({ type: "imageNode", component: ImageNode }, lfInstance);
-  register({ type: "assetSelector", component: AssetSelectorNode }, lfInstance);
+  register(assetSelectorRegistration, lfInstance);
   register(
     { type: "textNode", component: TextNode, model: TextNodeModel },
     lfInstance,

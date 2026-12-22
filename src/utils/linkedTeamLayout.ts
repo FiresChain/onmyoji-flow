@@ -16,8 +16,9 @@ type TextOptions = {
   color?: string;
   font?: string;
   weight?: number;
-  align?: "left" | "center";
+  align?: "left" | "center" | "right";
   rich?: boolean;
+  allowEmpty?: boolean;
 };
 
 type LinkedNodePlacement = {
@@ -40,6 +41,11 @@ export type LinkedPageOptions = {
   qrImages?: ReadonlyMap<LinkedGroup, LinkedQr>;
   showEmptyConfigs?: boolean;
   placeNode?: (placement: LinkedNodePlacement) => void;
+  measureTextHeight?: (
+    group: LinkedGroup,
+    key: string,
+    shared: boolean,
+  ) => number | undefined;
 };
 
 export function linkedPage(
@@ -47,16 +53,44 @@ export function linkedPage(
   firstGroup: LinkedGroup,
   placeNode?: (placement: LinkedNodePlacement) => void,
   legacyDetails = false,
+  measureTextHeight?: LinkedPageOptions["measureTextHeight"],
 ) {
   const graph: GraphDocument = { nodes: [], edges: [] };
   let owner = firstGroup;
   let scope = "page";
+  let visible = true;
+  const fittedText = new Map<LinkedGroup, Map<string, true | "optional">>();
+  function withVisibility(show: boolean, draw: () => void) {
+    const previous = visible;
+    visible = previous && show;
+    try {
+      draw();
+    } finally {
+      visible = previous;
+    }
+  }
   function section(
     group: LinkedGroup,
     key: "page" | "battle" | "config" | "skill" | "unresolved",
   ) {
     owner = group;
     scope = key;
+  }
+  function fitText(key: string, fallback: number, minimum = 1) {
+    if (!measureTextHeight) return fallback;
+    const scopedKey = scope + "_" + key;
+    const fields =
+      fittedText.get(owner) ?? new Map<string, true | "optional">();
+    fields.set(scopedKey, minimum === 0 ? "optional" : true);
+    fittedText.set(owner, fields);
+    const measured = measureTextHeight(owner, scopedKey, scope === "page");
+    if (
+      !Number.isFinite(measured) ||
+      measured < 0 ||
+      (measured === 0 && minimum > 0)
+    )
+      return fallback;
+    return Math.max(minimum, Math.ceil(measured));
   }
   function node(
     type: GraphNode["type"],
@@ -76,7 +110,7 @@ export function linkedPage(
       height,
       zIndex,
       properties: normalizePropertiesWithStyle({
-        meta: { name, visible: true },
+        meta: { name, visible },
         style: {
           width,
           height,
@@ -144,7 +178,7 @@ export function linkedPage(
     size: number,
     options: TextOptions = {},
   ) {
-    if (!value.trim()) return;
+    if (!options.allowEmpty && !value.trim()) return;
     const item = node("textNode", key, name, rect, 10, {
       textStyle: {
         fontFamily: options.font ?? sans,
@@ -157,6 +191,8 @@ export function linkedPage(
       },
     });
     item.properties.text = { content: value, rich: options.rich ?? false };
+    const fitted = fittedText.get(owner)?.get(scope + "_" + key);
+    if (fitted) item.properties.meta!.longBodyText = fitted;
   }
   function portrait(key: string, member: LinkedMember, rect: Rect) {
     if (member.missingPortrait) return;
@@ -168,6 +204,19 @@ export function linkedPage(
     });
     item.properties.assetLibrary = member.asset.library;
     item.properties.selectedAsset = { ...member.asset };
+    item.properties.assetName = { visible: false };
+  }
+  function soul(
+    key: string,
+    label: string,
+    rect: Rect,
+    asset: LinkedMember["asset"],
+    zIndex = 5,
+  ) {
+    const item = node("assetSelector", key, label, rect, zIndex);
+    item.properties.assetLibrary = "yuhun";
+    item.properties.selectedAsset = { ...asset };
+    item.properties.assetFit = "cover";
     item.properties.assetName = { visible: false };
   }
   function header(title: string, section: string) {
@@ -321,10 +370,13 @@ export function linkedPage(
     box,
     text,
     portrait,
+    soul,
     ornament,
     header,
     qr,
     section,
+    withVisibility,
+    fitText,
     finish,
     legacyDetails,
   };
@@ -502,16 +554,25 @@ export function memberStrip(
   const nameHeight = Math.max(
     0,
     ...names.map((name, index) =>
-      name ? textHeight(name, nameWidth, nameSizes[index]) : 0,
+      name
+        ? c.fitText(
+            `member_${index}_name`,
+            textHeight(name, nameWidth, nameSizes[index]),
+          )
+        : 0,
     ),
   );
   const detailSize = continuous ? 22 : 19;
-  const detailHeight = Math.max(
-    0,
-    ...detail
-      .filter(Boolean)
-      .map((value) => textHeight(value, columnWidth - 16, detailSize)),
+  const detailHeights = detail.map((value, index) =>
+    value
+      ? c.fitText(
+          `member_${index}_detail`,
+          textHeight(value, columnWidth - 16, detailSize),
+          0,
+        )
+      : 0,
   );
+  const detailHeight = Math.max(0, ...detailHeights);
   group.members.forEach((member, index) => {
     const key = `member_${index}`;
     const x = inset + index * columnWidth;
@@ -532,17 +593,24 @@ export function memberStrip(
         weight: 710,
       },
     );
-    c.text(
-      key + "_detail",
-      member.skills.trim() ? "成员技能" : "成员御魂",
-      [x + 8, y + avatarSize + 8 + nameHeight, columnWidth - 16, detailHeight],
-      detail[index],
-      detailSize,
-      {
-        align: "center",
-        color: theme.accent,
-        weight: 610,
-      },
+    c.withVisibility(detailHeights[index] > 0, () =>
+      c.text(
+        key + "_detail",
+        member.skills.trim() ? "成员技能" : "成员御魂",
+        [
+          x + 8,
+          y + avatarSize + 8 + nameHeight,
+          columnWidth - 16,
+          detailHeight || 1,
+        ],
+        detail[index],
+        detailSize,
+        {
+          align: "center",
+          color: theme.accent,
+          weight: 610,
+        },
+      ),
     );
   });
   return y + avatarSize + nameHeight + detailHeight + 24;
@@ -563,15 +631,16 @@ function alternativeStrip(
     const left = inset + index * columnWidth;
     const alternatives = group.alternatives?.[String(slot)] ?? [];
     const picks = [{ ...primary, key: `member_${index}` }, ...alternatives];
+    const handHeight = c.fitText(`hand_${slot}`, 29, 29);
     c.text(
       `hand_${slot}`,
       "翻牌手位",
-      [left, top, columnWidth, 29],
+      [left, top, columnWidth, handHeight],
       slot ? `${slot} 手` : "阴阳师",
       20,
       { align: "center", color: theme.accent, weight: 720 },
     );
-    let y = top + 35;
+    let y = top + handHeight + 6;
     const cellWidth = Math.min(134, columnWidth - 10);
     for (let offset = 0; offset < picks.length; offset += 2) {
       const row = picks.slice(offset, offset + 2);
@@ -604,8 +673,16 @@ function alternativeStrip(
               )
           : member.skills;
         const font = oneLineSize(name, labelWidth, 22, 17);
-        const nameHeight = name ? textHeight(name, labelWidth, font) : 0;
-        const detailHeight = details ? textHeight(details, labelWidth, 17) : 0;
+        const nameHeight = name
+          ? c.fitText(member.key + "_name", textHeight(name, labelWidth, font))
+          : 0;
+        const detailHeight = details
+          ? c.fitText(
+              member.key + "_detail",
+              textHeight(details, labelWidth, 17),
+              0,
+            )
+          : 0;
         const portrait: Rect = [x - size / 2, y, size, size];
         if (!member.missingPortrait)
           c.portrait(member.key + "_portrait", member, portrait);
@@ -625,18 +702,20 @@ function alternativeStrip(
           font,
           { align: "center", weight: 710 },
         );
-        c.text(
-          member.key + "_detail",
-          slot ? "候选配装" : "阴阳师技能",
-          [
-            x - labelWidth / 2,
-            y + size + nameHeight + 9,
-            labelWidth,
-            detailHeight,
-          ],
-          details,
-          17,
-          { align: "center", color: theme.accent, weight: 610 },
+        c.withVisibility(detailHeight > 0, () =>
+          c.text(
+            member.key + "_detail",
+            slot ? "候选配装" : "阴阳师技能",
+            [
+              x - labelWidth / 2,
+              y + size + nameHeight + 9,
+              labelWidth,
+              detailHeight || 1,
+            ],
+            details,
+            17,
+            { align: "center", color: theme.accent, weight: 610 },
+          ),
         );
         rowHeight = Math.max(rowHeight, size + nameHeight + detailHeight);
       });
@@ -977,27 +1056,33 @@ export function guideSkillRows(
   y: number,
   groups: LinkedGroup[],
   theme: LinkedTeamTheme,
+  showUse = true,
 ) {
   for (const group of groups) {
+    c.section(group, "skill");
     const [member] = group.members;
     const left = inset + (member.missingPortrait ? 16 : 110);
     const width = pageWidth - inset - left - 16;
     const title = [member.name, member.skills].filter(Boolean).join("　");
-    const titleHeight = textHeight(title, width, 28);
-    const sceneHeight = group.scene ? textHeight(group.scene, width, 24) : 0;
-    const height = Math.max(94, titleHeight + sceneHeight + 20);
-    const top = y + (height - titleHeight - sceneHeight) / 2;
-    c.section(group, "skill");
+    const titleHeight = c.fitText("detail", textHeight(title, width, 28));
+    const sceneHeight = group.scene
+      ? c.fitText("scene", textHeight(group.scene, width, 24), 0)
+      : 0;
+    const visibleSceneHeight = showUse ? sceneHeight : 0;
+    const height = Math.max(94, titleHeight + visibleSceneHeight + 20);
+    const top = y + (height - titleHeight - visibleSceneHeight) / 2;
     c.portrait("portrait", member, [inset + 15, y + (height - 72) / 2, 72, 72]);
     c.text("detail", "阴阳师技能", [left, top, width, titleHeight], title, 28, {
       weight: 710,
     });
-    c.text(
-      "scene",
-      "适用场景",
-      [left, top + titleHeight, width, sceneHeight],
-      group.scene,
-      24,
+    c.withVisibility(showUse && sceneHeight > 0, () =>
+      c.text(
+        "scene",
+        "适用场景",
+        [left, top + titleHeight, width, sceneHeight || 1],
+        group.scene,
+        24,
+      ),
     );
     c.box(
       "rule",
@@ -1013,7 +1098,7 @@ export function guideSkillRows(
 export function unresolvedRows(c: Page, y: number, groups: LinkedGroup[]) {
   for (const group of groups) {
     c.section(group, "unresolved");
-    const h = textHeight(group.operation, bodyWidth, 26);
+    const h = c.fitText("text", textHeight(group.operation, bodyWidth, 26));
     c.text("text", "待核实", [inset, y, bodyWidth, h], group.operation, 26);
     y += h + 12;
   }

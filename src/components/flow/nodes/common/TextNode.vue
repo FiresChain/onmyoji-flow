@@ -1,5 +1,22 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import {
+  computed,
+  inject,
+  nextTick,
+  ref,
+  onMounted,
+  onBeforeUnmount,
+} from "vue";
+import {
+  prefaceId,
+  footerId,
+  sectionResizeEvent,
+  longTextKey,
+  longBodyText,
+  longTextHeight,
+  measureSectionEvent,
+  type LongTextOverflow,
+} from "@/utils/longSectionCanvas";
 import { useNodeAppearance } from "@/ts/useNodeAppearance";
 import "@vueup/vue-quill/dist/vue-quill.snow.css";
 
@@ -33,10 +50,135 @@ const normalizeTextHtml = (rawText: any): string => {
   return DEFAULT_HTML;
 };
 
+// Measure real paragraph spacing, font sizes and wrapping at canvas scale.
+const textElement = ref<HTMLElement>();
+const getGraph = inject("getGraph") as
+  | (() => import("@logicflow/core").GraphModel)
+  | undefined;
+let previousModel:
+  | {
+      id: string;
+      height: number;
+      properties?: { meta?: { name?: string; visible?: boolean } };
+    }
+  | undefined;
+let previousSignature = "";
 const { containerStyle, textStyle } = useNodeAppearance({
-  onPropsChange(props) {
-    richHtml.value = normalizeTextHtml(props?.text);
+  onPropsChange(props, node) {
+    const optionalCopy =
+      node?.id === footerId ||
+      (node?.id === prefaceId && props?.meta?.longSection === "preface");
+    richHtml.value =
+      optionalCopy && !props?.text?.content
+        ? ""
+        : normalizeTextHtml(props?.text);
+    if (
+      !node?.id ||
+      (!longTextKey(node.id) && !longBodyText(node.id, props?.meta))
+    )
+      return;
+    const signature = JSON.stringify([
+      richHtml.value,
+      props.style?.textStyle,
+      node.width,
+    ]);
+    const resize = previousModel === node && signature !== previousSignature;
+    previousModel = node;
+    previousSignature = signature;
+    if (!resize || props.meta?.visible === false) return;
+    void nextTick(() => {
+      if (node === previousModel && signature === previousSignature)
+        measure(false);
+    });
   },
+});
+function readHeight(onlyOverflow: boolean) {
+  const el = textElement.value;
+  const node = previousModel;
+  if (
+    !node ||
+    !el?.isConnected ||
+    !el.clientWidth ||
+    (onlyOverflow &&
+      el.scrollHeight <= Math.min(el.clientHeight, node.height) + 1)
+  )
+    return;
+  const prior = el.style.height;
+  el.style.height = "auto";
+  const height = longTextHeight(node.id, el.scrollHeight);
+  el.style.height = prior;
+  return height;
+}
+function measure(onlyOverflow: boolean) {
+  const node = previousModel;
+  const height = readHeight(onlyOverflow);
+  if (!node || height === undefined) return;
+  if (!onlyOverflow || height !== node.height)
+    getGraph?.()?.eventCenter.emit(sectionResizeEvent, { model: node, height });
+}
+// Existing drawings are not rewritten on load. Repair an already clipped
+// text box only when its owner is explicitly located or selected.
+function onSelect({
+  id,
+  data,
+  heights,
+  overflows,
+}: {
+  id?: string;
+  data?: { id?: string };
+  heights?: Map<string, number>;
+  overflows?: LongTextOverflow[];
+}) {
+  if (overflows) {
+    const el = textElement.value;
+    const node = previousModel;
+    if (
+      node &&
+      node.properties?.meta?.visible !== false &&
+      el?.isConnected &&
+      el.clientWidth &&
+      el.clientHeight &&
+      (el.scrollHeight > Math.min(el.clientHeight, node.height) + 1 ||
+        el.scrollWidth > el.clientWidth + 1)
+    ) {
+      overflows.push({
+        id: node.id,
+        name: node.properties?.meta?.name ?? "",
+        excerpt: (el.textContent ?? "")
+          .replace(/\s+/g, " ")
+          .trim()
+          .slice(0, 48),
+      });
+    }
+    return;
+  }
+  if (heights && previousModel && heights.has(previousModel.id)) {
+    // A zero in the request means this visible box has no measured baseline.
+    // Keep its original spacing unless the rendered text actually overflows.
+    const height = readHeight(!heights.get(previousModel.id));
+    if (height !== undefined) heights.set(previousModel.id, height);
+    return;
+  }
+  const target = id ?? data?.id;
+  if (
+    previousModel &&
+    (target === previousModel.id ||
+      (target === "dojo_long_page_heading" &&
+        previousModel.id === "dojo_long_page_counts"))
+  )
+    measure(true);
+}
+onMounted(() => {
+  if (!previousModel) return;
+  const events = getGraph?.()?.eventCenter;
+  events?.on("node:click", onSelect);
+  events?.on(measureSectionEvent, onSelect);
+});
+onBeforeUnmount(() => {
+  if (!previousModel) return;
+  const events = getGraph?.()?.eventCenter;
+  events?.off("node:click", onSelect);
+  events?.off(measureSectionEvent, onSelect);
 });
 
 const DEFAULT_BG = "#ffffff";
@@ -79,6 +221,7 @@ const displayContainerStyle = computed(() => {
     :style="displayContainerStyle"
   >
     <div
+      ref="textElement"
       class="text-content ql-editor"
       :style="textStyle"
       v-html="richHtml"

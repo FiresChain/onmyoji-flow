@@ -104,9 +104,22 @@ function workspaceInput(data: any) {
 
 export const useFilesStore = defineStore("files", () => {
   const storage = useWorkspaceStorage();
-  let rendered: { id: string; graph: string; transform: string } | undefined;
+  let rendered:
+    | {
+        id: string;
+        owner: NonNullable<ReturnType<typeof getLogicFlowInstance>>;
+        graph: string;
+        transform: string;
+      }
+    | undefined;
   let autosave: ReturnType<typeof setInterval> | undefined;
-  onScopeDispose(() => clearInterval(autosave));
+  onScopeDispose(() => {
+    clearInterval(autosave);
+    if (autosave !== undefined) {
+      window.removeEventListener("pagehide", flushWorkspace);
+      document.removeEventListener("visibilitychange", handleVisibility);
+    }
+  });
 
   const boundLogicFlowScope = ref<LogicFlowScope | null>(null);
 
@@ -120,6 +133,8 @@ export const useFilesStore = defineStore("files", () => {
 
   // 文件列表状态（以 id 作为主键）
   const fileList = ref<FlowFile[]>([]);
+  // Only names assigned by this session's first import follow canvas history.
+  const autoNamed = new WeakSet<FlowFile>();
   const activeFileId = ref<string>("");
 
   // 计算属性：获取可见的文件
@@ -317,6 +332,7 @@ export const useFilesStore = defineStore("files", () => {
 
         fileList.value = normalized;
         setActiveFileForBootstrap(resolvedActiveId);
+        if (storage.hasRecovery()) persistState();
         if (!storage.saveWarning.value)
           showMessage("success", "已恢复上次工作区");
         return;
@@ -344,10 +360,12 @@ export const useFilesStore = defineStore("files", () => {
   // materializes default styles on opening, which are not user edits.
   const markCanvasRendered = (id: string) => {
     if (id !== activeFileId.value) return;
-    const snapshot = readCanvas();
+    const owner = getLogicFlowInstance(boundLogicFlowScope.value ?? undefined);
+    const snapshot = owner && readCanvas(owner);
     rendered = snapshot
       ? {
           id,
+          owner,
           graph: JSON.stringify(snapshot.graphRawData),
           transform: JSON.stringify(snapshot.transform),
         }
@@ -357,12 +375,24 @@ export const useFilesStore = defineStore("files", () => {
     rendered = undefined;
     storage.protect("画布渲染失败，已保留原存档。");
   };
+  function saveLiveChanges() {
+    if (!rendered || rendered.id !== activeFileId.value) return;
+    if (syncLogicFlowDataToStore(rendered.id)) persistState();
+  }
+  function flushWorkspace() {
+    // Plain canvas edits can still be in LogicFlow. A rename or a completed
+    // undo can instead be queued in storage with no further graph changes.
+    saveLiveChanges();
+    storage.flush();
+  }
+  function handleVisibility() {
+    if (document.hidden) flushWorkspace();
+  }
   const setupAutoSave = () => {
     clearInterval(autosave);
-    autosave = setInterval(() => {
-      if (!rendered || rendered.id !== activeFileId.value) return;
-      if (syncLogicFlowDataToStore(rendered.id)) persistState();
-    }, 30000);
+    autosave = setInterval(saveLiveChanges, 30000);
+    window.addEventListener("pagehide", flushWorkspace);
+    document.addEventListener("visibilitychange", handleVisibility);
   };
 
   const persistState = () => {
@@ -599,6 +629,7 @@ export const useFilesStore = defineStore("files", () => {
     file.name = nextName;
     file.label = nextName;
     file.isDefaultName = false;
+    autoNamed.delete(file);
 
     // 非活动文件仅更新元数据并持久化，避免把当前画布数据串写到目标文件
     if (!isTargetActive) {
@@ -612,14 +643,22 @@ export const useFilesStore = defineStore("files", () => {
     const file = findById(fileId);
     const nextName = title.trim();
     if (!file?.isDefaultName || !nextName) return;
+    autoNamed.add(file);
     file.name = nextName;
     file.label = nextName;
     file.isDefaultName = false;
   };
 
-  function readCanvas() {
-    const lf = getLogicFlowInstance(boundLogicFlowScope.value ?? undefined);
-    if (!lf) return;
+  function restoreAutomaticName(
+    file: FlowFile,
+    title: Pick<FlowFile, "name" | "label" | "isDefaultName">,
+  ) {
+    if (autoNamed.has(file)) Object.assign(file, title);
+  }
+
+  function readCanvas(
+    lf: NonNullable<ReturnType<typeof getLogicFlowInstance>>,
+  ) {
     try {
       const graph = lf.getGraphRawData();
       if (!graph) return;
@@ -643,7 +682,11 @@ export const useFilesStore = defineStore("files", () => {
     // the tab actually rendered in the shared editor owns its live graph.
     if ((autosave !== undefined || rendered) && rendered?.id !== file.id)
       return false;
-    const canvas = readCanvas();
+    // A remounted editor can have the same active tab but a fresh, empty
+    // graph. It cannot be a save source until it has rendered this drawing.
+    const owner = getLogicFlowInstance(boundLogicFlowScope.value ?? undefined);
+    if (!owner || (rendered && rendered.owner !== owner)) return false;
+    const canvas = readCanvas(owner);
     if (!canvas) return false;
     if (!rendered) {
       // Embedded editors manage their rendering outside the app tab watcher.
@@ -658,7 +701,7 @@ export const useFilesStore = defineStore("files", () => {
     // renderer's normalized (potentially incomplete) view of it.
     if (graph !== rendered.graph) file.graphRawData = canvas.graphRawData;
     if (transform !== rendered.transform) file.transform = canvas.transform;
-    rendered = { id: file.id, graph, transform };
+    rendered = { id: file.id, owner, graph, transform };
     return true;
   }
 
@@ -685,6 +728,7 @@ export const useFilesStore = defineStore("files", () => {
     deleteFile,
     renameFile,
     nameFromFirstTeam,
+    restoreAutomaticName,
     bindLogicFlowScope,
 
     fileList,

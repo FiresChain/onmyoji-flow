@@ -1,4 +1,5 @@
 import { computed, onScopeDispose, ref } from "vue";
+import { strFromU8, strToU8, unzlibSync, zlibSync } from "fflate";
 
 import {
   readSnapshot,
@@ -10,6 +11,7 @@ import {
 // must never feed the old editor a guide format it does not understand.
 const LEGACY = "filesStore";
 const CURRENT = "filesStore.v3";
+const RECOVERY = "filesStore.v3.pending";
 
 export function downloadWorkspace(text: string, filename: string) {
   const url = URL.createObjectURL(
@@ -35,6 +37,38 @@ export function useWorkspaceStorage() {
   let initialized = false;
   let blocked = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let pending: (() => string | undefined) | undefined;
+  let writing: string | undefined;
+  let recovery: string | undefined;
+
+  function clearRecovery() {
+    recovery = undefined;
+    try {
+      sessionStorage.removeItem(RECOVERY);
+    } catch {
+      // Session storage can be disabled independently of the main store.
+    }
+  }
+
+  function withRecovery(saved: string | null) {
+    try {
+      const raw = sessionStorage.getItem(RECOVERY);
+      if (!raw) return saved;
+      const draft = JSON.parse(strFromU8(unzlibSync(strToU8(raw, true))));
+      if (
+        draft.base === (stored ?? legacy) &&
+        typeof draft.text === "string" &&
+        draft.text !== saved
+      ) {
+        recovery = draft.text;
+        return draft.text as string;
+      }
+    } catch {
+      // Fall back to the last committed workspace.
+    }
+    clearRecovery();
+    return saved;
+  }
 
   function discard(key: string | null) {
     if (key?.startsWith("idb:")) void deleteSnapshot(key).catch(() => {});
@@ -44,6 +78,8 @@ export function useWorkspaceStorage() {
     generation++;
     clearTimeout(timer);
     timer = undefined;
+    pending = undefined;
+    writing = undefined;
   }
   onScopeDispose(cancel);
 
@@ -57,6 +93,7 @@ export function useWorkspaceStorage() {
 
   function read() {
     cancel();
+    recovery = undefined;
     initialized = true;
     blocked = false;
     saveWarning.value = "";
@@ -72,7 +109,7 @@ export function useWorkspaceStorage() {
             if (ticket !== generation) return undefined;
             if (typeof value !== "string") throw Error("工作区副本不存在");
             current = value;
-            return value;
+            return withRecovery(value);
           })
           .catch(() => {
             if (ticket !== generation) return undefined;
@@ -81,7 +118,7 @@ export function useWorkspaceStorage() {
           });
       }
       current = stored;
-      return current ?? legacy;
+      return withRecovery(current ?? legacy);
     } catch {
       protect("无法读取浏览器存档。");
       return null;
@@ -98,6 +135,7 @@ export function useWorkspaceStorage() {
       return false;
     }
     discard(stored);
+    clearRecovery();
     current = stored = legacy = backup.value = null;
     initialized = true;
     blocked = false;
@@ -118,47 +156,74 @@ export function useWorkspaceStorage() {
   function save(serialize: () => string | undefined) {
     if (!initialized || blocked) return;
     cancel();
+    pending = serialize;
+    timer = setTimeout(commit, 1000);
+  }
+
+  // Page teardown may abort an IndexedDB transaction. Keep an emergency
+  // copy in this tab only while the durable write is outstanding.
+  function flush() {
+    void commit();
+    if (!writing || writing === recovery || blocked) return;
+    try {
+      const data = JSON.stringify({ base: stored ?? legacy, text: writing });
+      const compressed = zlibSync(strToU8(data), { level: 1 });
+      sessionStorage.setItem(RECOVERY, strFromU8(compressed, true));
+      recovery = writing;
+    } catch {
+      clearRecovery();
+      // The normal IndexedDB write is still running.
+    }
+  }
+
+  async function commit() {
+    const serialize = pending;
+    if (!serialize || blocked) return;
+    clearTimeout(timer);
+    pending = undefined;
+    timer = undefined;
     const ticket = generation;
-    timer = setTimeout(async () => {
-      timer = undefined;
-      try {
-        const next = serialize();
-        if (next === undefined || !unchanged()) return;
-        if (next !== current) {
-          const before = stored;
+    try {
+      const next = serialize();
+      if (next === undefined || !unchanged()) return;
+      if (next !== current) {
+        const before = stored;
+        try {
+          localStorage.setItem(CURRENT, next);
+          stored = next;
+        } catch (error) {
+          if (
+            (error as DOMException)?.name !== "QuotaExceededError" ||
+            typeof indexedDB === "undefined"
+          )
+            throw error;
+          const key = "idb:" + crypto.randomUUID();
+          writing = next;
+          await writeSnapshot(key, next);
           try {
-            localStorage.setItem(CURRENT, next);
-            stored = next;
-          } catch (error) {
-            if (
-              (error as DOMException)?.name !== "QuotaExceededError" ||
-              typeof indexedDB === "undefined"
-            )
-              throw error;
-            const key = "idb:" + crypto.randomUUID();
-            await writeSnapshot(key, next);
-            try {
-              // Another tab, a reset or a more recent edit may have won
-              // while IndexedDB committed. Never publish an obsolete pointer.
-              if (ticket !== generation || !unchanged()) return;
-              localStorage.setItem(CURRENT, key);
-              stored = key;
-            } finally {
-              if (stored !== key) discard(key);
-            }
+            // Another tab, a reset or a more recent edit may have won
+            // while IndexedDB committed. Never publish an obsolete pointer.
+            if (ticket !== generation || !unchanged()) return;
+            localStorage.setItem(CURRENT, key);
+            stored = key;
+          } finally {
+            if (stored !== key) discard(key);
           }
-          current = next;
-          discard(before);
         }
-        saveWarning.value = "";
-        backup.value = legacy;
-      } catch {
-        if (ticket !== generation) return;
-        backup.value = current ?? legacy;
-        saveWarning.value =
-          "浏览器未能保存，原存档未覆盖。请通过文件菜单导出当前工作区 JSON。";
+        current = next;
+        discard(before);
       }
-    }, 1000);
+      if (recovery) clearRecovery();
+      saveWarning.value = "";
+      backup.value = legacy;
+    } catch {
+      if (ticket !== generation) return;
+      backup.value = current ?? legacy;
+      saveWarning.value =
+        "浏览器未能保存，原存档未覆盖。请通过文件菜单导出当前工作区 JSON。";
+    } finally {
+      if (ticket === generation) writing = undefined;
+    }
   }
 
   function exportSavedWorkspace() {
@@ -176,6 +241,8 @@ export function useWorkspaceStorage() {
     cancel,
     protect,
     save,
+    flush,
+    hasRecovery: () => recovery !== undefined,
     saveWarning,
     exportSavedWorkspace,
     hasSavedWorkspaceBackup: computed(() => backup.value !== null),

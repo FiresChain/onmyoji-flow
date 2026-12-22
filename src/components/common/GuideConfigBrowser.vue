@@ -166,16 +166,10 @@ watch([() => props.items, () => props.active], () => {
     gap: 6px;
   }
   .config-browser :deep(.build-card) {
+    --build-portrait-size: 32px;
+    --build-suit-size: 17px;
     padding: 8px;
-    gap: 7px;
-  }
-  .config-browser :deep(.build-portrait) {
-    width: 32px;
-    height: 32px;
-  }
-  .config-browser :deep(.build-suit) {
-    width: 17px;
-    height: 17px;
+    column-gap: 7px;
   }
 }
 </style>

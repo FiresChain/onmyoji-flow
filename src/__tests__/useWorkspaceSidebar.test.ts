@@ -105,6 +105,29 @@ describe("useWorkspaceSidebar", () => {
     expect(sidebar.split.value).toBe(sidebar.minSplit);
   });
 
+  it("keeps the right inspector preference independent of desktop tools and mobile drawers", async () => {
+    localStorage.setItem(
+      storageKey,
+      JSON.stringify({ shelf: "layers", presets: true }),
+    );
+    const sidebar = mountSidebar();
+    expect(sidebar.propertiesCollapsed.value).toBe(false);
+    sidebar.propertiesCollapsed.value = true;
+    await nextTick();
+    expect(sidebar.shelf.value).toBe("layers");
+    expect(sidebar.presets.value).toBe(true);
+    await resizeViewport(390);
+    sidebar.toggleShelf("components");
+    sidebar.closeDrawer();
+    await resizeViewport(1280);
+    const restored = mountSidebar();
+    expect(restored.propertiesCollapsed.value).toBe(true);
+    expect(restored.shelf.value).toBe("layers");
+    restored.propertiesCollapsed.value = false;
+    await nextTick();
+    expect(mountSidebar().propertiesCollapsed.value).toBe(false);
+  });
+
   it("bounds pointer resizing and restores the previous split on cancellation", () => {
     const sidebar = mountSidebar();
     const parent = document.createElement("aside");

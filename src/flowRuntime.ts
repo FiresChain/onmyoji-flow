@@ -11,7 +11,7 @@ import {
 import { register } from "@logicflow/vue-node-registry";
 
 import ImageNode from "./components/flow/nodes/common/ImageNode.vue";
-import AssetSelectorNode from "./components/flow/nodes/common/AssetSelectorNode.vue";
+import { assetSelectorRegistration } from "./components/flow/nodes/common/assetSelectorRegistration.js";
 import TextNode from "./components/flow/nodes/common/TextNode.vue";
 import TextNodeModel from "./components/flow/nodes/common/TextNodeModel";
 import VectorNode from "./components/flow/nodes/common/VectorNode.vue";
@@ -29,7 +29,7 @@ export type FlowPlugin = any;
 
 const DEFAULT_FLOW_NODES: FlowNodeRegistration[] = [
   { type: "imageNode", component: ImageNode },
-  { type: "assetSelector", component: AssetSelectorNode },
+  assetSelectorRegistration,
   { type: "textNode", component: TextNode, model: TextNodeModel },
   { type: "vectorNode", component: VectorNode, model: VectorNodeModel },
 ];

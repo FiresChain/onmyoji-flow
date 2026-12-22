@@ -1,5 +1,6 @@
 import type LogicFlow from "@logicflow/core";
 import { getLogicFlowInstance, type LogicFlowScope } from "@/ts/useLogicFlow";
+import { renderSavedGraph } from "@/utils/renderSavedGraph";
 
 interface ToolbarCanvasFileLike {
   graphRawData?: unknown;
@@ -85,7 +86,7 @@ export function useToolbarCanvasRefresh(
       logicFlowInstance.clearData();
       const rawData = (currentFileData as any).graphRawData || currentFileData;
       const graphData = normalizeGraphData(rawData);
-      logicFlowInstance.render(graphData);
+      renderSavedGraph(logicFlowInstance, graphData);
       applyNodeZIndex(logicFlowInstance, graphData);
       restoreCanvasTransform(logicFlowInstance, currentFileData.transform);
       console.log(message || "LogicFlow 画布已重新渲染");

@@ -16,6 +16,7 @@ const vectorConfig = ref({
 
 const nodeSize = ref({ width: 200, height: 200 });
 let syncRafId: number | null = null;
+let activeModel: unknown;
 let pendingVectorConfig: Record<string, any> | null = null;
 let pendingNodeSize: { width: number; height: number } | null = null;
 
@@ -54,8 +55,13 @@ const { containerStyle } = useNodeAppearance({
         height: node.height,
       };
     }
-    // 使用 requestAnimationFrame 防抖，减少快速缩放时的重复重绘
-    scheduleSync();
+    // A text-only sheet can be captured before its first animation frame.
+    // Apply the complete model now, coalescing only subsequent live edits.
+    if (activeModel !== node) {
+      activeModel = node;
+      if (syncRafId !== null) cancelAnimationFrame(syncRafId);
+      flushPendingSync();
+    } else scheduleSync();
   },
 });
 

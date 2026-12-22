@@ -5,11 +5,20 @@ import {
   nextTick,
   onBeforeUnmount,
   reactive,
+  shallowRef,
   ref,
   watch,
   type Ref,
 } from "vue";
-import { EditPen, Key, SetUp, Picture } from "@element-plus/icons-vue";
+import {
+  EditPen,
+  Key,
+  SetUp,
+  Picture,
+  User,
+  PictureFilled,
+  Brush,
+} from "@element-plus/icons-vue";
 import { useGlobalMessage } from "@/ts/useGlobalMessage";
 import { useSafeI18n } from "@/ts/useSafeI18n";
 import {
@@ -29,9 +38,19 @@ import {
 import previewArt from "@/configs/originals/art/moon.webp?inline";
 import GuideServiceKeyField from "./GuideServiceKeyField.vue";
 import GuideServiceModelField from "./GuideServiceModelField.vue";
+import type {
+  ContentSettings,
+  LongContentController,
+} from "@/components/composables/useLongContent";
+import type { WatermarkSource } from "@/components/composables/useToolbarDialogState";
+import type { ContentKind } from "@/types/longContent";
+import { defaultAuthorName } from "@/utils/longContentLibrary";
+import { resolveAuthorName } from "@/utils/longContent";
+import LongContentPicker from "./LongContentPicker.vue";
 import NodeDefaults from "./NodeDefaults.vue";
 type Locale = "zh" | "ja" | "en";
 type Watermark = {
+  source?: WatermarkSource;
   text: string;
   fontSize: number;
   color: string;
@@ -45,9 +64,12 @@ const props = defineProps<{
   controls: readonly { key: string; value: Ref<boolean> }[];
   watermark: Watermark;
   aiTarget?: GuideSettingsTarget;
+  content?: LongContentController;
+  contentTarget?: ContentKind | "theme";
 }>();
 const emit = defineEmits<{
   close: [];
+  "content-applied": [kind: ContentKind];
   save: [
     value: {
       controls: boolean[];
@@ -64,12 +86,19 @@ const credentials = inject(guideCredentialsKey, null);
 const sections = [
   { id: "canvas", icon: SetUp },
   { id: "defaults", icon: Picture },
+  { id: "theme", icon: Brush },
+  { id: "author", icon: User },
+  { id: "cover", icon: PictureFilled },
   { id: "watermark", icon: EditPen },
   { id: "ai", icon: Key },
 ] as const;
-const visibleSections = sections.filter(({ id }) => id !== "ai" || credentials);
+const visibleSections = sections.filter(({ id }) =>
+  id === "theme" || id === "author" || id === "cover"
+    ? !!props.content
+    : id !== "ai" || credentials,
+);
 const section = ref<(typeof sections)[number]["id"]>(
-  credentials && props.aiTarget ? "ai" : "canvas",
+  credentials && props.aiTarget ? "ai" : (props.contentTarget ?? "canvas"),
 );
 const settingsPage = ref<HTMLElement>();
 const settingsHeading = ref<HTMLElement>();
@@ -322,7 +351,38 @@ credentials?.ready.then(
 );
 const controls = ref(props.controls.map((c) => c.value.value));
 const language = ref(props.language);
-const mark = reactive({ ...props.watermark });
+const mark = reactive({
+  source: "custom" as WatermarkSource,
+  ...props.watermark,
+});
+const contentEdit = shallowRef<ContentSettings>();
+const contentFailed = ref(false);
+if (props.content) {
+  props.content
+    .edit()
+    .then((value) => (contentEdit.value = value))
+    .catch(() => (contentFailed.value = true));
+}
+const followAuthor = computed(
+  () => !!props.content && mark.source === "author",
+);
+const markText = computed(() => {
+  if (!followAuthor.value) return mark.text;
+  const edit = contentEdit.value;
+  if (!edit) return "";
+  const author = edit.draft.apply.author
+    ? edit.chosen("author")
+    : edit.draft.current?.author;
+  const name = author?.kind === "author" ? author.name : "";
+  return resolveAuthorName(name, defaultAuthorName(edit.draft.library));
+});
+function revealTab() {
+  settingsPage.value
+    ?.closest(".settings-layout")
+    ?.querySelector<HTMLElement>('nav button[aria-pressed="true"]')
+    ?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+}
+watch(section, () => nextTick(revealTab));
 const original = readNodeCreateSizeConfig();
 const sizes = ref(cloneNodeCreateSizeConfig(original));
 const numbers = [
@@ -479,7 +539,22 @@ function rejectService(id: GuideService["id"], error: string, field: string) {
 }
 
 async function save() {
-  if (saving.value || importing.value || !(await saveGuideSettings())) return;
+  if (
+    saving.value ||
+    importing.value ||
+    contentEdit.value?.draft.uploading ||
+    !(await saveGuideSettings())
+  )
+    return;
+  const edit = contentEdit.value;
+  if (edit) {
+    saving.value = true;
+    try {
+      if (!(await edit.save())) return;
+    } finally {
+      saving.value = false;
+    }
+  }
   const watermark = { ...mark, color: mark.color || props.watermark.color };
   for (const { key } of numbers)
     if (!Number.isFinite(mark[key])) watermark[key] = props.watermark[key];
@@ -492,6 +567,8 @@ async function save() {
         ? undefined
         : sizes.value,
   });
+  if (edit?.draft.apply.author) emit("content-applied", "author");
+  else if (edit?.draft.apply.cover) emit("content-applied", "cover");
 }
 function close() {
   if (saving.value) return;
@@ -510,7 +587,10 @@ function close() {
     :close-on-press-escape="!saving"
     :show-close="!saving"
     @close="close"
-    @opened="focusAiTarget"
+    @opened="
+      focusAiTarget();
+      revealTab();
+    "
   >
     <div class="settings-layout" :inert="saving">
       <nav :aria-label="t('toolbar.menu.settings')">
@@ -527,9 +607,12 @@ function close() {
         <slot name="managers" />
       </nav>
       <section ref="settingsPage" class="settings-page" :key="section">
-        <h3 ref="settingsHeading" tabindex="-1">
-          {{ t("settings." + section) }}
-        </h3>
+        <div class="settings-heading">
+          <h3 ref="settingsHeading" tabindex="-1">
+            {{ t("settings." + section) }}
+          </h3>
+          <slot v-if="section === 'theme'" name="themeActions" />
+        </div>
         <template v-if="section === 'canvas'">
           <div class="setting-row">
             <label for="settings-language">{{ t("settings.language") }}</label>
@@ -566,6 +649,17 @@ function close() {
         </template>
         <template v-else-if="section === 'defaults'">
           <NodeDefaults v-model="sizes" :locale="language" />
+        </template>
+        <slot v-else-if="section === 'theme'" name="theme" />
+        <template v-else-if="section === 'author' || section === 'cover'">
+          <LongContentPicker
+            v-if="contentEdit"
+            :kind="section"
+            :edit="contentEdit"
+          />
+          <p v-else-if="contentFailed" role="alert">
+            {{ t("settings.contentError") }}
+          </p>
         </template>
         <template v-else-if="section === 'ai' && credentials">
           <p class="credential-note">{{ t("settings.aiPrivacy") }}</p>
@@ -795,15 +889,41 @@ function close() {
                 font-family="sans-serif"
                 :fill="mark.color"
               >
-                {{ mark.text }}
+                {{ markText }}
               </text>
             </svg>
-            <span v-if="!mark.text">{{ t("settings.noWatermark") }}</span>
+            <span v-if="!markText">{{ t("settings.noWatermark") }}</span>
+          </div>
+          <div v-if="content" class="mark-source">
+            <el-radio-group
+              v-model="mark.source"
+              :aria-label="t('settings.markSource')"
+            >
+              <el-radio-button value="custom">{{
+                t("settings.customText")
+              }}</el-radio-button>
+              <el-radio-button value="author">{{
+                t("settings.followAuthor")
+              }}</el-radio-button>
+            </el-radio-group>
+            <button
+              v-if="followAuthor"
+              type="button"
+              @click="section = 'author'"
+            >
+              {{ t("settings.author") }} ↗
+            </button>
           </div>
           <div class="mark-grid">
             <label class="mark-word"
               >{{ t("watermark.text")
               }}<el-input
+                v-if="followAuthor"
+                readonly
+                :model-value="markText"
+                :placeholder="t('settings.missingAuthor')" />
+              <el-input
+                v-else
                 clearable
                 v-model="mark.text"
                 :placeholder="t('settings.markHint')"
@@ -853,7 +973,7 @@ function close() {
         }}</el-button>
         <el-button
           type="primary"
-          :disabled="saving"
+          :disabled="saving || contentEdit?.draft.uploading"
           :loading="saving"
           @click="save"
           >{{ t("common.save") }}</el-button
@@ -937,10 +1057,17 @@ nav button[aria-pressed="true"] {
   overflow: auto;
   overscroll-behavior: contain;
 }
+.settings-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
+}
 h3 {
   font-size: var(--flow-heading);
   line-height: 22px;
-  margin: 0 0 12px;
+  margin: 0;
   font-weight: 600;
 }
 .setting-row {
@@ -1047,6 +1174,19 @@ h3 {
 .settings-footer .el-button {
   margin: 0;
 }
+.mark-source {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+.mark-source button {
+  border: none;
+  background: transparent;
+  color: var(--el-color-primary);
+  cursor: pointer;
+  font: inherit;
+}
 .mark-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -1073,7 +1213,7 @@ h3 {
   place-items: center;
   margin-bottom: 14px;
   background: #172c44 center/cover no-repeat;
-  height: 236px;
+  height: 206px;
   overflow: hidden;
   border-radius: 6px;
   border: 1px solid var(--el-border-color);

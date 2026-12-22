@@ -33,6 +33,7 @@ function restore() {
 /** Sidebar preferences belong to the browser, never to a shared drawing. */
 export function useWorkspaceSidebar() {
   const saved = restore();
+  const propertiesCollapsed = ref(saved?.propertiesCollapsed === true);
   const desktop = reactive<SidebarLayout>({
     shelf:
       saved?.shelf === null ||
@@ -100,13 +101,14 @@ export function useWorkspaceSidebar() {
     if (splitDrag) endSplit(false);
   });
 
-  watch([preferred, desktop, dragging, splitting], () => {
+  watch([preferred, desktop, propertiesCollapsed, dragging, splitting], () => {
     if (dragging.value || splitting.value) return;
     try {
       localStorage.setItem(
         storageKey,
         JSON.stringify({
           width: preferred.value,
+          propertiesCollapsed: propertiesCollapsed.value,
           ...desktop,
         }),
       );
@@ -233,6 +235,7 @@ export function useWorkspaceSidebar() {
 
   return {
     drawer,
+    propertiesCollapsed,
     shelf,
     presets,
     sidebarOpen,

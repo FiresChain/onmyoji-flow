@@ -142,26 +142,28 @@ export function projectTextGuide(
         kind === "soft" ? "建议" : kind === "fallback" ? "备选" : "";
       return [label && !value.startsWith(label) ? label + value : value];
     });
+    const remarks = notes.filter(
+      (note) => !requirements.some(({ value }) => value === note),
+    );
+    const setLabel =
+      mode === "original"
+        ? sets
+        : guideMemberField("sets", sets, mode, member.asset, rules);
     const display = {
       ...member,
       configKey: "text:" + entryId,
       name: displayName(member.asset, alias),
-      sets:
-        mode === "original"
-          ? sets
-          : guideMemberField("sets", sets, mode, member.asset, rules),
+      sets: setLabel,
+      ...(setLabel !== sets && { soulNames: sets }),
       twoPiece: twoPiece ?? "",
       metric: hidden.has("metric") ? "" : (metric ?? ""),
       mainStats:
         !hidden.has("mainStats") && main.some((value) => value !== "X")
           ? main.join("/")
           : "",
-      requirements: [
-        ...demands,
-        ...notes.filter(
-          (note) => !requirements.some(({ value }) => value === note),
-        ),
-      ].join("\n"),
+      requirements: [...demands, ...remarks].join("\n"),
+      buildRequirements: demands.join("\n"),
+      ...(remarks.length > 0 && { buildNotes: remarks.join("\n") }),
       speed: guideBuildSpeed(build),
     };
     const repeated = draft.builds.some(
@@ -196,6 +198,7 @@ export function projectTextGuide(
         {
           ...master(name || "阴阳师待定"),
           skills: hidden.has("skills") ? "" : skills.join(" + "),
+          ...(!hidden.has("skills") && { skillLabels: skills }),
         },
       ],
       scene: when,

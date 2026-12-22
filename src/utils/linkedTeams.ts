@@ -76,11 +76,19 @@ export interface LinkedMember {
   asset: TemplateAsset;
   name: string;
   skills: string;
+  skillAssets?: TemplateAsset[];
+  skillLabels?: string[];
   sets: string;
+  /** Canonical labels before a presentation rule applies a suit alias. */
+  soulNames?: string;
+  suitCounts?: TeamTemplateData["members"][number]["suitCounts"];
   twoPiece: string;
   metric: string;
   mainStats: string;
   requirements: string;
+  /** Long guides place the original build requirements and notes on separate rows. */
+  buildRequirements?: string;
+  buildNotes?: string;
   sourceTitle?: string;
   speed?: string;
   /** In-memory identity of the linked configuration, independent of display order. */
@@ -420,14 +428,17 @@ function linkedMember(
       ? value
       : guideMemberField(field, value, mode, member.main, rules);
   const sets = member.fields?.sets?.split("\n") ?? [];
+  const soulNames = sets.filter((line) => !line.endsWith("两件套")).join("\n");
+  const setLabel = format("sets", soulNames);
   return {
     asset: member.main!,
     name,
     skills: format("skills"),
-    sets: format(
-      "sets",
-      sets.filter((line) => !line.endsWith("两件套")).join("\n"),
-    ),
+    ...(member.skill.length &&
+      !rules?.hidden?.includes("skills") && { skillAssets: member.skill }),
+    sets: setLabel,
+    ...(setLabel !== soulNames && { soulNames }),
+    ...(member.suitCounts && { suitCounts: member.suitCounts }),
     twoPiece: sets.filter((line) => line.endsWith("两件套")).join("\n"),
     metric: format("metric"),
     mainStats: format("mainStats"),
@@ -562,7 +573,8 @@ function linkedGroup(
     scene: cleanTeamText(entry.scene),
     operation: cleanTeamText(entry.operation ?? display.teamDescription),
     ...(entry.matchupId ? { matchupId: entry.matchupId } : {}),
-    ...(alternatives ? { memberSlots: displaySlots, alternatives } : {}),
+    ...(row.role === "battle" ? { memberSlots: displaySlots } : {}),
+    ...(alternatives ? { alternatives } : {}),
   };
 }
 

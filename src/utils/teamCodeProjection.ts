@@ -2,6 +2,7 @@ import { getAssetDataSource } from "@/configs/assetCatalog";
 import type { AssetLibraryId } from "@/types/assets";
 import type { TeamTemplateData } from "@/types/teamTemplate";
 import type { GraphNode, RootDocument } from "@/ts/schema";
+import { effectAsset } from "./yuhunEffects";
 import { effectLabel } from "@/utils/formationDictionary";
 import {
   formatShikigamiConstraints,
@@ -202,18 +203,8 @@ const shikigamiYuhun = (
     ? member.twoPieceEffectIds
     : [];
   for (const effectId of new Set(effects)) {
-    const name = effectLabel(effectId);
-    if (!name) continue;
-    assets.push({
-      id: `team-code-two-piece-effect-${effectId}`,
-      assetId: `yuhun:team-code-two-piece-effect-${effectId}`,
-      library: "yuhun",
-      name,
-      shortName: name,
-      type: "team-code-two-piece-effect",
-      avatar: "",
-      source: "team-code",
-    });
+    const asset = effectAsset(effectId);
+    if (asset) assets.push({ ...asset, source: "team-code" });
   }
   return assets;
 };

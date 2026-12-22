@@ -30,20 +30,6 @@ describe("useToolbarDialogState", () => {
     localStorage.clear();
   });
 
-  it("showUpdateLog and showFeedbackForm keep toggle behavior", () => {
-    const context = createContext();
-
-    context.composable.showUpdateLog();
-    context.composable.showFeedbackForm();
-    expect(context.state.showUpdateLogDialog).toBe(true);
-    expect(context.state.showFeedbackFormDialog).toBe(true);
-
-    context.composable.showUpdateLog();
-    context.composable.showFeedbackForm();
-    expect(context.state.showUpdateLogDialog).toBe(false);
-    expect(context.state.showFeedbackFormDialog).toBe(false);
-  });
-
   it("opens the requested service without changing the normal settings entry", () => {
     const { state, composable } = createContext();
     composable.openAISettings("custom-sample");
@@ -54,36 +40,31 @@ describe("useToolbarDialogState", () => {
     expect(composable.aiSettingsTarget.value).toBeUndefined();
   });
 
-  it("openPreferences and applyWatermarkSettings keep open-persist-close behavior", () => {
-    const context = createContext();
+  it("restores saved watermark preferences when the editor reopens", () => {
+    const { state, composable } = createContext();
+    const saved = {
+      source: "author",
+      text: "测试水印",
+      fontSize: 40,
+      color: "rgba(1, 2, 3, 0.4)",
+      angle: 0,
+      rows: 2,
+      cols: 3,
+    };
 
-    context.composable.openPreferences();
-    expect(context.state.showPreferences).toBe(true);
+    composable.openPreferences();
+    Object.assign(composable.watermark, saved);
+    composable.applyWatermarkSettings();
 
-    context.composable.watermark.text = "测试水印";
-    context.composable.watermark.fontSize = 40;
-    context.composable.watermark.color = "rgba(1, 2, 3, 0.4)";
-    context.composable.watermark.angle = -12;
-    context.composable.watermark.rows = 2;
-    context.composable.watermark.cols = 3;
+    expect(state.showPreferences).toBe(false);
+    expect(createContext().composable.watermark).toEqual(saved);
 
-    context.composable.applyWatermarkSettings();
-
-    expect(localStorage.getItem("watermark.text")).toBe("测试水印");
-    expect(localStorage.getItem("watermark.fontSize")).toBe("40");
-    expect(localStorage.getItem("watermark.color")).toBe("rgba(1, 2, 3, 0.4)");
-    expect(localStorage.getItem("watermark.angle")).toBe("-12");
-    expect(localStorage.getItem("watermark.rows")).toBe("2");
-    expect(localStorage.getItem("watermark.cols")).toBe("3");
-    expect(context.state.showPreferences).toBe(false);
-  });
-
-  it("preserves a horizontal watermark and ignores invalid grid sizes", () => {
-    localStorage.setItem("watermark.angle", "0");
-    localStorage.setItem("watermark.rows", "1000000");
-    const { watermark } = createContext().composable;
-    expect(watermark.angle).toBe(0);
-    expect(watermark.rows).toBe(1);
+    composable.watermark.source = "custom";
+    composable.applyWatermarkSettings();
+    expect(createContext().composable.watermark).toEqual({
+      ...saved,
+      source: "custom",
+    });
   });
 
   it("watermark initialization keeps persisted values and numeric fallback behavior", () => {
@@ -91,11 +72,12 @@ describe("useToolbarDialogState", () => {
     localStorage.setItem("watermark.fontSize", "invalid");
     localStorage.setItem("watermark.color", "rgba(11, 22, 33, 0.4)");
     localStorage.setItem("watermark.angle", "-18");
-    localStorage.setItem("watermark.rows", "NaN");
+    localStorage.setItem("watermark.rows", "1000000");
     localStorage.setItem("watermark.cols", "4");
 
     const context = createContext();
 
+    expect(context.composable.watermark.source).toBe("custom");
     expect(context.composable.watermark.text).toBe("已持久化水印");
     expect(context.composable.watermark.fontSize).toBe(30);
     expect(context.composable.watermark.color).toBe("rgba(11, 22, 33, 0.4)");

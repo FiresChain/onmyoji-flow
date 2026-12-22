@@ -6,6 +6,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ComponentsPanel from "@/components/flow/ComponentsPanel.vue";
 import PropertyPanel from "@/components/flow/PropertyPanel.vue";
 import TextNodeModel from "@/components/flow/nodes/common/TextNodeModel";
+import TextPanel from "@/components/flow/panels/TextPanel.vue";
+import { applyLongTextGeometry } from "@/utils/longSectionCanvas";
+import { normalizeGraphRawDataSchema } from "@/utils/graphSchema";
 import type { GraphNode } from "@/ts/schema";
 import {
   destroyLogicFlowInstance,
@@ -116,27 +119,48 @@ describe("PropertyPanel node geometry", () => {
       props: { previewTeamTemplate: vi.fn() },
     });
     try {
-      expect(components.findAll(".component-item").length).toBeGreaterThan(0);
-      expect(components.find(".shelf-switch").exists()).toBe(false);
-      expect(components.find(".preview-design").exists()).toBe(false);
-      expect(wrapper.find(".team-field-binding").exists()).toBe(false);
-      expect(wrapper.find(".try-field").exists()).toBe(false);
-      expect(wrapper.find("text-panel-stub").exists()).toBe(true);
-      expect(
-        wrapper.get("style-panel-stub").attributes("controls"),
-      ).toBeUndefined();
-      expect(selectNode("name").properties.templateBinding).toEqual(bound);
+      expect(components.find("[aria-label][title]").exists()).toBe(true);
+      expect(components.text()).not.toContain("阵容字段");
+      expect(wrapper.findComponent(TextPanel).exists()).toBe(true);
+      expect(wrapper.text()).not.toContain("试套");
     } finally {
       components.unmount();
     }
+  });
+
+  it("正文增高时连线跟随底边锚点，另一端保持不动", () => {
+    const model = lf.getNodeModelById("name")!;
+    const edge = lf.addEdge({
+      id: "to-foot",
+      type: "line",
+      sourceNodeId: "name",
+      sourceAnchorId: "name_2",
+      targetNodeId: "picture",
+      targetAnchorId: "picture_0",
+    });
+    const point = () =>
+      model.anchors.find((a: { id: string }) => a.id === "name_2");
+    const end = { ...edge.endPoint };
+    const start = { ...edge.startPoint };
+    const live = normalizeGraphRawDataSchema(lf.getGraphRawData());
+    const next = structuredClone(live);
+    const text = next.nodes.find((n) => n.id === "name")!;
+    text.properties.style.height += 100;
+    text.y! += 50;
+    applyLongTextGeometry(lf, live, next);
+    expect(edge.startPoint.y).toBe(point().y);
+    expect(edge.startPoint.y).toBe(start.y + 100);
+    expect(edge.endPoint).toMatchObject(end);
   });
 
   it("moves the node center, resizes one axis, and refreshes live coordinates after drag and undo", async () => {
     await input("中心 X").setValue("-12.5");
     expect(selectNode("name")).toMatchObject({ x: -12.5, y: 160 });
     expect(selectNode("oval")).toMatchObject({ x: 420, y: 210 });
-    await vi.waitFor(() => expect(lf.history.undos).toHaveLength(2));
+    await vi.waitFor(() => expect(lf.history.undoAble()).toBe(true));
 
+    const recorded = vi.fn();
+    lf.on(EventType.HISTORY_CHANGE, recorded);
     await input("nodeSize.width").setValue("258");
     expect(selectNode("name")).toMatchObject({
       x: -12.5,
@@ -150,7 +174,8 @@ describe("PropertyPanel node geometry", () => {
     });
     const edge = () => lf.getGraphRawData().edges[0];
     expect(edge().startPoint).toEqual({ x: 116.5, y: 160 });
-    await vi.waitFor(() => expect(lf.history.undos).toHaveLength(3));
+    await vi.waitFor(() => expect(recorded).toHaveBeenCalled());
+    lf.off(EventType.HISTORY_CHANGE, recorded);
 
     lf.undo();
     await vi.waitFor(() =>

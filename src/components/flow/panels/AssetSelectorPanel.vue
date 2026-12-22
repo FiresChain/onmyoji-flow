@@ -9,6 +9,7 @@ import {
   resolveAssetUrlsInDataSource,
 } from "@/utils/assetUrl";
 import { deleteCustomAsset, listCustomAssets } from "@/utils/customAssets";
+import { changedSoulCaption } from "@/utils/guideInlineAssets";
 import { normalizeSelectedAssetRecord } from "@/utils/graphSchema";
 import { useSafeI18n } from "@/ts/useSafeI18n";
 import {
@@ -128,11 +129,25 @@ const handleOpenSelector = () => {
         }
       : null;
 
+    const match =
+      library === "yuhun" && node.properties.meta?.longSection === "builds"
+        ? node.id.match(/^(dojo_.+_(?:sets|twoPiece))_icon_(\d+)$/)
+        : null;
+    const label = match && lf.getNodeModelById(match[1]);
+    const caption =
+      label &&
+      changedSoulCaption(
+        label.properties.text,
+        Number(match[2]),
+        normalizedSelectedAssetRecord,
+        String(selectedItem?.name ?? ""),
+      );
     lf.setProperties(node.id, {
       ...node.properties,
       selectedAsset: normalizedSelected,
       assetLibrary: library,
     });
+    if (caption) lf.setProperties(label.id, { text: caption });
   });
 };
 </script>

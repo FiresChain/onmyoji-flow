@@ -1,5 +1,13 @@
 <script setup lang="ts">
-import { ref, watch } from "vue";
+import {
+  prefaceId,
+  footerId,
+  finishLongTextEvent,
+  emptyLongText,
+  longBodyText,
+  collapsibleLongText,
+} from "@/utils/longSectionCanvas";
+import { ref, watch, onBeforeUnmount } from "vue";
 import { QuillEditor } from "@vueup/vue-quill";
 import "@vueup/vue-quill/dist/vue-quill.snow.css";
 import { getLogicFlowInstance, useLogicFlowScope } from "@/ts/useLogicFlow";
@@ -31,6 +39,11 @@ const escapeHtml = (value: string) =>
     .replaceAll("'", "&#39;");
 
 const normalizeTextHtml = (rawText: any): string => {
+  if (
+    (props.node?.id === prefaceId || props.node?.id === footerId) &&
+    !rawText?.content
+  )
+    return "<p><br></p>";
   if (typeof rawText === "string") {
     const trimmed = rawText.trim();
     if (!trimmed) return DEFAULT_HTML;
@@ -61,12 +74,48 @@ watch(
   { immediate: true, deep: true },
 );
 
+// Quill can reuse the same editor when switching between two text nodes.
+// Track the focused model, not the node prop that may already have changed.
+let finishEditing: (() => void) | undefined;
+function beginEditing() {
+  const lf = getLogicFlowInstance(logicFlowScope);
+  const id = props.node?.id;
+  if (!id) return;
+  const model = lf?.getNodeModelById?.(id);
+  if (!lf || !model || !collapsibleLongText(id, model.properties?.meta)) return;
+  finishEditing = () => {
+    if (
+      lf.getNodeModelById(id) === model &&
+      emptyLongText(model.properties?.text)
+    ) {
+      lf.graphModel.eventCenter.emit(finishLongTextEvent, { model });
+    }
+  };
+}
+function finishLongText(event?: FocusEvent) {
+  const container = event?.currentTarget as HTMLElement | undefined;
+  if (container && container.contains(event?.relatedTarget as Node | null))
+    return;
+  const finish = finishEditing;
+  finishEditing = undefined;
+  if (finish) queueMicrotask(finish);
+}
+watch(
+  () => props.node?.id,
+  () => finishLongText(),
+);
+onBeforeUnmount(() => finishLongText());
+
 const handleContentChange = (value: string) => {
   const lf = getLogicFlowInstance(logicFlowScope);
   const node = props.node;
   if (!lf || !node) return;
 
-  const nextHtml = value?.trim() ? value : DEFAULT_HTML;
+  const nextHtml = value?.trim()
+    ? value
+    : collapsibleLongText(node.id, node.properties?.meta)
+      ? "<p><br></p>"
+      : DEFAULT_HTML;
   editorHtml.value = nextHtml;
 
   const current = normalizeTextHtml(node?.properties?.text);
@@ -79,6 +128,13 @@ const handleContentChange = (value: string) => {
       rich: true,
     },
   });
+  const model = lf.getNodeModelById?.(node.id);
+  if (
+    model?.properties?.meta?.visible === false &&
+    longBodyText(node.id, model.properties.meta) === "optional" &&
+    !emptyLongText(model.properties.text)
+  )
+    lf.graphModel.eventCenter.emit(finishLongTextEvent, { model });
 };
 </script>
 
@@ -88,6 +144,8 @@ const handleContentChange = (value: string) => {
 
     <div
       class="editor-wrapper"
+      @focusin.capture="beginEditing"
+      @focusout.capture="finishLongText"
       role="group"
       :aria-label="t('flow.text.content')"
     >

@@ -9,6 +9,14 @@ import {
 
 const template = (slots = 6) => guideProjectionTemplate(slots, "qiling");
 
+function renderedText(html: string) {
+  const template = document.createElement("template");
+  template.innerHTML = html;
+  for (const br of template.content.querySelectorAll("br"))
+    br.replaceWith("\n");
+  return template.content.textContent ?? "";
+}
+
 const formation = (): TeamTemplateData => ({
   teamName: "青行灯竞速 10s",
   teamDescription: "第一行\r\n第二行 <img src=x>\u0016",
@@ -80,19 +88,20 @@ describe("per-member guide bindings", () => {
     expect(
       portraits.map((node) => node.properties.selectedAsset?.name),
     ).toEqual(data.members.map((member) => member.main?.name));
-    const visibleText = graph.nodes
+    const html = graph.nodes
       .filter((node) => node.properties.meta?.visible !== false)
       .map((node) => node.properties.text?.content)
       .join("");
+    const visibleText = renderedText(html);
     expect(visibleText).toContain("青行灯竞速");
     expect(visibleText).toContain("10s");
-    expect(visibleText).toContain("第一行<br>第二行 &lt;img src=x&gt;");
-    expect(visibleText).not.toContain("<img");
-    expect(visibleText).toContain("言灵·星<br>符咒·灭");
-    expect(visibleText).toContain("片叶之苇<br>荒骷髅");
-    expect(visibleText).toContain("2位</span> 攻");
-    expect(visibleText).toContain("4位</span> 攻");
-    expect(visibleText).toContain("6位</span> 暴/爆伤");
+    expect(visibleText).toContain("第一行\n第二行 <img src=x>");
+    expect(html).not.toContain("<img");
+    expect(visibleText).toContain("言灵·星\n符咒·灭");
+    expect(visibleText).toContain("片叶之苇\n荒骷髅");
+    expect(visibleText).toContain("2位 攻");
+    expect(visibleText).toContain("4位 攻");
+    expect(visibleText).toContain("6位 暴/爆伤");
     expect(visibleText).toContain("攻击最高");
     expect(visibleText.match(/暴击/g)).toHaveLength(5);
     for (let slot = 1; slot < 6; slot++) {
@@ -139,7 +148,7 @@ describe("per-member guide bindings", () => {
     ).toBe(false);
   });
 
-  it("retains each description line when reducing the font size", () => {
+  it("keeps line breaks in long descriptions", () => {
     const data = formation();
     const lines = [
       "请先打开阵容助手，按导入结果核对阴阳师和首位式神。",
@@ -159,10 +168,9 @@ describe("per-member guide bindings", () => {
         !binding.decoration
       );
     });
-    expect(note?.properties.text?.content).toContain(
-      "display:block;font-size:",
+    expect(renderedText(note?.properties.text?.content ?? "")).toContain(
+      lines.join("\n"),
     );
-    expect(note?.properties.text?.content).toContain(lines.join("<br>"));
   });
 
   it("shows the full stat choices by position when the build has no sets", () => {
@@ -176,14 +184,16 @@ describe("per-member guide bindings", () => {
     const visible = graph.nodes.filter(
       (node) => node.properties.meta?.visible !== false,
     );
-    const text = visible.map((node) => node.properties.text?.content).join("");
-    expect(text).toContain("8s</span>·示例");
+    const text = renderedText(
+      visible.map((node) => node.properties.text?.content).join(""),
+    );
+    expect(text).toContain("8s·示例");
     expect(text).toContain("主属性见下");
-    expect(text).toContain("2位</span> 速");
-    expect(text).toContain("2位</span> 生/防");
-    expect(text).toContain("4位</span> 生/防/命/抗");
-    expect(text).toContain("6位</span> 生/防");
-    expect(text).toContain("6位</span> 爆伤");
+    expect(text).toContain("2位 速");
+    expect(text).toContain("2位 生/防");
+    expect(text).toContain("4位 生/防/命/抗");
+    expect(text).toContain("6位 生/防");
+    expect(text).toContain("6位 爆伤");
     expect(text).not.toContain("（生/防/命/抗）");
   });
 });

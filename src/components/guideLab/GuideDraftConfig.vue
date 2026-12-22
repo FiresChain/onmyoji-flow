@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
+import FormationEffectSelect from "@/components/templates/FormationEffectSelect.vue";
 import FormationYuhunFields, {
   type YuhunMainPosition,
   type YuhunSuitRow,
 } from "@/components/templates/FormationYuhunFields.vue";
 import FormationPanelConditions from "@/components/templates/FormationPanelConditions.vue";
+import { effectIdFor, effectLabel } from "@/utils/formationDictionary";
 import { formationStats, type FormationRange } from "@/utils/formationStats";
 import {
   formatGuideRange,
@@ -25,11 +27,14 @@ const hero = computed({
   get: () => (build.value.hero ? [build.value.hero] : []),
   set: (value: string[]) => emit("hero", value[0] ?? ""),
 });
-const suitChoices = computed(() =>
+const suitAssets = computed(() =>
   props.suits.filter(
     (item): item is Extract<DraftOption, { library: "yuhun" }> =>
-      item.library === "yuhun" && Number(item.id) > 300000,
+      item.library === "yuhun" && Number(item.id) >= 300000,
   ),
+);
+const suitChoices = computed(() =>
+  suitAssets.value.filter(({ id }) => id !== "300000"),
 );
 const suitText = (count: 2 | 4) =>
   (count === 4 ? build.value.sets : build.value.twoPiece) ?? "";
@@ -42,6 +47,9 @@ const suitSelections = computed(
       ]),
     ),
 );
+const effect = computed(() =>
+  suitSelections.value.get(2) === null ? effectIdFor(suitText(2)) : undefined,
+);
 const suitRows = computed<YuhunSuitRow[]>(() =>
   ([4, 2] as const).map((count) => {
     const selected = suitSelections.value.get(count);
@@ -50,7 +58,10 @@ const suitRows = computed<YuhunSuitRow[]>(() =>
       count,
       index: 0,
       ids,
-      legacyText: selected === null ? suitText(count) : undefined,
+      legacyText:
+        selected === null && (count === 4 || effect.value === undefined)
+          ? suitText(count)
+          : undefined,
       canAdd: (item) =>
         count === 4 ||
         [...(selected?.map(({ name }) => name) ?? []), item.name].join("或")
@@ -74,6 +85,11 @@ function setSuit({ count }: YuhunSuitRow, ids: number[]) {
   const text = labels.filter(Boolean).join("或");
   if (count === 4) build.value.sets = text;
   else build.value.twoPiece = text || null;
+}
+
+function setEffect([id]: number[]) {
+  if (effect.value === id) return;
+  build.value.twoPiece = id === undefined ? null : (effectLabel(id) ?? null);
 }
 
 function setMain(position: YuhunMainPosition, values: string[]) {
@@ -169,13 +185,19 @@ function removeRange(row: number) {
 
   <FormationYuhunFields
     :suit-rows="suitRows"
-    :suits="suitChoices"
+    :suits="suitAssets"
     :main-stats="mainStats"
     :metric="build.metric"
     @update:suits="setSuit"
     @update:main="setMain"
     @update:metric-text="build.metric = $event || null"
   >
+    <template #after-suits>
+      <FormationEffectSelect
+        :model-value="effect === undefined ? [] : [effect]"
+        @update:model-value="setEffect"
+      />
+    </template>
     <template #after-metric>
       <FormationPanelConditions
         :floor="conditions.floor?.value"

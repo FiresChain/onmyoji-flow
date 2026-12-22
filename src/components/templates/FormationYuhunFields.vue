@@ -45,6 +45,10 @@ const metricOption = computed(() => {
   return metricIdFor(props.metric) ?? -1;
 });
 
+const looseSuit = computed(() => props.suits.find(({ id }) => id === "300000"));
+const selectableSuits = computed(() =>
+  props.suits.filter(({ id }) => id !== "300000"),
+);
 const allowFourPiece = (item: DisplayAssetRecord) =>
   item.library === "yuhun" && item.type !== "PVE";
 const statValues = (position: YuhunMainPosition) =>
@@ -94,7 +98,7 @@ function chooseMetric(event: Event) {
         :key="`${row.count}-${row.index}`"
         :model-value="row.ids"
         library="yuhun"
-        :items="suits"
+        :items="selectableSuits"
         :can-add="
           (item) =>
             (row.count === 2 || allowFourPiece(item)) &&
@@ -103,7 +107,8 @@ function chooseMetric(event: Event) {
         :label="(row.count === 4 ? '四件套' : '两件套') + '（多选为任选）'"
         :text-label="row.count === 4 ? '四件套' : '两件套'"
         :action="row.count === 4 ? '选择四件套' : '选择两件套'"
-        placeholder="不限套装"
+        :placeholder="row.count === 4 ? (looseSuit?.name ?? '散件') : undefined"
+        :placeholder-avatar="row.count === 4 ? looseSuit?.avatar : undefined"
         :legacy-text="row.legacyText"
         @update:model-value="emit('update:suits', row, $event)"
       />

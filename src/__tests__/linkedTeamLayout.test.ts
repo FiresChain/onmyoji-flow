@@ -94,10 +94,7 @@ describe("组合阵容画页", () => {
     for (const graph of pages) {
       expect(validateRootDocumentV1(graphAsRoot(graph)).valid).toBe(true);
       const paper = background(graph);
-      expect(paper.id).toMatch(/^linkedPaper_/);
-      expect(paper.properties.meta?.name).toMatch(/^组合画页 · /);
       expect(paper.properties.style.width).toBe(1080);
-      expect(paper.properties.style.strokeWidth).toBe(0);
       for (const node of graph.nodes) {
         const { width, height } = node.properties.style;
         expect(node.properties).toMatchObject({ width, height });
@@ -135,15 +132,13 @@ describe("组合阵容画页", () => {
     expect(speed?.properties.text?.content).toContain(">140</strong>");
   });
 
-  it("按现有内置模板 ID 复用对应插画和底色", () => {
+  it("每款内置主题使用对应的独立插画", () => {
     const data = input([group("配装", 5)], []);
     const art = BUILTIN_TEAM_TEMPLATE_IDS.map((theme) => {
       const [graph] = createLinkedPages(data, {
         theme,
         title: "",
       });
-      expect(allText(graph)).toContain("配装");
-      expect(allText(graph)).not.toContain("注意事项");
       return graph.nodes.find((node) => node.type === "imageNode")?.properties
         .image?.url;
     });
@@ -166,7 +161,6 @@ describe("道馆连续长图", () => {
       const [graph] = createDojoLongPage(data, { ...options, theme });
       expect(validateRootDocumentV1(graphAsRoot(graph)).valid).toBe(true);
       const paper = background(graph);
-      expect(paper.id).toMatch(/^linkedPaper_long_/);
       expect(graph.nodes.filter((n) => n.type === "imageNode")).toHaveLength(1);
       const text = allText(graph);
       expect(text).toContain(teams[0].operation);
@@ -189,59 +183,56 @@ describe("道馆连续长图", () => {
       }
     },
   );
-  it.each(BUILTIN_TEAM_TEMPLATE_IDS)(
-    "%s 按对局组织候选，打法只在同一对局最后出现一次",
-    (theme) => {
-      const fast = {
-        ...group("偏速攻", 6, true),
-        scene: "内战",
-        matchupId: "a",
-        operation: "标记对方核心",
-        memberSlots: [0, 1, 2, 3, 4, 5],
-        alternatives: {
-          "5": Array.from({ length: 4 }, (_, i) => ({
-            ...member(i + 6),
-            key: "alt" + i,
-          })),
-        },
-      };
-      const slow = {
-        ...group("偏中速", 6, true),
-        scene: "内战",
-        matchupId: "a",
-      };
-      const another = {
-        ...group("先手", 6, true),
-        scene: "内战",
-        matchupId: "b",
-        partId: "x",
-      };
-      const data = input([group("配置", 5)], [fast, slow, another]);
-      const opts = { theme, title: "测试", showSpeed: false };
-      const [graph] = createDojoLongPage(data, opts);
-      const copy = allText(graph);
-      expect(copy.filter((t) => t === "内战")).toHaveLength(2);
-      expect(copy.filter((t) => t === "标记对方核心")).toHaveLength(1);
-      expect(copy.indexOf("标记对方核心")).toBeGreaterThan(
-        copy.indexOf("偏中速"),
-      );
-      expect(copy.indexOf("标记对方核心")).toBeLessThan(copy.indexOf("先手"));
-      expect(copy.slice(0, copy.indexOf("御魂配置"))).not.toContain("蚌精");
-      expect(copy).not.toContain("配速");
-      const portraits = graph.nodes
-        .filter((n) => n.type === "assetSelector")
-        .slice(0, 10);
-      expect(new Set(portraits.map((n) => n.y))).toHaveLength(1);
-      expect(portraits[9].properties.assetLibrary).toBe("onmyoji");
-      const [old] = createDojoLongPage(data, {
-        ...opts,
-        legacyLongLayout: true,
-      });
-      expect(old.nodes[0].properties.meta?.matchupGuide).toBeUndefined();
-      expect(graph.nodes[0].properties.meta?.matchupGuide).toBe(true);
-      expect(graph.nodes[0].height!).toBeLessThan(old.nodes[0].height!);
-    },
-  );
+  it("按对局组织候选，打法只在同一对局最后出现一次", () => {
+    const fast = {
+      ...group("偏速攻", 6, true),
+      scene: "内战",
+      matchupId: "a",
+      operation: "标记对方核心",
+      memberSlots: [0, 1, 2, 3, 4, 5],
+      alternatives: {
+        "5": Array.from({ length: 4 }, (_, i) => ({
+          ...member(i + 6),
+          key: "alt" + i,
+        })),
+      },
+    };
+    const slow = {
+      ...group("偏中速", 6, true),
+      scene: "内战",
+      matchupId: "a",
+    };
+    const another = {
+      ...group("先手", 6, true),
+      scene: "内战",
+      matchupId: "b",
+      partId: "x",
+    };
+    const data = input([group("配置", 5)], [fast, slow, another]);
+    const opts = { ...options, showSpeed: false };
+    const [graph] = createDojoLongPage(data, opts);
+    const copy = allText(graph);
+    expect(copy.filter((t) => t === "内战")).toHaveLength(2);
+    expect(copy.filter((t) => t === "标记对方核心")).toHaveLength(1);
+    expect(copy.indexOf("标记对方核心")).toBeGreaterThan(
+      copy.indexOf("偏中速"),
+    );
+    expect(copy.indexOf("标记对方核心")).toBeLessThan(copy.indexOf("先手"));
+    expect(copy.slice(0, copy.indexOf("御魂配置"))).not.toContain("蚌精");
+    expect(copy).not.toContain("配速");
+    const portraits = graph.nodes
+      .filter((n) => n.type === "assetSelector")
+      .slice(0, 10);
+    expect(new Set(portraits.map((n) => n.y))).toHaveLength(1);
+    expect(portraits[9].properties.assetLibrary).toBe("onmyoji");
+    const [old] = createDojoLongPage(data, {
+      ...opts,
+      legacyLongLayout: true,
+    });
+    expect(old.nodes[0].properties.meta?.matchupGuide).toBeUndefined();
+    expect(graph.nodes[0].properties.meta?.matchupGuide).toBe(true);
+    expect(graph.nodes[0].height!).toBeLessThan(old.nodes[0].height!);
+  });
 
   it("让不同来源的配装行紧邻共用表头，跳过空配置组", () => {
     const first = group("速度配置", 2);

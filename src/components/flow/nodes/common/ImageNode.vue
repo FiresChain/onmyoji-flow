@@ -3,10 +3,13 @@ import { computed, ref } from "vue";
 import { IMAGE_EFFECTS, type ImageEffect } from "@/ts/schema";
 import { useNodeAppearance } from "@/ts/useNodeAppearance";
 import { useSafeI18n } from "@/ts/useSafeI18n";
+import { authorAvatarId, coverImageId } from "@/utils/longSectionCanvas";
 import ImageAtmosphere from "./ImageAtmosphere.vue";
 
 type FitMode = "contain" | "cover" | "fill";
 
+const isLongCover = ref(false);
+const isAuthorAvatar = ref(false);
 const isTeamQr = ref(false);
 const imageUrl = ref("");
 const fit = ref<FitMode>("contain");
@@ -14,7 +17,9 @@ const effect = ref<ImageEffect>();
 const { t } = useSafeI18n();
 
 const { containerStyle } = useNodeAppearance({
-  onPropsChange(props) {
+  onPropsChange(props, node) {
+    isLongCover.value = node?.id === coverImageId;
+    isAuthorAvatar.value = node?.id === authorAvatarId;
     isTeamQr.value = props.templateBinding?.kind === "teamQr";
     imageUrl.value = props.image?.url ?? props.url ?? "";
     fit.value = props.image?.fit ?? props.fit ?? "contain";
@@ -39,7 +44,12 @@ const imageStyle = computed(() =>
 <template>
   <div
     class="image-node"
-    :class="{ 'team-qr': isTeamQr, 'illustrated-image': effect }"
+    :class="{
+      'long-cover': isLongCover,
+      'author-avatar': isAuthorAvatar,
+      'team-qr': isTeamQr,
+      'illustrated-image': effect,
+    }"
     :style="imageStyle"
   >
     <div class="image-wrapper">
@@ -67,6 +77,13 @@ const imageStyle = computed(() =>
 </template>
 
 <style scoped>
+/* The registry wrapper otherwise follows the image’s intrinsic aspect ratio. */
+:global(
+  .custom-vue-node-content:has(> .image-node:is(.long-cover, .author-avatar))
+) {
+  height: 100%;
+}
+
 .image-node {
   width: 100%;
   height: 100%;

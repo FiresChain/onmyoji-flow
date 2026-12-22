@@ -1,3 +1,4 @@
+import { guideHeightLimit, guideNodeLimit } from "@/types/dojo";
 import { kai, serif } from "@/configs/originals/card";
 import type { GraphDocument } from "@/ts/schema";
 import { linkedTeamTheme } from "../linkedTeamArt";
@@ -32,8 +33,6 @@ const statLabels = new Map([
   ["暴击伤害", "暴伤"],
 ]);
 const number = (n: number) => String(n + 1).padStart(2, "0");
-const maxHeight = 14000;
-const maxNodes = 1300;
 function tooLong(): never {
   throw new RangeError("攻略内容过长，请拆成多张画布后生成。");
 }
@@ -170,7 +169,7 @@ export function buildGuideGraph(
   let entryId: string | undefined;
   let part = "cover";
   const page = linkedPage({ ...theme, paper }, owner, ({ node, key }) => {
-    if (++count > maxNodes) tooLong();
+    if (++count > guideNodeLimit) tooLong();
     if (project) {
       node.id = `guide_${entryId ?? project.id}_${part}_${key}`;
       node.properties.meta = {
@@ -204,7 +203,7 @@ export function buildGuideGraph(
   const title = draft.title.trim() || "斗技攻略";
   let y = 0;
   function check() {
-    if (y + 58 > maxHeight || !Number.isFinite(y)) tooLong();
+    if (y + 58 > guideHeightLimit || !Number.isFinite(y)) tooLong();
   }
   function text(
     key: string,

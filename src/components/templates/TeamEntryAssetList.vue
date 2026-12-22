@@ -13,6 +13,7 @@ const props = defineProps<{
   label: string;
   action: string;
   placeholder?: string;
+  placeholderAvatar?: string;
   getId?: (item: DisplayAssetRecord) => number;
   canAdd?: (item: DisplayAssetRecord) => boolean;
   legacyText?: string;
@@ -90,6 +91,12 @@ function hideBrokenImage(event: Event) {
       </div>
     </div>
     <div v-if="legacyText" class="entry-asset-chip">
+      <img
+        v-if="placeholderAvatar && legacyText.trim() === placeholder"
+        :src="String(resolveAssetUrl(placeholderAvatar))"
+        alt=""
+        @error="hideBrokenImage"
+      />
       <span>{{ legacyText }}</span>
       <button
         class="entry-asset-remove"
@@ -120,9 +127,17 @@ function hideBrokenImage(event: Event) {
         </button>
       </li>
     </ul>
-    <span v-else-if="placeholder" class="entry-assets-empty">{{
-      placeholder
-    }}</span>
+    <div v-else-if="placeholder" class="entry-assets-list">
+      <span class="entry-asset-chip">
+        <img
+          v-if="placeholderAvatar"
+          :src="String(resolveAssetUrl(placeholderAvatar))"
+          alt=""
+          @error="hideBrokenImage"
+        />
+        <span>{{ placeholder }}</span>
+      </span>
+    </div>
     <FormationAssetPicker
       v-if="open"
       :library="library"
@@ -194,8 +209,5 @@ function hideBrokenImage(event: Event) {
 }
 .entry-asset-remove:focus-visible {
   outline: 2px solid var(--el-color-primary);
-}
-.entry-assets-empty {
-  color: var(--el-text-color-secondary);
 }
 </style>

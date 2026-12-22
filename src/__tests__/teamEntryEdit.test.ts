@@ -6,7 +6,7 @@ import {
   mount,
 } from "@vue/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { nextTick, reactive, ref, toRaw } from "vue";
+import { nextTick, reactive, ref } from "vue";
 import FormationAssetPicker from "@/components/common/FormationAssetPicker.vue";
 import TeamEntryConfig from "@/components/templates/TeamEntryConfig.vue";
 import TeamEntryEditor from "@/components/templates/TeamEntryEditor.vue";
@@ -38,6 +38,7 @@ vi.mock("@/configs/assetCatalog", () => ({
         { id: "11:1103", onmyojiId: "11", skillId: "1103", name: "通灵·疾风" },
       ],
       yuhun: [
+        { id: "300000", name: "散件", type: "attack" },
         { id: "300030", name: "破势", type: "攻击加成" },
         { id: "300086", name: "隐念", type: "攻击加成" },
         { id: "300090", name: "首领御魂", type: "PVE" },
@@ -220,7 +221,6 @@ describe("工作区阵容编辑", () => {
     );
     await dialog.get('[data-slot="team"]').trigger("click");
     await dialog.get('input[aria-label="阵容标题"]').setValue("新标题");
-    expect(dialog.find('textarea[aria-label="阵容说明"]').exists()).toBe(true);
     await apply();
     const [[saved]] = wrapper.emitted<[DojoEntry]>("apply")!;
     expect(saved).toMatchObject({
@@ -228,7 +228,7 @@ describe("工作区阵容编辑", () => {
       qrModules: 41,
     });
     expect(saved.edited).toBeUndefined();
-    expect(toRaw(saved.source)).toBe(entry.source);
+    expect(saved.source).toEqual(entry.source);
   });
 
   it("切换指定式神后即时更新头像，并应用新的阵容数据", async () => {
@@ -371,7 +371,7 @@ describe("工作区阵容编辑", () => {
     const source = reactive(createTeamEntryDraft(makeEntry()).source);
     document.body.append(host);
     const wrapper = mount(TeamEntryConfig, {
-      props: { source, slot: 1 },
+      props: { source, slot: 2 },
       attachTo: host,
       global: {
         plugins: [ElementPlus],
@@ -380,10 +380,25 @@ describe("工作区阵容编辑", () => {
     });
     try {
       const inside = new DOMWrapper(host);
+      const four = inside.get('[aria-label="四件套（多选为任选）"]');
+      expect(four.text()).toContain("散件");
+      expect(four.get("img").attributes("src")).toContain("300000.png");
+      const two = inside.get('[aria-label="两件套（多选为任选）"]');
+      expect(two.find("img").exists()).toBe(false);
       await wrapper.get('input[aria-label="两件套属性"]').trigger("click");
-      await vi.waitFor(() => {
-        expect(inside.get('[role="listbox"]').text()).toContain("效果抵抗");
+      const attack = await vi.waitFor(() => {
+        const list = inside.get('[role="listbox"]');
+        expect(list.findAll("img")).toHaveLength(7);
+        return list.findAll('[role="option"]').find((option) => {
+          return option.text() === "攻击加成";
+        })!;
       });
+      await attack.trigger("click");
+      expect(source.formation.members[2].twoPieceEffectIds).toEqual([0]);
+      expect(source.formation.members[2].yuhunSetGroups).toEqual([]);
+      expect(entryTarget(source, 2)?.suitRequirements).toEqual([
+        { count: 2, effectId: 0, name: "攻击加成" },
+      ]);
       const rangeButton = wrapper
         .findAll("button")
         .find((button) => button.text() === "添加属性范围")!;

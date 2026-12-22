@@ -36,6 +36,25 @@ import {
   reorderGuideEntry,
 } from "@/utils/guideLab/guideProject";
 import { restoreCanvasTransform } from "./useToolbarCanvasRefresh";
+import { useWorkspaceHistory } from "./useWorkspaceHistory";
+import { useLongContent } from "./useLongContent";
+import {
+  currentLongContent,
+  selectLongContent,
+  placeLongContent,
+} from "@/utils/longContent";
+import { useLongSheetEdits } from "./useLongSheetEdits";
+import {
+  longSectionTarget,
+  applyLongTextGeometry,
+  beforeLongResize,
+  changedLongSources,
+  emptyLongText,
+  prefaceId,
+  measureSectionEvent,
+  type SectionTarget,
+} from "@/utils/longSectionCanvas";
+import { refreshResizedAnchors } from "@/utils/nodeGeometry";
 import { mergeDojoGraph } from "@/utils/dojoMerge";
 import { createDojoSources } from "@/utils/dojoSources";
 import {
@@ -107,9 +126,11 @@ function projectGraph(
   project: DojoProject,
   images: ReadonlyMap<string, string>,
   live?: GraphDocument,
+  retainedCaptions?: ReadonlySet<string>,
 ): GraphDocument {
   if (!hasProjectContent(project)) return emptyGraph();
-  // The old drawing is the three-way merge baseline, never a second output mode.
+  // The saved layout is the merge baseline. Inline geometry changes use it on
+  // both sides so they never migrate half of an old drawing.
   if (
     live &&
     project.guide &&
@@ -119,22 +140,35 @@ function projectGraph(
   ) {
     const old = buildGuideProjectGraph(guideMergeBaseline(project.guide));
     if (!project.entries.length) return old;
-    const codes = projectGraph({ ...project, guide: undefined }, images, live);
+    const codes = projectGraph(
+      { ...project, guide: undefined },
+      images,
+      live,
+      retainedCaptions,
+    );
     return {
       nodes: [...old.nodes, ...codes.nodes],
       edges: [...old.edges, ...codes.edges],
     };
   }
+  const paper = live?.nodes.find((n) =>
+    n.id.startsWith("linkedPaper_long_dojo_"),
+  );
+  const paperMeta = paper?.properties.meta;
+  const savedRows =
+    paperMeta?.buildRowLayout ??
+    (paperMeta?.centeredBuilds ? "centered" : "stacked");
   const graph =
     project.layout === "dojo"
       ? buildDojoGraph(project, images, {
-          legacyLongLayout:
-            !!live &&
-            live.nodes.some(
-              (n) =>
-                n.id.startsWith("linkedPaper_long_dojo_") &&
-                !n.properties.meta?.matchupGuide,
-            ),
+          retainedCaptions,
+          legacyBuildRows:
+            project.longEdition === "article" &&
+            paper &&
+            savedRows !== "inline-souls"
+              ? savedRows
+              : undefined,
+          legacyLongLayout: !!paper && !paper.properties.meta?.matchupGuide,
           legacyConfigPages: !!live && hasLegacyConfigPages(project, live),
           legacyDetails: !!live && hasLegacyGuideDetails(live),
           legacyGuidePreface: !!live && hasLegacyGuidePreface(live),
@@ -335,6 +369,24 @@ export function useDojoWorkspace({
     lf.clearSelectElements();
     focusImportedCards(lf, box);
   }
+  function locateSection(section: SectionTarget) {
+    const lf = instance();
+    if (!lf || project.value.dojoLayout !== "long") return;
+    const target = longSectionTarget(
+      lf.getGraphRawData().nodes as GraphNode[],
+      section,
+    );
+    if (!target) {
+      showMessage("info", "当前画布没有可定位的区块");
+      return;
+    }
+    lf.clearSelectElements();
+    lf.selectElementById(target.id, false, false);
+    focusImportedCards(lf, target.box);
+    lf.graphModel?.eventCenter?.emit(measureSectionEvent, { id: target.id });
+    store.updateTab();
+    return target.id;
+  }
   function cancel() {
     pending?.abort();
     pending = undefined;
@@ -357,7 +409,9 @@ export function useDojoWorkspace({
     },
     { flush: "sync" },
   );
-  onMounted(() => instance()?.on("node:click", clicked));
+  onMounted(() => {
+    instance()?.on("node:click", clicked);
+  });
   onBeforeUnmount(() => {
     cancel();
     instance()?.off("node:click", clicked);
@@ -377,11 +431,27 @@ export function useDojoWorkspace({
       if (store.activeFileId === id) locate(entryId);
     }
   }
+  const content = useLongContent(
+    () =>
+      currentLongContent(
+        project.value,
+        current.value ? snapshot(current.value) : emptyGraph(),
+      ),
+    (items) => {
+      if (busy.value || project.value.dojoLayout !== "long")
+        throw new Error("请在长图中使用常用内容");
+      commit(items.reduce(selectLongContent, project.value));
+    },
+    () =>
+      project.value.layout === "dojo" && project.value.dojoLayout === "long"
+        ? current.value?.id
+        : undefined,
+  );
   function create(dojo: boolean) {
     store.addGraphTab(
       emptyGraph(),
       undefined,
-      dojo ? emptyDojo() : emptyRegular(),
+      dojo ? content.newProject(emptyDojo()) : emptyRegular(),
     );
     showTree();
   }
@@ -413,17 +483,26 @@ export function useDojoWorkspace({
     next: DojoProject,
     options: {
       moving?: boolean;
+      keepDrawing?: boolean;
+      resize?: { id: string; y?: number };
       previousImages?: ReadonlyMap<string, string>;
     } = {},
   ) {
     const live = snapshot(file);
     const previous = workspaceProject(file.teamOutput);
+    const retainedCaptions = new Set(
+      live.nodes.flatMap((n) => {
+        const id = n.properties.meta?.dojoEntryId;
+        return id && n.id.endsWith("_qrCaption") ? [id] : [];
+      }),
+    );
     // Compare edits against the grouped layout when loading an older long image.
     const previousGraph = previous
       ? projectGraph(
           previous,
           options.previousImages ?? sources.urls(previous, live),
           live,
+          retainedCaptions,
         )
       : emptyGraph();
     if (!hasProjectContent(previous) && !next.origin) {
@@ -455,10 +534,65 @@ export function useDojoWorkspace({
       throw new Error(
         "部分原码未随画布保存，请重新导入对应的原图来恢复二维码。",
       );
-    const output = teamOutputFor(next, file.teamOutput);
+    // Older long sheets had a visible notice but no preface switch. Preserve
+    // it as a hidden, editable preface on the first explicit layout change.
+    const notice =
+      !options.keepDrawing &&
+      next.dojoLayout === "long" &&
+      !live.nodes.some((n) => n.id === prefaceId)
+        ? live.nodes.find((n) => n.id === "dojo_long_page_noticeText")
+        : undefined;
+    if (notice && !emptyLongText(notice.properties.text)) {
+      next = {
+        ...next,
+        longSections: { preface: false, ...next.longSections },
+        prefaceHeight: next.prefaceHeight ?? notice.properties.style.height,
+      };
+    }
+    // A new blank tab owns a copy of its defaults. Once rendered, the
+    // generated image and text nodes become the only source for that copy.
+    const pendingContent =
+      next.dojoLayout === "long" && hasProjectContent(next)
+        ? next.pendingLongContent
+        : undefined;
+    if (pendingContent) {
+      next = { ...next };
+      delete next.pendingLongContent;
+    }
+    let output = teamOutputFor(next, file.teamOutput);
     next = workspaceProject(output);
-    const proposal = projectGraph(next, images);
-    const graph = mergeDojoGraph(previousGraph, live, proposal);
+    const drawing = options.keepDrawing ? live : undefined;
+    let proposal = projectGraph(next, images, drawing, retainedCaptions);
+    const reset =
+      next.dojoLayout === "long" &&
+      previous?.longBodyHeights &&
+      next.longBodyHeights
+        ? changedLongSources(
+            previousGraph,
+            live,
+            proposal,
+            next.longBodyHeights,
+          )
+        : undefined;
+    if (reset?.size) {
+      const heights = { ...next.longBodyHeights };
+      for (const id of reset) delete heights[id];
+      output = teamOutputFor(
+        { ...next, longBodyHeights: heights },
+        file.teamOutput,
+      );
+      next = workspaceProject(output);
+      proposal = projectGraph(next, images, drawing, retainedCaptions);
+    }
+    const edited = options.resize
+      ? beforeLongResize(previousGraph, live, options.resize)
+      : live;
+    const graph = mergeDojoGraph(previousGraph, edited, proposal, reset);
+    if (notice?.properties.text) {
+      const preface = graph.nodes.find((n) => n.id === prefaceId);
+      if (preface) preface.properties.text = { ...notice.properties.text };
+    }
+    if (pendingContent) placeLongContent(graph, pendingContent, next.theme);
     validateGraph(graph);
     return { file, previous, live, next, output, graph, missingQr };
   }
@@ -475,12 +609,14 @@ export function useDojoWorkspace({
     live: GraphDocument,
     graph: GraphDocument,
     refocus = false,
+    updateAnchors = false,
   ) {
     const lf = instance();
     if (!lf || file !== current.value) throw new Error("目标画布已切换");
     const transform = lf.getTransform();
     try {
       renderWithLayers(lf, graph);
+      if (updateAnchors) refreshResizedAnchors(lf, live, graph);
     } catch (error) {
       renderWithLayers(lf, live);
       restoreCanvasTransform(lf, transform);
@@ -489,9 +625,49 @@ export function useDojoWorkspace({
     if (!refocus) restoreCanvasTransform(lf, transform);
   }
 
-  function applyLayout(layout: Layout, focus?: string, departure?: Layout) {
+  const history = useWorkspaceHistory({
+    instance,
+    snapshot,
+    current: () => current.value,
+    blocked: () => busy.value || sheetEdits.dragging(),
+    report,
+    restore(file, live, frame) {
+      sheetEdits.cancel();
+      instance()?.clearSelectElements();
+      renderUpdate(file, live, frame.graph);
+      file.teamOutput = frame.output;
+      store.restoreAutomaticName(file, frame.title);
+      store.updateTab(file.id);
+      const items =
+        roots.value.find((root) => root.id === file.id)?.entries ?? [];
+      if (!items.some((item) => item.id === selected.value))
+        choose(items[0]?.id ?? "");
+      readLayers();
+    },
+  });
+  const sheetEdits = useLongSheetEdits<Layout>({
+    current,
+    project,
+    instance,
+    report,
+    save: store.updateTab,
+    prepare: (file, next, resize) =>
+      prepareLayout(file, next, { keepDrawing: true, resize }),
+    updateLongGeometry,
+    remove: (layout) => applyLayout(layout, undefined, { fromDeletion: true }),
+    record: (replace = false) => history.record(undefined, replace),
+  });
+  function applyLayout(
+    layout: Layout,
+    focus?: string,
+    {
+      departure,
+      fromDeletion,
+    }: { departure?: Layout; fromDeletion?: boolean } = {},
+  ) {
     const { file, previous, live, next, graph } = layout;
-    renderUpdate(file, live, graph, !!focus);
+    if (!fromDeletion && !departure) history.record(live);
+    renderUpdate(file, live, graph, !!focus, next.dojoLayout === "long");
     // Publish the two validated layouts only after rendering has succeeded.
     if (departure) {
       departure.file.teamOutput = markRaw(departure.output);
@@ -519,6 +695,9 @@ export function useDojoWorkspace({
     } else choose(items[0]?.id ?? "");
     store.updateTab(file.id);
     readLayers();
+    if (departure) history.moved(departure.file, file);
+    else history.record();
+    sheetEdits.remeasureAfterLayout(layout);
   }
   function commit(next: DojoProject, focus?: string) {
     const file = current.value;
@@ -529,9 +708,24 @@ export function useDojoWorkspace({
     ) {
       file.teamOutput = markRaw(teamOutputFor(next));
       store.updateTab(file.id);
+      history.record();
       return;
     }
     applyLayout(prepareLayout(file, next), focus);
+  }
+
+  function updateLongGeometry(layout: Layout) {
+    const lf = instance();
+    const { file, live, graph } = layout;
+    if (!lf || current.value !== file) return;
+    try {
+      applyLongTextGeometry(lf, live, graph);
+    } catch (e) {
+      renderUpdate(file, live, live);
+      throw e;
+    }
+    file.teamOutput = markRaw(layout.output);
+    store.updateTab(file.id);
   }
 
   function saveDojo(previous: DojoProject, next: DojoProject) {
@@ -699,7 +893,7 @@ export function useDojoWorkspace({
           return;
       }
       pasteNew.value = false;
-      applyLayout(arrival, plan.moving.id, departure);
+      applyLayout(arrival, plan.moving.id, { departure });
       if (arrival.missingQr)
         showMessage(
           "info",
@@ -884,21 +1078,24 @@ export function useDojoWorkspace({
         return;
       }
     }
+    const switched: DojoProject = {
+      ...(prior ?? emptyDojo()),
+      pendingLongContent: undefined,
+      layout: toDojo ? "dojo" : "portrait",
+      dojoLayout: toDojo ? "long" : undefined,
+      theme: prior?.theme || (toDojo ? "builtin-sakura" : "builtin-moon"),
+      entries: [],
+      guide: undefined,
+      order: undefined,
+      origin: undefined,
+    };
     file.teamOutput = markRaw(
-      teamOutputFor({
-        ...(prior ?? emptyDojo()),
-        layout: toDojo ? "dojo" : "portrait",
-        dojoLayout: toDojo ? "long" : undefined,
-        theme: prior?.theme || (toDojo ? "builtin-sakura" : "builtin-moon"),
-        entries: [],
-        guide: undefined,
-        order: undefined,
-        origin: undefined,
-      }),
+      teamOutputFor(toDojo ? content.newProject(switched) : switched),
     );
     selectionByFile.delete(id);
     choose("");
     store.updateTab(id);
+    history.record();
     readLayers();
   }
   async function deleteRoot(id: string) {
@@ -928,7 +1125,7 @@ export function useDojoWorkspace({
     store.removeTab(id);
     selectionByFile.delete(id);
   }
-  function applyTemplate(template: TeamTemplate) {
+  function applyTemplate(template: TeamTemplate, fromPreset = false) {
     const builtin = isOriginalDesign(template.id);
     const defaults = emptyRegular();
     const customTemplate = builtin ? undefined : template;
@@ -944,7 +1141,9 @@ export function useDojoWorkspace({
     };
     if (
       project.value.layout === "dojo" ||
-      (!current.value?.teamOutput && graphOf(current.value).nodes.length)
+      (!fromPreset &&
+        !current.value?.teamOutput &&
+        graphOf(current.value).nodes.length)
     )
       store.addGraphTab(emptyGraph(), template.name, {
         ...defaults,
@@ -956,7 +1155,7 @@ export function useDojoWorkspace({
         (p) => Object.assign(p, settings),
         selected.value,
       );
-    showTree();
+    if (!fromPreset) showTree();
   }
   async function intake(
     inputs: DojoInput[],
@@ -1220,6 +1419,9 @@ export function useDojoWorkspace({
   }
   return {
     roots,
+    content,
+    history,
+    textOverflows: sheetEdits.overflows,
     selected,
     busy,
     progress,
@@ -1250,11 +1452,17 @@ export function useDojoWorkspace({
     remove,
     role,
     cancel,
+    locateSection,
     configure: (patch: Partial<DojoProject>) =>
       change(
         store.activeFileId,
         (p) => Object.assign(p, patch),
-        selected.value || undefined,
+        project.value.layout === "dojo" &&
+          project.value.dojoLayout === "long" &&
+          !patch.dojoLayout &&
+          !patch.theme
+          ? undefined
+          : selected.value || undefined,
       ),
   };
 }

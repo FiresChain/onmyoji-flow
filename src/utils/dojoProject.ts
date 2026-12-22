@@ -1,5 +1,13 @@
 import type { DojoEntry, DojoProject, DojoInput } from "@/types/dojo";
 import {
+  guideHeightLimit,
+  guideNodeLimit,
+  longDetailKeys,
+  longDisplayDefaults,
+  longSectionKeys,
+  longTextKeys,
+} from "@/types/dojo";
+import {
   restoreGuideProject,
   type GuideProject,
 } from "./guideLab/guideProject";
@@ -193,6 +201,63 @@ export function restoreDojo(input: unknown): DojoProject | undefined {
   try {
     const layout = p.layout ?? "dojo";
     if (!["portrait", "cover", "dojo"].includes(layout)) return;
+    const pending = layout === "dojo" ? p.pendingLongContent : undefined;
+    const author = pending?.author;
+    const pendingLongContent = {
+      ...(typeof pending?.cover === "string" &&
+        pending.cover && { cover: pending.cover }),
+      ...(author &&
+        typeof author.name === "string" &&
+        typeof author.bio === "string" &&
+        typeof author.avatar === "string" && {
+          author: { name: author.name, bio: author.bio, avatar: author.avatar },
+        }),
+    };
+    const sections =
+      layout === "dojo"
+        ? longSectionKeys.filter(
+            (key) => typeof p.longSections?.[key] === "boolean",
+          )
+        : [];
+    const details =
+      layout === "dojo"
+        ? longDetailKeys.filter(
+            (key) => typeof p.longDetails?.[key] === "boolean",
+          )
+        : [];
+    const display = Object.keys(longDisplayDefaults).flatMap((key) => {
+      const mode = p.longDisplay?.[key as keyof typeof longDisplayDefaults];
+      return mode === "both" || mode === "icons" || mode === "text"
+        ? [[key, mode]]
+        : [];
+    });
+    const bodyHeights =
+      layout === "dojo" &&
+      p.longBodyHeights &&
+      typeof p.longBodyHeights === "object"
+        ? Object.entries(p.longBodyHeights)
+            .filter(
+              ([id, h]) =>
+                id.length <= 2048 &&
+                /^dojo_[\w%.-]+$/.test(id) &&
+                Number.isFinite(h) &&
+                h >= 0 &&
+                h <= guideHeightLimit,
+            )
+            .slice(0, guideNodeLimit)
+        : [];
+    const heights =
+      layout === "dojo"
+        ? longTextKeys.flatMap((key) => {
+            const height = p.longTextHeights?.[key];
+            return typeof height === "number" &&
+              Number.isFinite(height) &&
+              height > 0 &&
+              height <= guideHeightLimit
+              ? [[key, Math.ceil(height)]]
+              : [];
+          })
+        : [];
     const guide = layout === "dojo" ? restoreGuideProject(p.guide) : undefined;
     const ids = new Set<string>(
       guide
@@ -257,6 +322,31 @@ export function restoreDojo(input: unknown): DojoProject | undefined {
       showNames: p.showNames !== false,
       showSpeed: p.showSpeed !== false,
       showQr: p.showQr === true,
+      ...(Object.keys(pendingLongContent).length && { pendingLongContent }),
+      ...(layout === "dojo" &&
+        p.longEdition === "article" && { longEdition: "article" as const }),
+      ...(layout === "dojo" &&
+        display.length && { longDisplay: Object.fromEntries(display) }),
+      ...(details.length && {
+        longDetails: Object.fromEntries(
+          details.map((key) => [key, p.longDetails![key]]),
+        ),
+      }),
+      ...(sections.length && {
+        longSections: Object.fromEntries(
+          sections.map((key) => [key, p.longSections![key]]),
+        ),
+      }),
+      ...(bodyHeights.length && {
+        longBodyHeights: Object.fromEntries(bodyHeights),
+      }),
+      ...(heights.length && { longTextHeights: Object.fromEntries(heights) }),
+      ...(sections.includes("preface") &&
+        Number.isFinite(p.prefaceHeight) &&
+        p.prefaceHeight! > 0 &&
+        p.prefaceHeight! <= guideHeightLimit && {
+          prefaceHeight: p.prefaceHeight,
+        }),
     };
   } catch {
     return;

@@ -1,8 +1,19 @@
 <script setup lang="ts">
-import { computed, reactive, watch } from "vue";
+import { computed, onBeforeUnmount, reactive, ref, watch } from "vue";
 import { getLogicFlowInstance, useLogicFlowScope } from "@/ts/useLogicFlow";
 import { IMAGE_EFFECTS, type ImageEffect } from "@/ts/schema";
 import { useSafeI18n } from "@/ts/useSafeI18n";
+import { useGlobalMessage } from "@/ts/useGlobalMessage";
+import {
+  authorAvatarId,
+  coverChangedEvent,
+  coverImageId,
+} from "@/utils/longSectionCanvas";
+import { preparePastedImage, readImageDataUrl } from "@/utils/pastedImageNode";
+import {
+  pastedTeamImages,
+  readClipboardImages,
+} from "@/utils/teamCodeClipboard";
 
 type FitMode = "contain" | "cover" | "fill";
 type ImageDisplayEffect = "plain" | ImageEffect;
@@ -12,9 +23,28 @@ const props = defineProps<{
 }>();
 const logicFlowScope = useLogicFlowScope();
 const { t } = useSafeI18n();
+const { showMessage } = useGlobalMessage();
 const isTeamQr = computed(
   () => props.node?.properties?.templateBinding?.kind === "teamQr",
 );
+const isAvatar = computed(
+  () => props.node?.id === authorAvatarId && !isTeamQr.value,
+);
+const isLongImage = computed(
+  () => isAvatar.value || (props.node?.id === coverImageId && !isTeamQr.value),
+);
+const urlLabel = computed(() =>
+  t(isAvatar.value ? "flow.image.authorAvatarUrl" : "flow.image.url"),
+);
+const upload = ref<HTMLInputElement>();
+const processing = ref(false);
+let request = 0;
+function cancelUpload() {
+  request++;
+  processing.value = false;
+}
+watch(() => props.node?.id, cancelUpload, { flush: "sync" });
+onBeforeUnmount(cancelUpload);
 
 type ImageForm = {
   url: string;
@@ -26,6 +56,19 @@ const imageForm = reactive<ImageForm>({
   url: "",
   fit: "contain",
   effect: "plain",
+});
+const embeddedImage = computed(
+  () => isLongImage.value && imageForm.url.startsWith("data:image/"),
+);
+const urlPlaceholder = computed(() => {
+  if (!embeddedImage.value) return t("flow.image.urlPlaceholder");
+  return t(isAvatar.value ? "flow.image.localAvatar" : "flow.image.localCover");
+});
+const urlInput = computed({
+  get: () => (embeddedImage.value ? "" : imageForm.url),
+  set: (value: string) => {
+    imageForm.url = value;
+  },
 });
 
 const getImageProps = (props: any = {}): ImageForm => {
@@ -50,8 +93,8 @@ const applyImageChanges = (partial: Partial<ImageForm>) => {
   const node = props.node;
   if (!lf || !node) return;
 
-  const baseProps =
-    lf.getNodeModelById?.(node.id)?.getProperties() ?? node.properties ?? {};
+  const model = lf.getNodeModelById?.(node.id);
+  const baseProps = model?.getProperties() ?? node.properties ?? {};
   const merged = { ...getImageProps(baseProps), ...partial };
   const { effect, ...settings } = merged;
 
@@ -63,30 +106,75 @@ const applyImageChanges = (partial: Partial<ImageForm>) => {
 
   const nextProps = {
     ...baseProps,
-    ...settings,
+    ...(isLongImage.value ? {} : settings),
+    ...(node.id === coverImageId &&
+      partial.url !== undefined && {
+        meta: { ...baseProps.meta, fixedCover: true },
+      }),
     image,
   };
 
   Object.assign(imageForm, merged);
   lf.setProperties(node.id, nextProps);
+  if (isLongImage.value && model)
+    lf.graphModel.eventCenter.emit(coverChangedEvent, { model });
 };
 
-const handleImageUpload = (e: Event) => {
-  const input = e.target as HTMLInputElement;
-  const file = input?.files?.[0];
-  if (!file) return;
-  const reader = new FileReader();
-  reader.onload = (evt) => {
-    const result = evt.target?.result as string;
-    if (result) {
-      applyImageChanges({ url: result });
+async function replaceImage(input?: File[]) {
+  const lf = getLogicFlowInstance(logicFlowScope);
+  const id = props.node?.id;
+  const model = id && lf?.getNodeModelById(id);
+  if (!lf || !model || (!input && !isLongImage.value)) return;
+  const usePastedImage = isLongImage.value;
+  const token = ++request;
+  const valid = () =>
+    token === request &&
+    props.node?.id === id &&
+    getLogicFlowInstance(logicFlowScope) === lf &&
+    lf.getNodeModelById(id) === model;
+  processing.value = true;
+  try {
+    const files = input ?? (await readClipboardImages());
+    if (!valid()) return;
+    if (files.length !== 1) {
+      showMessage(
+        "warning",
+        t(
+          isAvatar.value ? "flow.image.singleAvatar" : "flow.image.singleCover",
+        ),
+      );
+      return;
     }
-    if (input) input.value = "";
-  };
-  reader.readAsDataURL(file);
-};
+    const url = usePastedImage
+      ? (await preparePastedImage(files[0])).url
+      : await readImageDataUrl(files[0]);
+    if (valid()) applyImageChanges({ url });
+  } catch {
+    if (valid())
+      showMessage(
+        "error",
+        t(input ? "flow.image.readFailed" : "flow.image.pasteFailed"),
+      );
+  } finally {
+    if (token === request) processing.value = false;
+  }
+}
+function handleImageUpload(e: Event) {
+  const input = e.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = "";
+  if (file) void replaceImage([file]);
+}
+function pasteImage(e: ClipboardEvent) {
+  if (!isLongImage.value || !e.clipboardData || e.defaultPrevented) return;
+  const files = pastedTeamImages(e.clipboardData);
+  if (!files.length) return;
+  e.preventDefault();
+  void replaceImage(files);
+}
 
 const handleImageUrlChange = () => {
+  cancelUpload();
   applyImageChanges({ url: imageForm.url });
 };
 
@@ -100,29 +188,64 @@ const handleEffectChange = (effect: ImageDisplayEffect) => {
 </script>
 
 <template>
-  <section class="property-section">
-    <h4 class="section-header">{{ t("flow.image.title") }}</h4>
+  <section class="property-section" @paste="pasteImage">
+    <h4 class="section-header">
+      {{ t(isAvatar ? "flow.image.authorAvatar" : "flow.image.title") }}
+    </h4>
 
     <div class="property-item">
-      <div class="property-label">{{ t("flow.image.url") }}</div>
+      <div class="property-label">{{ urlLabel }}</div>
       <el-input
-        v-model="imageForm.url"
+        v-model="urlInput"
         size="small"
-        :aria-label="t('flow.image.url')"
-        :placeholder="t('flow.image.urlPlaceholder')"
+        :aria-label="urlLabel"
+        :placeholder="urlPlaceholder"
         @change="handleImageUrlChange"
       />
     </div>
 
     <div class="property-item">
-      <div class="property-label">{{ t("flow.image.upload") }}</div>
+      <div class="property-label">
+        {{
+          t(
+            isAvatar
+              ? "flow.image.avatarFile"
+              : isLongImage
+                ? "flow.image.replaceCover"
+                : "flow.image.upload",
+          )
+        }}
+      </div>
       <input
+        ref="upload"
+        :hidden="isLongImage"
         class="upload-input flow-action-file"
         type="file"
         accept="image/*"
-        :aria-label="t('flow.image.upload')"
+        :aria-label="
+          t(isAvatar ? 'flow.image.avatarFile' : 'flow.image.upload')
+        "
         @change="handleImageUpload"
       />
+      <div v-if="isLongImage" class="image-source-actions">
+        <el-button
+          size="small"
+          class="flow-action"
+          :disabled="processing"
+          @click="upload?.click()"
+          >{{
+            t(isAvatar ? "flow.image.chooseAvatar" : "flow.image.chooseCover")
+          }}</el-button
+        >
+        <el-button
+          size="small"
+          :disabled="processing"
+          @click="replaceImage()"
+          >{{
+            t(isAvatar ? "flow.image.pasteAvatar" : "flow.image.pasteCover")
+          }}</el-button
+        >
+      </div>
     </div>
 
     <label class="property-item property-item--inline">
@@ -139,7 +262,10 @@ const handleEffectChange = (effect: ImageDisplayEffect) => {
       </el-select>
     </label>
 
-    <div v-if="!isTeamQr" class="property-item property-item--inline">
+    <div
+      v-if="!isTeamQr && !isAvatar"
+      class="property-item property-item--inline"
+    >
       <div class="property-label">{{ t("flow.image.effect") }}</div>
       <el-select
         :model-value="imageForm.effect"
@@ -168,6 +294,17 @@ const handleEffectChange = (effect: ImageDisplayEffect) => {
 </template>
 
 <style scoped>
+.image-source-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.image-source-actions .el-button {
+  margin: 0;
+}
+.upload-input[hidden] {
+  display: none;
+}
 .upload-input {
   width: 100%;
   min-width: 0;

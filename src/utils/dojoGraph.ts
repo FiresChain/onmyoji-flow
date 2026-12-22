@@ -1,5 +1,11 @@
+import type { LegacyBuildRows } from "./guideAppendixRows";
 import type { GraphDocument } from "@/ts/schema";
-import type { DojoEntry, DojoProject } from "@/types/dojo";
+import {
+  guideHeightLimit,
+  guideNodeLimit,
+  type DojoEntry,
+  type DojoProject,
+} from "@/types/dojo";
 import { createDojoLongPage } from "./dojoLongLayout";
 import { withGuideOrder, orderedGuideItems, configBlocks } from "./guideOrder";
 import { projectTextGuide } from "./dojoTextProjection";
@@ -93,38 +99,57 @@ export function buildDojoGraph(
   {
     legacyGroupedConfigs,
     legacyLongLayout,
+    legacyBuildRows,
     legacyGuidePreface,
     legacyDetails,
     legacyConfigPages,
+    prefaceText,
+    retainedCaptions,
   }: {
     legacyGroupedConfigs?: boolean;
     legacyLongLayout?: boolean;
+    legacyBuildRows?: LegacyBuildRows;
     legacyGuidePreface?: boolean;
     legacyDetails?: boolean;
     legacyConfigPages?: boolean;
+    prefaceText?: string;
+    retainedCaptions?: ReadonlySet<string>;
   } = {},
 ): { graph: GraphDocument; result: LinkedResult } {
   const result = projectLinkedResult(project);
   const entries = new Map<string, DojoEntry>(
     project.entries.map((entry) => [entry.id, entry]),
   );
+  const continuous = project.dojoLayout === "long";
   const images = new Map<LinkedGroup, { url: string; modules?: number }>();
   for (const group of [...result.battles, ...result.configs]) {
     const entry = entries.get(group.entryId!);
-    const image =
-      project.showQr &&
-      entry &&
-      !entry.edited &&
-      !group.alternatives &&
-      qrImages?.get(entry.id);
-    if (image && entry)
-      images.set(group, { url: image, modules: entry.qrModules });
+    if (!entry || entry.edited || group.alternatives) continue;
+    const url = project.showQr ? qrImages?.get(entry.id) : undefined;
+    // A hidden appendix can keep its authored captions and positions without
+    // embedding its codes in the saved artwork.
+    if (
+      url ||
+      (continuous && !project.showQr && retainedCaptions?.has(entry.id))
+    )
+      images.set(group, { url: url ?? "", modules: entry.qrModules });
   }
 
-  const continuous = project.dojoLayout === "long";
+  const elementId = (group: LinkedGroup, key: string, shared: boolean) => {
+    const id = group.entryId;
+    // One global heading and paper survive sorting or moving the first team.
+    const part =
+      group.partId && key.startsWith("battle_")
+        ? key.replace("battle_", `battle_${group.partId}_`)
+        : group.partId && shared
+          ? `${group.partId}_${key}`
+          : key;
+    return continuous && shared ? `dojo_long_${key}` : `dojo_${id}_${part}`;
+  };
   const assemble = continuous ? createDojoLongPage : createLinkedPages;
-  const pages = assemble(result, {
+  const options: Parameters<typeof createDojoLongPage>[1] = {
     legacyLongLayout,
+    legacyBuildRows,
     theme: project.theme,
     title: project.title || "阵容攻略",
     legacyNote: legacyGuidePreface ? project.note : undefined,
@@ -132,20 +157,27 @@ export function buildDojoGraph(
     legacyConfigPages,
     showNames: project.showNames,
     showSpeed: project.showSpeed,
+    showCodes: project.showQr,
+    keepLineupLayers: continuous,
     showEmptyConfigs: true,
     legacyGroupedConfigs,
+    longEdition: project.longEdition,
+    longDisplay: project.longDisplay,
+    longSections: project.longSections,
+    longDetails: project.longDetails,
+    prefaceHeight: project.prefaceHeight,
+    longTextHeights: project.longTextHeights,
+    prefaceText,
     qrImages: images,
+    measureTextHeight: continuous
+      ? (group, key, shared) => {
+          const id = elementId(group, key, shared);
+          return project.longBodyHeights?.[id];
+        }
+      : undefined,
     placeNode({ node, group, key, shared }) {
       const id = group.entryId;
-      // One global heading and paper survive sorting or moving the first team.
-      const part =
-        group.partId && key.startsWith("battle_")
-          ? key.replace("battle_", `battle_${group.partId}_`)
-          : group.partId && shared
-            ? `${group.partId}_${key}`
-            : key;
-      node.id =
-        continuous && shared ? `dojo_long_${key}` : `dojo_${id}_${part}`;
+      node.id = elementId(group, key, shared);
       const appendix =
         continuous && (key.endsWith("_teamQr") || key.endsWith("_qrCaption"));
       node.properties.meta = {
@@ -157,15 +189,16 @@ export function buildDojoGraph(
         ...(shared || appendix ? { dojoShared: true } : {}),
       };
     },
-  });
+  };
+  const pages = assemble(result, options);
 
   const graph: GraphDocument = { nodes: [], edges: [] };
   let top = 0;
   for (const page of pages) {
     if (
       project.guide &&
-      (page.nodes[0].properties.style.height > 14000 ||
-        page.nodes.length > 1300)
+      (page.nodes[0].properties.style.height > guideHeightLimit ||
+        page.nodes.length > guideNodeLimit)
     )
       throw new RangeError("攻略内容过长，请拆成多张画布后生成。");
     for (const node of page.nodes) {

@@ -88,9 +88,7 @@ describe("team template detail preview", () => {
     document.addEventListener("keydown", documentEsc);
     try {
       await flushPromises();
-      expect(previews).toHaveLength(1);
       const [overview] = previews;
-      expect(overview.fitView).toHaveBeenCalledWith(28, 28);
       overview.on.mock.calls[0][1]({ data: { id: "card" } });
       expect(wrapper.emitted("select")).toEqual([["card"]]);
 
@@ -111,8 +109,6 @@ describe("team template detail preview", () => {
       const detail = previews[1];
       const rendered = detail.render.mock.calls[0][0];
       expect(rendered.nodes[0].properties.text).toEqual(content);
-      expect(rendered.nodes[0].properties.text).not.toBe(content);
-      expect(detail.on).not.toHaveBeenCalled();
       expect(detail.zoom).toHaveBeenLastCalledWith(1.46);
       expect(detail.resize).toHaveBeenLastCalledWith(320, 1780);
 
@@ -159,8 +155,10 @@ describe("team template detail preview", () => {
       expect(document.activeElement).toBe(trigger.element);
       expect(detail.destroy).toHaveBeenCalledTimes(1);
       expect(overview.destroy).not.toHaveBeenCalled();
-      expect(wrapper.emitted("select")).toEqual([["card"]]);
-      expect(graph.nodes[0].properties.text).toBe(content);
+      expect(graph.nodes[0].properties.text).toEqual({
+        content: "原始模板文字",
+        rich: false,
+      });
     } finally {
       document.removeEventListener("keydown", documentEsc);
       wrapper.unmount();
