@@ -131,15 +131,22 @@
       @apply="applyThemeToCurrentCanvas"
     >
       <template #themeActions>
-        <el-button class="theme-management" @click="manageThemes"
+        <el-button
+          v-if="project?.layout !== 'dojo'"
+          class="theme-management"
+          @click="manageThemes"
           >{{ t("settings.myThemes") }}<TopRight
         /></el-button>
       </template>
       <template #theme>
-        <p v-if="project?.layout !== 'portrait'" class="theme-hint">
+        <p
+          v-if="project?.layout !== 'portrait' && project?.layout !== 'dojo'"
+          class="theme-hint"
+        >
           {{ t("settings.themeScope") }}
         </p>
         <ThemeGallery
+          :pvp="project?.layout === 'dojo'"
           :selected="themeDraft ?? activeTheme"
           :templates="
             project?.layout === 'portrait'
@@ -408,7 +415,7 @@
               :aria-label="t('importDialog.coverTheme')"
             >
               <el-option
-                v-for="item in batchThemes"
+                v-for="item in coverThemes"
                 :key="item.id"
                 :label="item.name"
                 :value="item.id"
@@ -574,7 +581,6 @@
         :linked="linkedBatch"
         :cover="coverMode"
         @role="setRole"
-        :themes="batchThemes"
         :rows="batchRows"
         :default-title="getBatchDefaultTitle"
         :ready-count="batchReadyCount"
@@ -980,8 +986,8 @@
     "
     :controller="teamTemplates"
     :authoring="allowTemplateTools"
-    :choosing-theme="state.showPreferences"
-    :builtins-only="state.showPreferences && project?.layout !== 'portrait'"
+    :choosing-theme="choosingTemplateTheme"
+    :builtins-only="choosingTemplateTheme && project?.layout !== 'portrait'"
     @choose-theme="themeDraft = $event"
     @use-template="useSelectedTemplate"
   />
@@ -1414,6 +1420,9 @@ const activeTheme = computed(
     props.project?.theme ||
     "",
 );
+const choosingTemplateTheme = computed(
+  () => state.showPreferences && props.project?.layout !== "dojo",
+);
 const themeDraft = ref<string>();
 watch(
   () => state.showPreferences,
@@ -1535,7 +1544,7 @@ watch(
   },
   { flush: "sync" },
 );
-const batchThemes = computed(() =>
+const coverThemes = computed(() =>
   teamTemplates.templates.value
     .filter((item) => isOriginalDesign(item.id))
     .map(({ id, name }) => ({ id, name })),

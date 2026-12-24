@@ -3,7 +3,11 @@ import { normalizePropertiesWithStyle } from "@/ts/nodeStyle";
 import type { GraphDocument, GraphNode, NodeStyle } from "@/ts/schema";
 import { BUILD_GROUP_SIZE } from "./guideLab/configGroups";
 import { guideEscape } from "./guidePhrases";
-import { linkedTeamTheme, type LinkedTeamTheme } from "./linkedTeamArt";
+import {
+  linkedTeamTheme,
+  type LinkedTeamTheme,
+  type PvpEdition,
+} from "./linkedTeamArt";
 import type { LinkedGroup, LinkedMember, LinkedResult } from "./linkedTeams";
 import { cleanTeamText } from "./teamCodeProjection";
 
@@ -14,6 +18,8 @@ const lineHeight = 1.3;
 
 type TextOptions = {
   color?: string;
+  italic?: boolean;
+  lineHeight?: number;
   font?: string;
   weight?: number;
   align?: "left" | "center" | "right";
@@ -31,6 +37,7 @@ type LinkedNodePlacement = {
 export type LinkedQr = { url: string; modules?: number };
 export type LinkedPageOptions = {
   theme: string;
+  pvpEdition?: PvpEdition;
   title: string;
   /** Reproduce the original geometry for the three-way merge of saved drawings. */
   legacyNote?: string;
@@ -185,7 +192,8 @@ export function linkedPage(
         fontSize: size,
         color: options.color ?? theme.ink,
         fontWeight: options.weight ?? 540,
-        lineHeight,
+        fontStyle: options.italic ? "italic" : undefined,
+        lineHeight: options.lineHeight ?? lineHeight,
         align: options.align ?? "left",
         verticalAlign: "middle",
       },
@@ -196,9 +204,10 @@ export function linkedPage(
   }
   function portrait(key: string, member: LinkedMember, rect: Rect) {
     if (member.missingPortrait) return;
+    const imagery = theme.pvp && !theme.pvp.legacy;
     const item = node("assetSelector", key, `${member.name}头像`, rect, 5, {
-      fill: theme.tint,
-      stroke: theme.line,
+      fill: imagery ? theme.paper : theme.tint,
+      stroke: imagery ? theme.accent + "50" : theme.line,
       strokeWidth: rect[2] > 65 ? 2.5 : 1.5,
       radius: rect[2] / 2,
     });
@@ -219,13 +228,36 @@ export function linkedPage(
     item.properties.assetFit = "cover";
     item.properties.assetName = { visible: false };
   }
+  function mark(
+    key: string,
+    rect: Rect,
+    url?: string,
+    opacity = 0.18,
+    mirrored = false,
+  ) {
+    if (!url) return;
+    const item = node("imageNode", key, "角色纹样", rect, -9, {
+      opacity,
+    });
+    if (theme.pvp && !theme.pvp.legacy)
+      item.properties.meta!.pvpOrnament = mirrored ? "mirror" : true;
+    item.properties.image = { url, fit: "contain", effect: "still" };
+  }
   function header(title: string, section: string) {
-    const titleWidth = 688;
+    const { pvp } = theme;
+    const coverHeight = pageWidth * (9 / 16);
+    const sectionTop = pvp ? coverHeight + 9 : 47;
+    const sectionWidth = pvp ? bodyWidth - 230 : 500;
+    const titleWidth = pvp ? bodyWidth - 195 : 688;
     const titleSize = textHeight(title, titleWidth, 64) > 182 ? 52 : 64;
     const titleHeight = textHeight(title, titleWidth, titleSize);
-    const sectionHeight = textHeight(section, 500, 23);
-    const titleTop = 47 + sectionHeight + 4;
-    const illustrationHeight = Math.max(244, titleTop + titleHeight + 18);
+    const sectionHeight =
+      pvp && !section ? 0 : textHeight(section, sectionWidth, 23);
+    const titleTop = sectionTop + sectionHeight + 4;
+    const illustrationHeight = pvp
+      ? coverHeight
+      : Math.max(244, titleTop + titleHeight + 18);
+    const bodyTop = pvp ? titleTop + titleHeight + 30 : illustrationHeight - 17;
     const illustration = node(
       "imageNode",
       "illustration",
@@ -235,14 +267,18 @@ export function linkedPage(
     );
     illustration.properties.image = {
       url: theme.art,
-      fit: "cover",
+      fit: pvp ? "contain" : "cover",
       effect: "still",
     };
     box(
       "bannerHorizontalFade",
       "题笺晕染",
-      [0, 0, pageWidth, illustrationHeight],
-      `linear-gradient(90deg,${theme.paper} 2%,${theme.paper}f4 34%,${theme.paper}29 75%,${theme.paper}00)`,
+      pvp
+        ? [0, coverHeight, pageWidth, bodyTop - coverHeight - 14]
+        : [0, 0, pageWidth, illustrationHeight],
+      pvp
+        ? `linear-gradient(90deg,${theme.accent}14,${theme.accent}00 80%)`
+        : `linear-gradient(90deg,${theme.paper} 2%,${theme.paper}f4 34%,${theme.paper}29 75%,${theme.paper}00)`,
       {},
       -50,
     );
@@ -250,22 +286,32 @@ export function linkedPage(
       "bannerVerticalFade",
       "画幅淡边",
       [0, illustrationHeight - 91, pageWidth, 91],
-      `linear-gradient(180deg,${theme.paper}00,${theme.paper})`,
+      pvp
+        ? "transparent"
+        : `linear-gradient(180deg,${theme.paper}00,${theme.paper})`,
       {},
       -49,
     );
+    if (pvp) {
+      const height = Math.min(152, bodyTop - coverHeight - 14);
+      mark(
+        "titleMark",
+        [pageWidth - inset - 174, coverHeight + 6, 174, height],
+        pvp.titleMark ?? pvp.cornerMark ?? pvp.marks[0],
+      );
+    }
     box(
       "headingRule",
       "题签短线",
-      [inset, 47 + sectionHeight / 2, 35, 2],
-      theme.accent,
+      [inset, sectionTop + sectionHeight / 2, 35, pvp ? 3 : 2],
+      pvp && !section ? "transparent" : (pvp?.gold ?? theme.accent),
       {},
       -7,
     );
     text(
       "headingSection",
       "栏目",
-      [inset + 49, 47, 500, sectionHeight],
+      [inset + 49, sectionTop, sectionWidth, sectionHeight],
       section,
       23,
       {
@@ -284,7 +330,7 @@ export function linkedPage(
         weight: 780,
       },
     );
-    return illustrationHeight - 17;
+    return bodyTop;
   }
   function finish(name: string, bodyBottom: number, continuous = false) {
     section(firstGroup, "page");
@@ -298,19 +344,24 @@ export function linkedPage(
       -30000,
     );
     paper.id = `linkedPaper_${continuous ? "long_" : ""}${paper.id}`;
+    if (theme.pvp?.inkNumbers) paper.properties.meta!.pvpArtLayout = "ink";
     box(
       "paperBorder",
       "纸缘",
       [17, 18, pageWidth - 34, height - 36],
       "transparent",
-      { stroke: theme.line, strokeWidth: 1, radius: 12 },
+      {
+        stroke: theme.pvp ? "transparent" : theme.line,
+        strokeWidth: 1,
+        radius: 12,
+      },
       -30,
     );
     box(
       "footerRule",
       "页尾细线",
       [inset, height - 32, bodyWidth, 1],
-      theme.line,
+      theme.pvp ? "transparent" : theme.line,
       {},
       -8,
     );
@@ -318,7 +369,7 @@ export function linkedPage(
       "footerPaper",
       "页尾笺记",
       [pageWidth / 2 - 18, height - 36, 36, 8],
-      theme.paper,
+      theme.pvp ? "transparent" : theme.paper,
       {},
       -7,
     );
@@ -326,7 +377,7 @@ export function linkedPage(
       "footerDiamond",
       "页尾菱纹",
       [pageWidth / 2 - 3, height - 34, 6, 6],
-      theme.accent,
+      theme.pvp ? "transparent" : theme.accent,
       {
         rotate: 45,
       },
@@ -371,6 +422,7 @@ export function linkedPage(
     text,
     portrait,
     soul,
+    mark,
     ornament,
     header,
     qr,
@@ -735,36 +787,39 @@ function battle(
   showNames: boolean,
   showSpeed: boolean,
 ) {
+  const { pvp } = theme;
   const gutter = 21;
   const badgeWidth = 124;
   const titleX = inset + badgeWidth + gutter;
-  const titleWidth = bodyWidth - (titleX - inset) - gutter;
+  const titleWidth = bodyWidth - (titleX - inset) - gutter - (pvp ? 137 : 0);
   const titleHeight = Math.max(
     63,
     textHeight(group.title, titleWidth, 35) + 12,
   );
+  const badgeHeight = pvp ? 63 : titleHeight;
+  const badgeRect: Rect = [
+    inset,
+    y + (titleHeight - badgeHeight) / 2,
+    badgeWidth,
+    badgeHeight,
+  ];
   c.box(
     "badge",
     "阵容序号底色",
-    [inset, y, badgeWidth, titleHeight],
-    theme.banner,
+    badgeRect,
+    pvp
+      ? `linear-gradient(${pvp.folded ? 105 : 90}deg,${theme.ink},${theme.banner} 95%,${pvp.gold} 95%)`
+      : theme.banner,
     {
-      radius: 5,
+      radius: pvp ? (pvp.folded ? 0 : 11) : 5,
     },
   );
-  c.text(
-    "number",
-    "阵容序号",
-    [inset, y, badgeWidth, titleHeight],
-    `阵容 ${number}`,
-    25,
-    {
-      align: "center",
-      color: theme.bannerText,
-      font: theme.font,
-      weight: 760,
-    },
-  );
+  c.text("number", "阵容序号", badgeRect, `阵容 ${number}`, 25, {
+    align: "center",
+    color: theme.bannerText,
+    font: theme.font,
+    weight: 760,
+  });
   c.text(
     "heading",
     "阵容名称",
@@ -776,9 +831,32 @@ function battle(
       weight: 780,
     },
   );
-  y += titleHeight + 8;
-  c.box("headingRule", "阵容分隔线", [inset, y, bodyWidth, 1.5], theme.line);
-  y += 28;
+  if (pvp) {
+    const height = Math.min(118, titleHeight + 26);
+    c.mark(
+      "chapterMark",
+      [
+        pageWidth - inset - 154,
+        y + (titleHeight + 26 - height) / 2,
+        154,
+        height,
+      ],
+      pvp.marks[(number - 1) % pvp.marks.length] ?? pvp.cornerMark,
+    );
+  }
+  c.box(
+    "headingRule",
+    "阵容分隔线",
+    pvp
+      ? [inset, y, bodyWidth, titleHeight]
+      : [inset, y + titleHeight + 8, bodyWidth, 1.5],
+    pvp
+      ? `linear-gradient(90deg,${theme.accent}1a,${theme.accent}00 76%)`
+      : theme.line,
+    {},
+    pvp ? -13 : -12,
+  );
+  y += titleHeight + 36;
 
   y = memberStrip(c, y, group, theme, showNames, false, showSpeed);
 
@@ -870,6 +948,7 @@ function configuration(
   theme: LinkedTeamTheme,
   showNames: boolean,
 ) {
+  const { pvp } = theme;
   const [first] = groups;
   c.section(first, "config");
   if (!first.members.length) {
@@ -889,7 +968,7 @@ function configuration(
     "tableHeading",
     "配装表表头",
     [inset, y, bodyWidth, headerHeight],
-    theme.table,
+    pvp ? theme.banner : theme.table,
     {
       radius: 5,
     },
@@ -913,6 +992,9 @@ function configuration(
   const top = y;
   y += headerHeight;
   let number = start;
+  const stripe = pvp ? `${theme.accent}0d` : theme.tint;
+  const surface = pvp ? theme.paper : theme.surface;
+  const rule = pvp ? "transparent" : theme.line;
   for (const group of groups) {
     c.section(group, "config");
     group.members.forEach((member, index) => {
@@ -936,6 +1018,7 @@ function configuration(
       const extra = long.join("　·　");
       const extraWidth = bodyWidth - 48;
       const extraHeight = extra ? textHeight(extra, extraWidth, 22) + 10 : 0;
+      const striped = (pvp ? number - 1 : index) % 2 !== 0;
       const texts = [
         String(number++),
         member.name,
@@ -967,13 +1050,13 @@ function configuration(
         row + "_paper",
         "配装行底色",
         [inset, y, bodyWidth, height + extraHeight],
-        index % 2 ? theme.tint : theme.surface,
+        striped ? stripe : surface,
       );
       c.box(
         row + "_rule",
         "配装行底线",
         [inset, y + height + extraHeight, bodyWidth, 1],
-        theme.line,
+        rule,
         {},
         -7,
       );
@@ -1034,7 +1117,7 @@ function configuration(
       "columnRule_" + key,
       "配装表列线",
       [x, top + headerHeight, 1, y - top - headerHeight],
-      theme.line,
+      rule,
       {},
       -7,
     );
@@ -1044,7 +1127,7 @@ function configuration(
     "tableBorder",
     "配装表右缘",
     [x - 1, top + headerHeight, 1, y - top - headerHeight],
-    theme.line,
+    rule,
     {},
     -7,
   );
@@ -1111,7 +1194,7 @@ export function createLinkedPages(
   options: LinkedPageOptions,
 ): GraphDocument[] {
   const { showNames = true, showSpeed = true, qrImages, placeNode } = options;
-  const theme = linkedTeamTheme(options.theme);
+  const theme = linkedTeamTheme(options.theme, options.pvpEdition);
   const title = cleanTeamText(options.title);
   const note = cleanTeamText(options.legacyNote);
   const pages: GraphDocument[] = [];

@@ -1,5 +1,8 @@
 import { guideHeightLimit } from "@/types/dojo";
+import { defaultPvpTheme } from "@/configs/pvpThemes";
+import { DEFAULT_TEAM_TEMPLATE_ID } from "@/configs/teamTemplates";
 import { workspaceProject } from "@/utils/guideDocument";
+import { linkedTeamTheme } from "@/utils/linkedTeamArt";
 import { mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -220,9 +223,14 @@ it("常规画布可切换方向，移除图层后须确认删除残留阵容才�
   expect(flow.project.value.entries).toHaveLength(0);
   expect(flow.selected.value).toBe("");
   expect(graph.nodes).toHaveLength(0);
-  expect(flow.project.value.theme).toBe("builtin-ink");
+  expect(flow.project.value).toMatchObject({
+    theme: defaultPvpTheme,
+    dojoLayout: "long",
+    longEdition: "article",
+  });
   await flow.switchMode(id);
   expect(flow.project.value.layout).toBe("portrait");
+  expect(flow.project.value.theme).toBe(DEFAULT_TEAM_TEMPLATE_ID);
   expect(graph.nodes).toHaveLength(0);
   expect(confirm).toHaveBeenCalledTimes(2);
   expect(decode).toHaveBeenCalledTimes(1);
@@ -997,7 +1005,7 @@ it("阵容码画布追加两份带相同多号机标识的文字草稿，引用�
   ).toEqual(ids);
   expect(flow.summary.value?.battles).toHaveLength(3);
   expect(store.visibleFiles).toHaveLength(1);
-  flow.configure({ dojoLayout: "pages", theme: "builtin-white" });
+  await flow.configure({ dojoLayout: "pages", theme: "builtin-white" });
   expect(flow.project.value.dojoLayout).toBe("pages");
   expect(
     graph.nodes.filter((n) => n.id.startsWith("linkedPaper_")).length,
@@ -1005,6 +1013,325 @@ it("阵容码画布追加两份带相同多号机标识的文字草稿，引用�
   expect(flow.project.value.guide?.keys).toEqual(guide?.keys);
   expect(decode).toHaveBeenCalledTimes(1);
 });
+
+it("导入的未固定旧题图跟随主题，保留手改标题、题图样式和重开后的选择", async () => {
+  const id = store.activeFileId;
+  await flow.switchMode(id);
+  flow.configure({ theme: "builtin-ink" });
+  const previous = flow.project.value;
+  const draft = parseGuideDraft({
+    title: "对局攻略",
+    matchups: [{ condition: "内战", base: [{ picks: [["须佐之男"]] }] }],
+  });
+  flow.saveDojo(previous, appendGuideDraft(previous, draft));
+  const find = (key: string) =>
+    graph.nodes.find((n) => n.id === "dojo_long_page_" + key)!;
+  const oldCover = linkedTeamTheme("builtin-ink").art;
+  expect(find("illustration").properties.image?.url).toBe(oldCover);
+  // Imported artwork can predate the current theme assets without being pinned.
+  const imported = "data:image/jpeg;base64,/9j/2Q==";
+  const image = find("illustration").properties.image!;
+  image.url = imported;
+  image.fit = "contain";
+  find("heading").properties.text!.content = "手改标题";
+  store.updateTab(id);
+  const reopen = () =>
+    store.importData(
+      JSON.parse(
+        JSON.stringify({
+          schemaVersion: CURRENT_SCHEMA_VERSION,
+          activeFileId: id,
+          activeFile: store.getTab(id)?.name,
+          fileList: store.fileList,
+        }),
+      ),
+    );
+  expect(reopen()).toBe(true);
+  expect(flow.project.value.theme).toBe("builtin-ink");
+  expect(find("illustration").properties.image?.url).toBe(imported);
+  flow.configure({ showSpeed: false });
+  expect(find("illustration").properties.image?.url).toBe(imported);
+  flow.content.open();
+  expect(flow.content.current?.followTheme).toBe(true);
+
+  const alternate = "pvp-huo-si-ku-xi-alt";
+  const newCover = linkedTeamTheme(alternate).art;
+  expect(confirm).not.toHaveBeenCalled();
+  await flow.configure({ theme: alternate });
+  expect(find("heading").properties.text?.content).toBe("手改标题");
+  expect(find("illustration").properties.image?.url).toBe(newCover);
+  expect(find("illustration").properties.image?.fit).toBe("contain");
+  expect(newCover).not.toBe(oldCover);
+
+  expect(reopen()).toBe(true);
+  expect(flow.project.value).toMatchObject({
+    theme: alternate,
+    dojoLayout: "long",
+    guide: { theme: alternate, draft },
+  });
+  expect(find("heading").properties.text?.content).toBe("手改标题");
+  expect(find("illustration").properties.image?.url).toBe(newCover);
+  await flow.configure({ theme: defaultPvpTheme });
+  expect(find("illustration").properties.image?.url).toBe(
+    linkedTeamTheme(defaultPvpTheme).art,
+  );
+});
+
+it("固定的思吞祸题图随首张分页，长图独有的作者、前言和页尾在重开后恢复", async () => {
+  const id = store.activeFileId;
+  await flow.switchMode(id);
+  flow.configure({ theme: "pvp-si-tun-huo" });
+  await flow.importSources(id, "battle", ["#TA#a"]);
+  const cover = "data:image/jpeg;base64,/9j/2Q==";
+  const avatar = "data:image/png;base64,AA==";
+  expect(
+    flow.content.apply(
+      { kind: "cover", url: cover },
+      {
+        kind: "author",
+        name: "记录者",
+        bio: "作者简介内容",
+        avatar,
+        showName: true,
+        showBio: true,
+        showAvatar: true,
+      },
+    ),
+  ).toBe(true);
+  flow.configure({
+    longSections: { author: true, preface: true, footer: true },
+    longDetails: { title: false },
+  });
+  const find = (key: string) =>
+    graph.nodes.find((n) => n.id.endsWith("_page_" + key))!;
+  const preface = { content: "<p><strong>开篇说明</strong></p>", rich: true };
+  find("prefaceText").properties.text = preface;
+  find("authorBio").properties.text = {
+    content: "<p>手写简介</p>",
+    rich: true,
+  };
+  find("footer").properties.text!.content = "结尾文字";
+  find("footer").properties.style.textStyle!.fontSize = 36;
+  find("authorName").x! += 13;
+  const authorX = find("authorName").x;
+  await flow.configure({ dojoLayout: "pages" });
+  expect(flow.project.value.dojoLayout).toBe("pages");
+  expect(confirm).not.toHaveBeenCalled();
+  expect(find("illustration").properties.image!.url).toBe(cover);
+  expect(graph.nodes.some((n) => n.id === "dojo_long_page_authorName")).toBe(
+    false,
+  );
+  await flow.configure({ theme: "pvp-shen-long-ping" });
+  expect(confirm).not.toHaveBeenCalled();
+  expect(find("illustration").properties.image!.url).toBe(cover);
+  store.updateTab(id);
+  const saved = JSON.stringify({
+    schemaVersion: CURRENT_SCHEMA_VERSION,
+    activeFileId: id,
+    activeFile: store.getTab(id)?.name,
+    fileList: store.fileList,
+  });
+  expect(saved).not.toContain("#TA#a");
+  expect(store.importData(JSON.parse(saved))).toBe(true);
+  await flow.configure({ dojoLayout: "long" });
+  expect(flow.project.value.dojoLayout).toBe("long");
+  expect(flow.project.value.longPageEdits).toBeUndefined();
+  expect(find("illustration").properties.image!.url).toBe(cover);
+  expect(find("illustration").properties.meta?.fixedCover).toBe(true);
+  expect(find("authorName").properties.text!.content).toBe("记录者");
+  expect(find("authorName").x).toBe(authorX);
+  expect(find("authorAvatar").properties.image!.url).toBe(avatar);
+  expect(find("authorBio").properties.text!.content).toBe("<p>手写简介</p>");
+  expect(find("prefaceText").properties.text).toEqual(preface);
+  expect(find("footer").properties.text!.content).toBe("结尾文字");
+  expect(find("footer").properties.style.textStyle?.fontSize).toBe(36);
+  expect(confirm).not.toHaveBeenCalled();
+});
+
+it("切换分页遇到没有对应位置的手改装饰时可取消，确认后可一次撤销", async () => {
+  const id = store.activeFileId;
+  await flow.switchMode(id);
+  flow.configure({ theme: "pvp-shen-long-ping" });
+  await flow.importSources(id, "battle", ["#TA#a"]);
+  flow.history.open(store.getTab(id)!);
+  const corner = graph.nodes.find((node) =>
+    node.id.endsWith("_page_coverRight"),
+  )!;
+  corner.x! -= 17;
+  const prior = graph;
+  confirm.mockRejectedValueOnce("cancel");
+  await flow.configure({ dojoLayout: "pages" });
+  expect(confirm).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ title: "切换到分页" }),
+  );
+  expect(graph).toBe(prior);
+  await flow.configure({ dojoLayout: "pages" });
+  expect(flow.project.value.dojoLayout).toBe("pages");
+  expect(graph.nodes.some((n) => n.id === corner.id)).toBe(false);
+  flow.history.controls.undo();
+  expect(flow.project.value.dojoLayout).toBe("long");
+  expect(graph.nodes.find((n) => n.id === corner.id)?.x).toBe(corner.x);
+});
+
+it("只改攻略、字号、固定题图或添加独立图层时，连续更换主题无需确认", async () => {
+  const id = store.activeFileId;
+  await flow.switchMode(id);
+  await flow.importSources(id, "battle", ["#TA#a"]);
+  const find = (key: string) => graph.nodes.find((n) => n.id.endsWith(key))!;
+  await flow.configure({ theme: "pvp-shen-long-ping" });
+  expect(flow.project.value.theme).toBe("pvp-shen-long-ping");
+  const cover = "data:image/jpeg;base64,/9j/2Q==";
+  expect(flow.content.apply({ kind: "cover", url: cover })).toBe(true);
+  const heading = find("_page_heading");
+  heading.properties.text!.content = "实战手记";
+  heading.properties.style.textStyle!.fontSize = 44;
+  const copy = structuredClone(find("_page_titleMarkRight"));
+  copy.id = "free-copy";
+  copy.x! += 30;
+  graph.nodes.push(copy);
+  await flow.configure({ theme: "pvp-ping-yue-zuo-huo-shan" });
+  await flow.configure({ theme: defaultPvpTheme });
+  expect(confirm).not.toHaveBeenCalled();
+  expect(flow.project.value.theme).toBe(defaultPvpTheme);
+  expect(find("_page_heading").properties.text!.content).toBe("实战手记");
+  expect(find("_page_heading").properties.style.textStyle!.fontSize).toBe(44);
+  expect(find("_page_illustration").properties.image!.url).toBe(cover);
+  expect(find(copy.id)).toEqual(copy);
+});
+
+it("只有会丢失的配色和装饰才提示，恢复原样或确认重置后不重复提示", async () => {
+  const id = store.activeFileId;
+  await flow.switchMode(id);
+  await flow.importSources(id, "battle", ["#TA#a"]);
+  const find = (key: string) => graph.nodes.find((n) => n.id.endsWith(key))!;
+  const stamp = find("_battle_battleMark");
+  const opacity = stamp.properties.style.opacity;
+  stamp.properties.style.opacity = 0.7;
+  stamp.properties.style.opacity = opacity;
+  await flow.configure({ theme: "pvp-shen-long-ping" });
+  expect(confirm).not.toHaveBeenCalled();
+  find("_page_heading").properties.style.textStyle!.color = "#ab12cd";
+  confirm.mockRejectedValueOnce("cancel");
+  await flow.configure({ theme: "pvp-si-huo-shi" });
+  expect(confirm).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      message: expect.stringContaining("自定义配色会重置"),
+    }),
+  );
+  expect(find("_page_heading").properties.style.textStyle!.color).toBe(
+    "#ab12cd",
+  );
+  await flow.configure({ theme: "pvp-si-huo-shi" });
+  expect(find("_page_heading").properties.style.textStyle!.color).not.toBe(
+    "#ab12cd",
+  );
+  await flow.configure({ theme: "pvp-ping-yue-zuo-huo-shan" });
+  expect(confirm).toHaveBeenCalledTimes(2);
+  const removed = find("_battle_crest");
+  graph.nodes = graph.nodes.filter((n) => n !== removed);
+  await flow.configure({ theme: "pvp-chan-tun-feng" });
+  expect(confirm).toHaveBeenCalledTimes(3);
+  expect(find("_battle_crest")).toBeDefined();
+});
+
+it("更换 PVP 主题先确认并可撤销，重置装饰且保留原创内容", async () => {
+  const id = store.activeFileId;
+  const original = "pvp-shen-long-ping";
+  const target = "pvp-si-huo-shi";
+  await flow.switchMode(id);
+  flow.configure({ theme: original });
+  await flow.importSources(id, "battle", ["#TA#a"]);
+  expect(confirm).not.toHaveBeenCalled();
+
+  const find = (key: string) =>
+    graph.nodes.find((node) => node.id === "dojo_long_page_" + key)!;
+  const cover = "data:image/jpeg;base64,/9j/2Q==";
+  expect(flow.content.apply({ kind: "cover", url: cover })).toBe(true);
+  flow.configure({ theme: original });
+  expect(confirm).not.toHaveBeenCalled();
+  flow.history.open(store.getTab(id)!);
+  find("heading").properties.text!.content = "我的攻略";
+  const ornament = find("titleMarkRight");
+  ornament.x = 100;
+  graph.nodes.push({
+    id: "free-note",
+    type: "textNode",
+    x: 24,
+    y: 40,
+    properties: {
+      style: DefaultNodeStyle,
+      text: { rich: false, content: "独立备注" },
+    },
+  });
+  const output = store.getTab(id)!.teamOutput;
+  const savedGraph = graph;
+  const patch = { theme: target, showSpeed: false };
+
+  confirm.mockRejectedValueOnce("cancel");
+  await flow.configure(patch);
+  expect(confirm).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      title: "切换到「思祸」",
+      message: expect.stringContaining("手动调整过的主题装饰会重置"),
+      action: "确认切换",
+      cancel: "取消",
+    }),
+  );
+  expect(store.getTab(id)!.teamOutput).toBe(output);
+  expect(graph).toBe(savedGraph);
+
+  await flow.configure(patch);
+  expect(flow.project.value).toMatchObject({ theme: target, showSpeed: false });
+  expect(find("titleMarkRight")).toBeUndefined();
+  expect(find("heading").properties.text?.content).toBe("我的攻略");
+  expect(find("illustration").properties.image?.url).toBe(cover);
+  expect(
+    graph.nodes.find((node) => node.id === "free-note")?.properties.text,
+  ).toMatchObject({ content: "独立备注" });
+
+  flow.history.controls.undo();
+  expect(flow.project.value).toMatchObject({
+    theme: original,
+    showSpeed: true,
+  });
+  expect(find("titleMarkRight").x).toBe(100);
+});
+
+it.each(["切走标签", "新增图层", "更新攻略设置"])(
+  "确认切换 PVP 主题期间%s，原请求失效",
+  async (changed) => {
+    const id = store.activeFileId;
+    await flow.switchMode(id);
+    await flow.importSources(id, "battle", ["#TA#a"]);
+    graph.nodes.find((n) =>
+      n.id.endsWith("_battle_battleMark"),
+    )!.properties.style.opacity = 0.6;
+    let accept!: () => void;
+    confirm.mockReturnValueOnce(
+      new Promise<void>((resolve) => {
+        accept = resolve;
+      }),
+    );
+    const switching = flow.configure({ theme: "pvp-shen-long-ping" });
+    await flow.configure({ theme: "builtin-ink" });
+    expect(confirm).toHaveBeenCalledTimes(1);
+    if (changed === "切走标签") flow.create(false);
+    if (changed === "新增图层")
+      graph.nodes.push({
+        id: "free-note",
+        type: "textNode",
+        properties: { style: DefaultNodeStyle },
+      });
+    if (changed === "更新攻略设置") flow.configure({ showSpeed: false });
+    const output = store.getTab(id)!.teamOutput;
+    const savedGraph = graph;
+    accept();
+    await switching;
+    expect(workspaceProject(output)?.theme).toBe(defaultPvpTheme);
+    expect(store.getTab(id)!.teamOutput).toBe(output);
+    expect(graph).toBe(savedGraph);
+  },
+);
 
 it("同名配装排序同步移动来源标识，重开整份攻略时仍定位拖动的配装", async () => {
   const id = store.activeFileId;
@@ -1187,7 +1514,7 @@ it.each([
   },
 );
 
-it("重排旧的六行文字配装表，与左侧五人组对齐并保持连续编号", () => {
+it("重排旧的六行文字配装表，与左侧五人组对齐并保持连续编号", async () => {
   const project = appendGuideDraft(
     { ...flow.project.value, layout: "dojo", dojoLayout: "pages" },
     parseGuideDraft({
@@ -1205,7 +1532,7 @@ it("重排旧的六行文字配装表，与左侧五人组对齐并保持连续�
   const file = store.getTab(id)!;
   graph = file.graphRawData as GraphDocument;
   expect(hasLegacyConfigPages(flow.project.value, graph)).toBe(true);
-  flow.configure({ theme: "builtin-ink" });
+  await flow.configure({ theme: "builtin-ink" });
   const migrated = graph;
   const pages = migrated.nodes.filter((node) =>
     node.id.startsWith("linkedPaper_"),
@@ -1483,7 +1810,10 @@ it("长图前言关闭再启用仍保留富文本和尺寸，与旧版前言分�
   preface().properties.text = text;
   flow.configure({ longSections: { preface: false } });
   expect(preface().properties.meta?.visible).toBe(false);
-  flow.configure({ longSections: { preface: true }, theme: "builtin-white" });
+  await flow.configure({
+    longSections: { preface: true },
+    theme: "builtin-white",
+  });
   expect(preface().properties.text).toEqual(text);
   expect(preface().properties.style.height).toBe(160);
   expect(preface().properties.meta?.visible).toBe(true);
@@ -1520,7 +1850,10 @@ it.each(["清空", "删除", "改写"])(
         content: authored ? "<p>画布手写</p>" : "<p><br></p>",
       };
     flow.configure({ longBodyHeights: { [id]: authored ? 130 : 0 } });
-    flow.configure({ theme: "builtin-white", longDetails: { tactics: false } });
+    await flow.configure({
+      theme: "builtin-white",
+      longDetails: { tactics: false },
+    });
     expect(note()?.properties.meta?.visible).toBeFalsy();
     const previous = flow.project.value;
     const copy = JSON.parse(JSON.stringify(previous));
@@ -1795,7 +2128,7 @@ it("关闭长图阵容码保留手写题注，码图不落入隐藏后的工作�
     meta: { visible: false },
   });
   expect(graph.nodes[0].properties.style.height).toBeLessThan(full);
-  flow.configure({ theme: "builtin-ink" });
+  await flow.configure({ theme: "builtin-ink" });
   flow.configure({ showQr: true });
   expect(qr()?.properties.image?.url).toBe(image);
   expect(caption().properties).toMatchObject({ text, meta: { visible: true } });
@@ -1926,7 +2259,7 @@ it("新建 PVP 复制默认作者和题图，收藏变化和存档重开不改�
   expect(find("authorBio").properties.meta?.visible).toBe(false);
   expect(find("authorAvatar").properties.image?.url).toBe(author.avatar);
   expect(find("illustration").properties.image?.url).toBe(cover.url);
-  flow.configure({ theme: "builtin-ink" });
+  await flow.configure({ theme: "builtin-ink" });
   expect(find("authorName").properties.text?.content).toBe("春山");
   expect(find("illustration").properties.image?.url).toBe(cover.url);
   flow.create(true);
@@ -1944,7 +2277,7 @@ it("套用作者只换内容和显隐，固定同款题图后可恢复跟随主�
   headline.properties.text = { content: "我的攻略", rich: false };
   expect(flow.content.apply({ kind: "cover", url: original })).toBe(true);
   expect(flow.content.current?.followTheme).toBe(false);
-  flow.configure({ theme: "builtin-ink" });
+  await flow.configure({ theme: "builtin-ink" });
   expect(find("illustration").properties.image?.url === original).toBe(true);
   expect(flow.content.apply({ kind: "cover", url: "" })).toBe(true);
   expect(flow.content.current?.followTheme).toBe(true);

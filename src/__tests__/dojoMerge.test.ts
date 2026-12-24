@@ -316,6 +316,22 @@ describe("重新排版道馆画布", () => {
     ).toThrow("分组或名称标签");
   });
 
+  it("重排忽略自动时间戳，遇到多处手改时一起提示且不破坏原图", () => {
+    const previous = graph(
+      label("甲", 40, 30, "原文"),
+      label("乙", 40, 130, "说明"),
+    );
+    const live = structuredClone(previous);
+    live.nodes[0].properties.meta!.updatedAt = 1234;
+    expect(mergeDojoGraph(previous, live, graph()).nodes).toHaveLength(0);
+    live.nodes[0].properties.text!.content = "改过的标题";
+    live.nodes[1].x! += 50;
+    expect(() => mergeDojoGraph(previous, live, graph())).toThrow(
+      "「甲」、「乙」等 2 个图层",
+    );
+    expect(live.nodes[0].properties.text!.content).toBe("改过的标题");
+  });
+
   it("拒绝使用现有独立图层的 ID 创建新图层", () => {
     const live = graph(label("reused-id", 30, 30, "自己的说明"));
     const next = graph(label("reused-id", 40, 40, "新的自动字段", "A"));

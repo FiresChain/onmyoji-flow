@@ -52,10 +52,7 @@ export function currentLongContent(project: DojoProject, graph: GraphDocument) {
   const cover = node(coverImageId);
   const pending = project.pendingLongContent;
   const url = cover?.properties.image?.url ?? pending?.cover;
-  const followTheme =
-    !pending?.cover &&
-    !cover?.properties.meta?.fixedCover &&
-    (!url || url === linkedTeamTheme(project.theme).art);
+  const followTheme = !pending?.cover && !cover?.properties.meta?.fixedCover;
   const flags = project.longDetails;
   const author = pending?.author;
   const avatar =

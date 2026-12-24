@@ -18,7 +18,9 @@ import {
 } from "@/utils/teamCodeProjection";
 import { validateTeamTemplate } from "./teamTemplate";
 import { DEFAULT_TEAM_TEMPLATE_ID } from "@/configs/teamTemplates";
+import { defaultPvpTheme, isPvpTheme } from "@/configs/pvpThemes";
 import { readTeamTemplateLibrary } from "./teamTemplateStorage";
+import { readLongPageEdits } from "./longPageEdits";
 import { isOriginalDesign } from "@/configs/originals";
 import type { LinkedRole, TeamBuildRef } from "./linkedTeams";
 import {
@@ -28,10 +30,9 @@ import {
   readTeamBuildRef,
 } from "./linkedTeams";
 
-const emptyProject = (): DojoProject => ({
+const emptyProject = (): Omit<DojoProject, "theme"> => ({
   version: 1,
   entries: [],
-  theme: "builtin-sakura",
   title: "",
   note: "",
   presentation: { mode: "suggested", names: "full" },
@@ -44,6 +45,8 @@ export const emptyDojo = (): DojoProject => ({
   ...emptyProject(),
   layout: "dojo",
   dojoLayout: "long",
+  longEdition: "article",
+  theme: defaultPvpTheme,
 });
 
 export function projectFromGuide(guide: GuideProject): DojoProject {
@@ -298,6 +301,11 @@ export function restoreDojo(input: unknown): DojoProject | undefined {
       p.origin && Number.isFinite(p.origin.x) && Number.isFinite(p.origin.y)
         ? { x: p.origin.x, y: p.origin.y }
         : undefined;
+    // Keep the historical cover for saved projects without a valid PVP theme.
+    const fallbackTheme =
+      layout === "dojo" ? "builtin-sakura" : DEFAULT_TEAM_TEMPLATE_ID;
+    const longPageEdits =
+      layout === "dojo" ? readLongPageEdits(p.longPageEdits) : undefined;
     return {
       ...emptyProject(),
       entries,
@@ -311,11 +319,11 @@ export function restoreDojo(input: unknown): DojoProject | undefined {
         : {}),
       origin,
       theme:
-        isOriginalDesign(p.theme) || (layout === "portrait" && p.theme === "")
+        isOriginalDesign(p.theme) ||
+        (layout === "dojo" && isPvpTheme(p.theme)) ||
+        (layout === "portrait" && p.theme === "")
           ? p.theme
-          : layout === "dojo"
-            ? "builtin-sakura"
-            : DEFAULT_TEAM_TEMPLATE_ID,
+          : fallbackTheme,
       title: cleanTeamText(p.title),
       note: cleanTeamText(p.note),
       presentation: validatePresentation(p.presentation ?? {}),
@@ -341,6 +349,7 @@ export function restoreDojo(input: unknown): DojoProject | undefined {
         longBodyHeights: Object.fromEntries(bodyHeights),
       }),
       ...(heights.length && { longTextHeights: Object.fromEntries(heights) }),
+      ...(longPageEdits && { longPageEdits }),
       ...(sections.includes("preface") &&
         Number.isFinite(p.prefaceHeight) &&
         p.prefaceHeight! > 0 &&

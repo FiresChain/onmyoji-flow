@@ -32,7 +32,7 @@
         <div v-if="linked" class="linked-controls">
           <el-select v-model="theme" aria-label="组合风格" :disabled="applying">
             <el-option
-              v-for="item in themes"
+              v-for="item in pvpThemes"
               :key="item.id"
               :label="item.name"
               :value="item.id"
@@ -289,6 +289,7 @@
 
 <script setup lang="ts">
 import { computed, ref } from "vue";
+import { pvpThemes } from "@/configs/pvpThemes";
 import type { LinkedRole } from "@/utils/linkedTeams";
 import type { GraphDocument } from "@/ts/schema";
 import { useLinkedBatch } from "@/components/composables/useLinkedBatch";
@@ -299,7 +300,6 @@ import { useSafeI18n } from "@/ts/useSafeI18n";
 const props = defineProps<{
   linked?: boolean;
   cover?: boolean;
-  themes?: { id: string; name: string }[];
   rows: TeamBatchRow[];
   defaultTitle: (row: TeamBatchRow) => string;
   readyCount: number;

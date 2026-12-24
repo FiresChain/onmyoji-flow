@@ -2,6 +2,7 @@ import { nextTick, reactive, ref } from "vue";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { mount, flushPromises } from "@vue/test-utils";
 import GuideAssistant from "@/components/guideLab/GuideAssistant.vue";
+import { defaultPvpTheme } from "@/configs/pvpThemes";
 import {
   guideCredentialsKey,
   type GuideService,
@@ -100,7 +101,7 @@ describe("内置服务", () => {
       expect.objectContaining({
         builds: [expect.objectContaining({ sets: "油赤子" })],
       }),
-      "builtin-sakura",
+      defaultPvpTheme,
       "鬼吞带油赤子",
     );
     await choose("DeepSeek");

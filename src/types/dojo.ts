@@ -1,5 +1,6 @@
 import type { GuidePresentation, TeamTemplate } from "@/types/teamTemplate";
 import type { LinkedEntry, LinkedRole } from "@/utils/linkedTeams";
+import type { NodeProperties, NodeStyle } from "@/ts/schema";
 
 // Shared by guide generation, live measurement and workspace restoration.
 export const guideHeightLimit = 14000;
@@ -59,6 +60,25 @@ export const longDisplayDefaults = {
 } as const;
 export type LongDisplayMode = "both" | "icons" | "text";
 export type LongTextKey = (typeof longTextKeys)[number];
+export type LongPageEditKey =
+  | Exclude<LongTextKey, "heading">
+  | "prefaceText"
+  | "authorAvatar";
+export type LongPageEdit = {
+  dx?: number;
+  dy?: number;
+  zIndex?: number;
+  style?: Partial<NodeStyle>;
+  text?: NodeProperties["text"];
+  image?: Partial<NonNullable<NodeProperties["image"]>> & {
+    plain?: true;
+  };
+  name?: string;
+  visible?: boolean;
+  locked?: boolean;
+  hiddenBeforeSection?: boolean;
+  longMinHeight?: number;
+};
 export type LongDetail = (typeof longDetailKeys)[number];
 export type LongSection = (typeof longSectionKeys)[number];
 
@@ -82,7 +102,7 @@ export interface DojoProject {
   layout?: "portrait" | "cover" | "dojo";
   /** Legacy dojo projects without this field use pagination. */
   dojoLayout?: "long" | "pages";
-  /** Absent on existing drawings. Only a new guide or an explicit switch opts in. */
+  /** New guides use the article layout. Older drawings omit the field. */
   longEdition?: "article";
   longDisplay?: Partial<
     Record<keyof typeof longDisplayDefaults, LongDisplayMode>
@@ -95,6 +115,8 @@ export interface DojoProject {
   /** Measured body rows keyed by stable generated text node IDs. Zero collapses an optional field. */
   longBodyHeights?: Record<string, number>;
   longTextHeights?: Partial<Record<LongTextKey, number>>;
+  /** User edits to generated long-sheet fields without a corresponding page layer. */
+  longPageEdits?: Partial<Record<LongPageEditKey, LongPageEdit>>;
   customTemplate?: TeamTemplate;
   version: 1;
   entries: DojoEntry[];

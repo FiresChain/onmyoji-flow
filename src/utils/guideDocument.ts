@@ -13,6 +13,8 @@ import {
 } from "./guideLab/guideProject";
 import { configBlocks, withGuideOrder } from "./guideOrder";
 import { linkedEntryIdPattern } from "./linkedTeams";
+import { isPvpTheme } from "@/configs/pvpThemes";
+import { DEFAULT_TEAM_TEMPLATE_ID } from "@/configs/teamTemplates";
 
 // Projections are read-only snapshots. Their identity is also used by outstanding
 // editor sessions and the ephemeral QR cache, neither of which belongs in JSON.
@@ -227,7 +229,10 @@ export function teamOutputFor(
   project: DojoProject,
   previous?: TeamOutput,
 ): TeamOutput {
-  if (project.layout !== "dojo") return project;
+  if (project.layout !== "dojo")
+    return isPvpTheme(project.theme)
+      ? { ...project, theme: DEFAULT_TEAM_TEMPLATE_ID }
+      : project;
   const document = assemble(
     withGuideOrder(project),
     previous?.version === 3 ? previous : undefined,
@@ -260,6 +265,8 @@ export function restoreTeamOutput(
     const project = legacy
       ? {
           ...projectFromGuide(legacy),
+          // A pre-workspace guide has no edition. Keep its original drawing.
+          longEdition: undefined,
           ...(saved?.layout === "dojo"
             ? saved
             : { entries: saved?.entries ?? [] }),

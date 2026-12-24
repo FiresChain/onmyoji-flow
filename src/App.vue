@@ -2,6 +2,7 @@
 import { rememberCanvasSettings } from "@/ts/useCanvasSettings";
 import { EventType } from "@logicflow/core";
 import { isOriginalDesign } from "@/configs/originals";
+import { isPvpTheme } from "@/configs/pvpThemes";
 import { cloneTemplateValue } from "@/utils/teamTemplate";
 import { createCanvasClipboard } from "@/utils/canvasClipboard";
 import { measureSectionEvent } from "@/utils/longSectionCanvas";
@@ -237,6 +238,10 @@ const {
   configure,
 } = workspace;
 function chooseTheme(id: string) {
+  if (project.value.layout === "dojo") {
+    if (isPvpTheme(id)) configure({ theme: id, customTemplate: undefined });
+    return;
+  }
   const personal = toolbar.value?.userTemplates.find((item) => item.id === id);
   if (personal && project.value.layout === "portrait")
     applyTemplate(personal, true);

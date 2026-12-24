@@ -11,6 +11,8 @@ type FitMode = "contain" | "cover" | "fill";
 const isLongCover = ref(false);
 const isAuthorAvatar = ref(false);
 const isTeamQr = ref(false);
+const isPvpOrnament = ref(false);
+const mirrored = ref(false);
 const imageUrl = ref("");
 const fit = ref<FitMode>("contain");
 const effect = ref<ImageEffect>();
@@ -21,6 +23,8 @@ const { containerStyle } = useNodeAppearance({
     isLongCover.value = node?.id === coverImageId;
     isAuthorAvatar.value = node?.id === authorAvatarId;
     isTeamQr.value = props.templateBinding?.kind === "teamQr";
+    isPvpOrnament.value = !!props.meta?.pvpOrnament;
+    mirrored.value = props.meta?.pvpOrnament === "mirror";
     imageUrl.value = props.image?.url ?? props.url ?? "";
     fit.value = props.image?.fit ?? props.fit ?? "contain";
     effect.value = isTeamQr.value
@@ -33,6 +37,8 @@ const imageStyle = computed(() =>
   effect.value
     ? {
         ...containerStyle.value,
+        // LogicFlow already applies the layer opacity on the foreignObject.
+        opacity: isPvpOrnament.value ? undefined : containerStyle.value.opacity,
         background: "transparent",
         borderWidth: 0,
         boxShadow: "none",
@@ -49,6 +55,7 @@ const imageStyle = computed(() =>
       'author-avatar': isAuthorAvatar,
       'team-qr': isTeamQr,
       'illustrated-image': effect,
+      'pvp-ornament': isPvpOrnament,
     }"
     :style="imageStyle"
   >
@@ -57,7 +64,10 @@ const imageStyle = computed(() =>
         v-if="imageUrl"
         :src="imageUrl"
         :alt="t('flow.imageNode.alt')"
-        :style="{ objectFit: fit }"
+        :style="{
+          objectFit: fit,
+          transform: mirrored ? 'scaleX(-1)' : undefined,
+        }"
         draggable="false"
       />
       <div v-else-if="isTeamQr" class="placeholder">导入后生成阵容二维码</div>
@@ -79,7 +89,9 @@ const imageStyle = computed(() =>
 <style scoped>
 /* The registry wrapper otherwise follows the image’s intrinsic aspect ratio. */
 :global(
-  .custom-vue-node-content:has(> .image-node:is(.long-cover, .author-avatar))
+  .custom-vue-node-content:has(
+    > .image-node:is(.long-cover, .author-avatar, .pvp-ornament)
+  )
 ) {
   height: 100%;
 }

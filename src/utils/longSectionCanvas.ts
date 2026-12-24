@@ -14,6 +14,14 @@ export const prefaceId = "dojo_long_page_prefaceText";
 export const footerId = "dojo_long_page_footer";
 export const authorAvatarId = "dojo_long_page_authorAvatar";
 export const coverImageId = "dojo_long_page_illustration";
+export function isDojoCover(id: string, meta?: NodeMeta) {
+  return (
+    id === coverImageId ||
+    (!!meta?.dojoShared &&
+      id.startsWith("dojo_") &&
+      id.endsWith("_page_illustration"))
+  );
+}
 export const coverChangedEvent = "flow:long-cover-change";
 export const measureSectionEvent = "flow:measure-long-text";
 export const sectionResizeEvent = "flow:long-text-resize";

@@ -8,6 +8,7 @@ import {
 import { cloneTemplateValue } from "./teamTemplate";
 import {
   coverImageId,
+  isDojoCover,
   authorAvatarId,
   optionalTextDetail,
   emptyLongText,
@@ -72,6 +73,8 @@ function comparableNode(node: GraphNode) {
   delete meta.longSection;
   delete meta.longBodyText;
   delete meta.hiddenBeforeSection;
+  delete meta.createdAt;
+  delete meta.updatedAt;
   const style = normalizeNodeStyle(properties.style, {
     width: properties.width ?? width,
     height: properties.height ?? height,
@@ -137,6 +140,117 @@ function generatedScope(node: GraphNode) {
   if (id) return `entry:${id}`;
 }
 
+// Only call this on generated nodes. A pasted copy can carry the same name,
+// appearance and metadata as a stamp, but does not belong to the old layout.
+function themeDecoration(node: GraphNode) {
+  if (node.type === "vectorNode") return !node.id.startsWith("linkedPaper_");
+  if (node.type !== "imageNode") return false;
+  // Early long sheets used these stamp keys before pvpOrnament was recorded.
+  return (
+    !!node.properties.meta?.pvpOrnament ||
+    /_(?:titleMark|titleEmblem|battleMark|operationMark)$/.test(node.id)
+  );
+}
+
+export type ThemeEdit = "decoration" | "color";
+
+// Compare only the visual fields that replacing a generated decoration resets.
+// Rendering may add metadata, dimensions, or an empty label to an untouched node.
+function decorationChanged(
+  original: GraphNode,
+  live: GraphNode,
+  offset: Point,
+) {
+  if (!sameMovement(movement(original, live), offset)) return true;
+  const before = comparableNode(original);
+  const after = comparableNode(live);
+  const a = before.properties;
+  const b = after.properties;
+  return (
+    before.zIndex !== after.zIndex ||
+    a.meta.visible !== b.meta.visible ||
+    a.meta.locked !== b.meta.locked ||
+    a.width !== b.width ||
+    a.height !== b.height ||
+    !sameValue(a.style, b.style) ||
+    !sameValue(a.image, b.image) ||
+    !sameValue(a.vector, b.vector)
+  );
+}
+
+function inlineColors(content: string) {
+  const template = document.createElement("template");
+  template.innerHTML = content;
+  const colors = new Set<string>();
+  for (const el of template.content.querySelectorAll<HTMLElement>(
+    "[style],font[color]",
+  )) {
+    const color = el.style.color || el.getAttribute("color");
+    if (!color) continue;
+    colors.add(color);
+    el.style.removeProperty("color");
+    if (!el.style.length) el.removeAttribute("style");
+    if (el.tagName === "FONT") el.removeAttribute("color");
+  }
+  return { colors, content: template.innerHTML };
+}
+
+function applyThemeColors(
+  merged: GraphNode,
+  generated: GraphNode,
+  previous: GraphNode,
+  edits?: Set<ThemeEdit>,
+) {
+  if (merged.properties === generated.properties) return;
+  const next = generated.properties.style;
+  const style = merged.properties.style;
+  const text = merged.properties.text;
+  // Preserve authored typography, geometry and content. Do not mutate the
+  // previous drawing (history) or the generated reference used by the merge.
+  if (style.textStyle && next.textStyle) {
+    const color = style.textStyle.color;
+    if (
+      color !== previous.properties.style.textStyle?.color &&
+      color !== next.textStyle.color
+    )
+      edits?.add("color");
+    merged.properties.style = {
+      ...style,
+      textStyle: { ...style.textStyle, color: next.textStyle.color },
+    };
+    if (
+      text?.rich &&
+      text.content !== generated.properties.text?.content &&
+      /color/i.test(text.content)
+    ) {
+      const stripped = inlineColors(text.content);
+      if (stripped.colors.size) {
+        const old = previous.properties.text;
+        const defaults = old?.rich
+          ? inlineColors(old.content).colors
+          : new Set<string>();
+        if ([...stripped.colors].some((value) => !defaults.has(value)))
+          edits?.add("color");
+        merged.properties.text = { ...text, content: stripped.content };
+      }
+    }
+  }
+  if (merged.id.startsWith("linkedPaper_") || merged.type === "assetSelector") {
+    for (const field of ["fill", "stroke"] as const) {
+      if (
+        style[field] !== previous.properties.style[field] &&
+        style[field] !== next[field]
+      )
+        edits?.add("color");
+    }
+    merged.properties.style = {
+      ...merged.properties.style,
+      fill: next.fill,
+      stroke: next.stroke,
+    };
+  }
+}
+
 function commonOffsets(previous: GraphDocument, live: Map<string, GraphNode>) {
   const scopes = new Map<string, Point | null>();
   for (const node of previous.nodes) {
@@ -195,16 +309,27 @@ function mergeNode(previous: GraphNode, live: GraphNode, next: GraphNode) {
     mergeFields(before, edited, next) as GraphNode,
     movement(previous, live),
   );
-  if (
-    node.id === coverImageId &&
-    edited.properties.meta?.fixedCover &&
-    node.properties.image &&
-    edited.properties.image
-  )
-    node.properties.image = {
-      ...node.properties.image,
-      url: edited.properties.image.url,
-    };
+  if (isPageCover(node) && node.properties.image && next.properties.image) {
+    // An imported illustration can differ from the original built-in artwork.
+    // Keep it through unrelated reflows. Only a deliberate replacement pins it.
+    const fixed = edited.properties.meta?.fixedCover;
+    // Revised studio art may replace the asset for an existing theme id.
+    const changed =
+      previous.properties.image?.url !== next.properties.image.url ||
+      (previous.properties.meta?.longSection === "cover" &&
+        next.properties.meta?.longSection === "cover" &&
+        previous.properties.meta?.pvpArtLayout !==
+          next.properties.meta?.pvpArtLayout);
+    if (fixed || changed) {
+      node.properties.image = {
+        ...node.properties.image,
+        url:
+          fixed && edited.properties.image
+            ? edited.properties.image.url
+            : next.properties.image.url,
+      };
+    }
+  }
   const section = next.properties.meta?.longSection;
   if (section) {
     const meta = { ...node.properties.meta, longSection: section };
@@ -283,21 +408,64 @@ function edgeRoute({ startPoint, endPoint, pointsList, text }: RoutedEdge) {
   return { startPoint, endPoint, pointsList, text };
 }
 
-// The old text-only canvas used a different title ID. Match its editable
-// heading once, so a hand-written title and its styling survive the first reflow.
-function rekeyHeading(
+function isPageCover(node: GraphNode) {
+  return (
+    node.type === "imageNode" && isDojoCover(node.id, node.properties.meta)
+  );
+}
+
+// Long sheets have a global header. The first paged header belongs to its
+// leading team, which can change even on a reorder. Match only this pair.
+function headerKeys(previous: GraphDocument, next: GraphDocument) {
+  const keys = new Map<string, string>();
+  const oldCover = previous.nodes.find(isPageCover);
+  const newCover = next.nodes.find(isPageCover);
+  if (!oldCover || !newCover || oldCover.id === newCover.id) return keys;
+  const pageChange =
+    oldCover.id === coverImageId || newCover.id === coverImageId;
+  for (const suffix of ["illustration", "heading"]) {
+    const from = oldCover.id.replace(/illustration$/, suffix);
+    const to = newCover.id.replace(/illustration$/, suffix);
+    const source = previous.nodes.find((n) => n.id === from);
+    const target = next.nodes.find((n) => n.id === to);
+    if (!source || !target) continue;
+    // Do not move one configuration's own title onto a different team.
+    if (
+      !pageChange &&
+      suffix === "heading" &&
+      source.properties.text?.content !== target.properties.text?.content
+    )
+      continue;
+    keys.set(from, to);
+    // If the new first page already existed, preserve its independently edited
+    // cover as well. The normal removal protection handles a missing destination.
+    if (previous.nodes.some((n) => n.id === to)) keys.set(to, from);
+  }
+  return keys;
+}
+
+function rekeyGraph(
   graph: GraphDocument,
-  from: string,
-  to: string,
+  keys: Map<string, string>,
 ): GraphDocument {
+  const remap = (id: string) => keys.get(id) ?? id;
   return {
-    nodes: graph.nodes.map((node) =>
-      node.id === from ? { ...node, id: to } : node,
-    ),
+    nodes: graph.nodes.map((node) => {
+      if (keys.has(node.id)) return { ...node, id: remap(node.id) };
+      if (node.type !== "dynamic-group") return node;
+      const children = getDynamicGroupChildIds(node);
+      if (!children.some((id) => keys.has(id))) return node;
+      const updated = children.map(remap);
+      return {
+        ...node,
+        children: updated,
+        properties: { ...node.properties, children: updated },
+      };
+    }),
     edges: graph.edges.map((edge) => ({
       ...edge,
-      sourceNodeId: edge.sourceNodeId === from ? to : edge.sourceNodeId,
-      targetNodeId: edge.targetNodeId === from ? to : edge.targetNodeId,
+      sourceNodeId: remap(edge.sourceNodeId),
+      targetNodeId: remap(edge.targetNodeId),
     })),
   };
 }
@@ -307,7 +475,17 @@ export function mergeDojoGraph(
   live: GraphDocument,
   next: GraphDocument,
   resetText?: ReadonlySet<string>,
+  {
+    resetThemeArt = false,
+    switchingLayout = false,
+    themeEdits,
+  }: {
+    resetThemeArt?: boolean;
+    switchingLayout?: boolean;
+    themeEdits?: Set<ThemeEdit>;
+  } = {},
 ): GraphDocument {
+  const keys = headerKeys(previous, next);
   const oldTitle = previous.nodes.find(
     (node) =>
       node.id.startsWith("guide_") && node.properties.meta?.name === "攻略标题",
@@ -324,9 +502,12 @@ export function mergeDojoGraph(
       heading.id !== oldTitle.id &&
       !previous.nodes.some((node) => node.id === heading.id)
     ) {
-      previous = rekeyHeading(previous, oldTitle.id, heading.id);
-      live = rekeyHeading(live, oldTitle.id, heading.id);
+      keys.set(oldTitle.id, heading.id);
     }
+  }
+  if (keys.size) {
+    previous = rekeyGraph(previous, keys);
+    live = rekeyGraph(live, keys);
   }
   const before = elementIndex(normalizeGraphRawDataSchema(previous));
   const current = elementIndex(normalizeGraphRawDataSchema(live));
@@ -335,7 +516,15 @@ export function mergeDojoGraph(
     if (isGuideSoul(old) && current.nodes.get(id)?.type === "imageNode")
       before.nodes.set(id, legacySoulImage(old));
   }
-  const offsets = commonOffsets(previous, current.nodes);
+  const offsets = commonOffsets(
+    resetThemeArt
+      ? {
+          ...previous,
+          nodes: previous.nodes.filter((node) => !themeDecoration(node)),
+        }
+      : previous,
+    current.nodes,
+  );
 
   for (const id of proposed.ids) {
     if (current.ids.has(id) && !before.ids.has(id)) {
@@ -352,6 +541,7 @@ export function mergeDojoGraph(
   }
 
   const nodes: GraphNode[] = [];
+  const conflicts: string[] = [];
   for (const node of live.nodes) {
     const former = before.nodes.get(node.id);
     const generated = proposed.nodes.get(node.id);
@@ -383,20 +573,61 @@ export function mergeDojoGraph(
         }
         nodes.push(shifted);
       } else nodes.push(node);
+    } else if (
+      (resetThemeArt || (switchingLayout && themeEdits && !generated)) &&
+      themeDecoration(former) &&
+      former.type === edited.type &&
+      (!generated || themeDecoration(generated))
+    ) {
+      if (
+        themeEdits &&
+        !themeEdits.has("decoration") &&
+        decorationChanged(former, edited, offsets(former))
+      )
+        themeEdits.add("decoration");
+      // A theme switch discards local art edits, not a whole-page move.
+      // Keep any user-created group membership when the same layer survives.
+      if (generated) {
+        const replacement = offsetNode(generated, offsets(generated));
+        const groupId = edited.properties.meta?.groupId;
+        if (groupId)
+          replacement.properties = {
+            ...replacement.properties,
+            meta: { ...replacement.properties.meta, groupId },
+          };
+        nodes.push(replacement);
+      }
     } else if (generated) {
       const merged = mergeNode(former, edited, generated);
       if (resetText?.has(node.id))
         merged.properties.text = generated.properties.text;
+      if (resetThemeArt)
+        applyThemeColors(merged, generated, former, themeEdits);
       nodes.push(merged);
     } else if (
       !sameMovement(movement(former, edited), offsets(former)) ||
       !sameValue(comparableNode(former), comparableNode(edited))
     ) {
       const name = edited.properties.meta?.name || "未命名图层";
-      throw new Error(
-        `本次排版会移除手动修改过的「${name}」。请先复制保留，再删除原图层。`,
+      conflicts.push(
+        former.id === coverImageId
+          ? "长图题图 · " + name
+          : isPageCover(former)
+            ? "分页题图 · " + name
+            : name,
       );
     }
+  }
+  if (conflicts.length) {
+    const names = [...new Set(conflicts)]
+      .slice(0, 3)
+      .map((name) => "「" + name + "」")
+      .join("、");
+    const count =
+      conflicts.length > 1 ? "等 " + conflicts.length + " 个图层" : "";
+    throw new Error(
+      `本次排版会移除手动修改过的${names}${count}。新排版没有对应位置，已保留原画布。请先备份这些修改，再还原或移除原图层。`,
+    );
   }
   for (const node of next.nodes) {
     // Earlier versions omitted hidden lineup names and speed rows entirely.
@@ -413,7 +644,15 @@ export function mergeDojoGraph(
       before.nodes.get(node.id)?.properties.meta?.visible === false &&
       node.properties.meta?.visible !== false;
     const restoreNote = !current.nodes.has(node.id) && resetText?.has(node.id);
-    if (!before.nodes.has(node.id) || restoreHidden || restoreNote)
+    const restoreArt =
+      resetThemeArt && !current.nodes.has(node.id) && themeDecoration(node);
+    if (restoreArt && before.nodes.has(node.id)) themeEdits?.add("decoration");
+    if (
+      !before.nodes.has(node.id) ||
+      restoreHidden ||
+      restoreNote ||
+      restoreArt
+    )
       nodes.push(offsetNode(node, offsets(node)));
   }
 

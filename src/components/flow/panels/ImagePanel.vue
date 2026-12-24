@@ -8,6 +8,7 @@ import {
   authorAvatarId,
   coverChangedEvent,
   coverImageId,
+  isDojoCover,
 } from "@/utils/longSectionCanvas";
 import { preparePastedImage, readImageDataUrl } from "@/utils/pastedImageNode";
 import {
@@ -107,7 +108,7 @@ const applyImageChanges = (partial: Partial<ImageForm>) => {
   const nextProps = {
     ...baseProps,
     ...(isLongImage.value ? {} : settings),
-    ...(node.id === coverImageId &&
+    ...(isDojoCover(node.id, baseProps.meta) &&
       partial.url !== undefined && {
         meta: { ...baseProps.meta, fixedCover: true },
       }),

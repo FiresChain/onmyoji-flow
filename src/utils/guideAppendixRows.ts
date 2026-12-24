@@ -24,6 +24,22 @@ const skillSize = 44;
 const rowIndex = (index: number) => String(index + 1).padStart(2, "0");
 const deEmphasis = (theme: LinkedTeamTheme) => theme.ink + "cc";
 
+function buildRowWash(
+  accent: string,
+  index: number,
+  limitsOffset: number | undefined,
+  markerOffset: number,
+) {
+  const striped = index % 2 === 0;
+  const wash = striped ? accent + "0d" : "transparent";
+  const fill =
+    limitsOffset === undefined
+      ? wash
+      : `linear-gradient(90deg, ${wash} ${limitsOffset}px, ${accent}${striped ? "18" : "0c"} ${limitsOffset}px)`;
+  if (index % 4) return fill;
+  return `linear-gradient(${accent}, ${accent}) left top ${markerOffset}px / 5px 36px no-repeat, ${fill}`;
+}
+
 function icon(c: Page, key: string, label: string, rect: Rect, url: string) {
   c.node("imageNode", key, label, rect, 5).properties.image = {
     url,
@@ -441,6 +457,7 @@ export function guideBuildRows(
   options: AppendixOptions & { legacyBuildRows?: LegacyBuildRows },
 ): number {
   let sequence = 0;
+  const styled = t.pvp && !t.pvp.legacy;
   const heroMode = options.longDisplay?.hero ?? longDisplayDefaults.hero;
   const soulMode = options.longDisplay?.soul ?? longDisplayDefaults.soul;
   const legacy = options.legacyBuildRows === "stacked";
@@ -497,11 +514,48 @@ export function guideBuildRows(
   const mainWidth = legacy
     ? metricWidth
     : mainSpan - 8 + Math.round(spare * 0.4);
+  if (t.pvp && inline && configs.some((group) => group.members.length)) {
+    // The current inline table has independent metric and requirement columns.
+    // Anchor labels to the same column edges, including icon-only mode.
+    const columns: [string, string, number, number][] = [
+      ["hero", "式神", portraitLeft, setsLeft - portraitLeft],
+      ["soul", "御魂", setsLeft, setsWidth],
+      ["metric", "指标", metricLeft, metricWidth],
+      ["main", "二四六号位", mainLeft, mainWidth],
+    ];
+    if (showLimits)
+      columns.push(["limits", "属性要求", limitsLeft, right - limitsLeft]);
+    const h = Math.max(
+      ...columns.map(([key]) => c.fitText("buildLabel_" + key, 52, 52)),
+    );
+    c.box(
+      "buildLabelBand",
+      "配装表表头",
+      [inset, y, bodyWidth, h],
+      styled ? "transparent" : t.table,
+    );
+    for (const [key, label, left, w] of columns)
+      c.text(
+        "buildLabel_" + key,
+        "表头 · " + label,
+        [left, y, w, h],
+        label,
+        22,
+        {
+          color: styled ? deEmphasis(t) : t.bannerText,
+          weight: 720,
+          align:
+            key === "limits" ? "right" : key === "metric" ? "center" : "left",
+        },
+      );
+    y += h;
+  }
   for (const group of configs) {
     c.section(group, "config");
     group.members.forEach((member, index) => {
       const key = "member_" + index + "_";
-      const number = rowIndex(sequence++);
+      const row = sequence++;
+      const number = rowIndex(row);
       const hasAvatar = hasPortrait(member);
       const portrait = showIcon(heroMode, hasAvatar);
       const nameVisible = showName(heroMode, hasAvatar);
@@ -785,13 +839,22 @@ export function guideBuildRows(
         key + "paper",
         "配装行底色",
         [inset, y, bodyWidth, height],
-        t.surface,
+        styled
+          ? buildRowWash(
+              t.accent,
+              row,
+              !previous && showLimits ? limitsLeft - inset : undefined,
+              center - y - 18,
+            )
+          : t.pvp && sequence % 2 === 0
+            ? t.tint
+            : t.surface,
       );
       c.box(
         key + "rule",
         "配装行底线",
         [inset, y + height - 1, bodyWidth, 1],
-        t.line,
+        t.pvp ? "transparent" : t.line,
         {},
         -7,
       );
@@ -893,8 +956,8 @@ export function guideBuildRows(
           23,
           {
             align: previous ? "left" : "center",
-            color: t.accent,
-            weight: 690,
+            color: styled ? deEmphasis(t) : t.accent,
+            weight: styled ? 530 : 690,
           },
         ),
       );
@@ -997,6 +1060,7 @@ export function guideMasterRows(
 ): number {
   const masterMode = options.longDisplay?.master ?? longDisplayDefaults.master;
   const skillMode = options.longDisplay?.skill ?? longDisplayDefaults.skill;
+  let skillIndex = 0;
   for (const { member, explicit: source, picks, indexes, uses } of masterRows(
     groups,
     explicit,
@@ -1192,8 +1256,24 @@ export function guideMasterRows(
       );
       if (show) bottom += height;
     }
+    if (t.pvp?.studio) {
+      c.box(
+        key + "skillWash",
+        "技能底色",
+        [inset, y, bodyWidth, bottom + 10 - y],
+        `linear-gradient(90deg,${t.accent}0d 232px,${skillIndex % 2 ? t.accent + "0d" : "transparent"} 232px,transparent 88%)`,
+        {},
+        -16,
+      );
+      skillIndex++;
+    }
     y = bottom + 10;
-    c.box(key + "rule", "技能分隔线", [inset, y - 1, bodyWidth, 1], t.line);
+    c.box(
+      key + "rule",
+      "技能分隔线",
+      [inset, y - 1, bodyWidth, 1],
+      t.pvp?.studio ? "transparent" : t.pvp ? t.tint : t.line,
+    );
   }
   return y + 28;
 }

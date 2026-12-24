@@ -1,4 +1,6 @@
 import { mergeDojoGraph } from "@/utils/dojoMerge";
+import { placeLongContent } from "@/utils/longContent";
+import { pvpThemes } from "@/configs/pvpThemes";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { loadAssetCatalog } from "@/configs/assetCatalog";
 import { validateRootDocumentV1, type GraphDocument } from "@/ts/schema";
@@ -554,6 +556,330 @@ describe("buildDojoGraph", () => {
       "没有已开启配装的式神",
     );
   });
+});
+
+it("已保存的思祸石长图重排时更新自动题图与装饰，保留手改内容和作者信息", () => {
+  const long: DojoProject = {
+    ...project,
+    layout: "dojo",
+    dojoLayout: "long",
+    longEdition: "article",
+    theme: "pvp-si-huo-shi",
+    longSections: { author: true },
+  };
+  const old = buildDojoGraph(long, undefined, { pvpEdition: "legacy" }).graph;
+  const live = structuredClone(old);
+  const find = (graph: GraphDocument, key: string) =>
+    graph.nodes.find((n) => n.id.endsWith(key))!;
+  find(live, "_page_heading").properties.text!.content = "我的翻牌";
+  find(live, "_page_authorName").properties.text!.content = "作者署名";
+  const next = buildDojoGraph(long).graph;
+  const merged = mergeDojoGraph(old, live, next);
+  const art = (graph: GraphDocument) =>
+    find(graph, "_page_illustration").properties.image!.url;
+  expect(art(merged)).not.toBe(art(old));
+  expect(art(merged)).toBe(art(next));
+  expect(find(merged, "_page_heading").properties.text!.content).toBe(
+    "我的翻牌",
+  );
+  expect(find(merged, "_page_authorName").properties.text!.content).toBe(
+    "作者署名",
+  );
+  expect(find(merged, "_battle_pickBands").properties.vector).toEqual(
+    find(next, "_battle_pickBands").properties.vector,
+  );
+  expect(find(merged, "_battle_noteCorners")).toBeDefined();
+  expect(merged.nodes[0].properties.meta?.pvpArtLayout).toBe("ink");
+  const again = mergeDojoGraph(next, merged, next);
+  expect(again.nodes.map((n) => n.id)).toEqual(merged.nodes.map((n) => n.id));
+});
+
+it.each(["long", "pages"] as const)(
+  "禅吞凤 %s 从旧配色重排时保留手改标题和编号，自动题图更新",
+  (dojoLayout) => {
+    const guide: DojoProject = {
+      ...project,
+      layout: "dojo",
+      dojoLayout,
+      longEdition: "article",
+      theme: "pvp-chan-tun-feng",
+    };
+    const before = buildDojoGraph(guide, undefined, {
+      pvpEdition: "studio",
+    }).graph;
+    const next = buildDojoGraph(guide).graph;
+    const live = structuredClone(before);
+    const field = (graph: GraphDocument, key: string) =>
+      graph.nodes.find((n) => n.id.endsWith(key))!.properties;
+    field(live, "_page_heading").text!.content = "我的翻牌";
+    field(live, "_battle_number").style.textStyle!.fontSize = 37;
+    const merged = mergeDojoGraph(before, live, next);
+    expect(field(merged, "_page_heading").text!.content).toBe("我的翻牌");
+    expect(field(merged, "_battle_number").style.textStyle!.fontSize).toBe(37);
+    const cover = (graph: GraphDocument) =>
+      field(graph, "_page_illustration").image!.url;
+    expect(cover(merged)).not.toBe(cover(before));
+    expect(cover(merged)).toBe(cover(next));
+    expect(field(merged, "_battle_number").style.textStyle!.color).toBe(
+      field(next, "_battle_number").style.textStyle!.color,
+    );
+  },
+);
+
+it("已有意象长图可换用工作室原稿，连续切换保留手改且无残余图层", () => {
+  const long: DojoProject = {
+    ...project,
+    layout: "dojo",
+    dojoLayout: "long",
+    longEdition: "article",
+    theme: "pvp-si-tun-huo",
+    longSections: { author: true },
+  };
+  let before = buildDojoGraph(long, undefined, { pvpEdition: "imagery" }).graph;
+  let live = structuredClone(before);
+  const find = (graph: GraphDocument, key: string) =>
+    graph.nodes.find((node) => node.id.endsWith(key))!;
+  find(live, "_page_illustration").properties.image!.url =
+    "data:image/webp;base64,b2xk";
+  find(live, "_battle_operation").properties.text!.content = "手改打法";
+  for (const { id } of pvpThemes) {
+    const next = buildDojoGraph({ ...long, theme: id }).graph;
+    live = mergeDojoGraph(before, live, next);
+    expect(find(live, "_page_illustration").properties.image?.url).toBe(
+      find(next, "_page_illustration").properties.image?.url,
+    );
+    expect(find(live, "_battle_operation").properties.text?.content).toBe(
+      "手改打法",
+    );
+    expect(live.nodes.map((n) => n.id).sort()).toEqual(
+      next.nodes.map((n) => n.id).sort(),
+    );
+    if (id !== "pvp-si-huo-shi") {
+      expect(find(live, "_battle_chapterDetail").zIndex).toBeGreaterThan(
+        find(live, "_battle_crest").zIndex!,
+      );
+      expect(find(live, "_page_coverRight").properties.meta?.pvpOrnament).toBe(
+        "mirror",
+      );
+    }
+    before = next;
+  }
+});
+
+it("确认换主题后重建删改过的图案，保留同名副本、固定题图和手改文案", () => {
+  const long: DojoProject = {
+    ...project,
+    layout: "dojo",
+    dojoLayout: "long",
+    longEdition: "article",
+    theme: "pvp-shen-long-ping",
+  };
+  const previous = buildDojoGraph(long).graph;
+  const live = structuredClone(previous);
+  const find = (g: GraphDocument, key: string) =>
+    g.nodes.find((n) => n.id.endsWith(key))!;
+  const formerMark = find(live, "_page_titleMarkRight");
+  formerMark.x! += 15;
+  formerMark.properties.style.opacity = 0.41;
+  const copy = { ...structuredClone(formerMark), id: "my-decoration" };
+  live.nodes.push(copy);
+  const currentMark = find(live, "_battle_battleMark");
+  currentMark.x! += 50;
+  currentMark.properties.meta!.visible = false;
+  currentMark.properties.style.width = 42;
+  const crest = find(live, "_battle_crest");
+  crest.properties.style.opacity = 0.1;
+  const deleted = find(live, "_battle_operationMark");
+  live.nodes = live.nodes.filter((n) => n.id !== deleted.id);
+  const note = find(live, "_battle_operation");
+  note.x! += 12;
+  note.properties.text = {
+    rich: true,
+    content: '<p><strong style="color:red">保留打法</strong></p>',
+  };
+  Object.assign(note.properties.style.textStyle!, {
+    fontSize: 35,
+    fontWeight: 900,
+    color: "#009900",
+  });
+  const url = "data:image/jpeg;base64,/9j/2Q==";
+  placeLongContent(live, { cover: url }, long.theme);
+  const target = buildDojoGraph({ ...long, theme: "pvp-si-huo-shi" }).graph;
+  expect(() => mergeDojoGraph(previous, live, target)).toThrow("角色纹样");
+  const result = mergeDojoGraph(previous, live, target, undefined, {
+    resetThemeArt: true,
+  });
+  expect(result.nodes.some((n) => n.id === formerMark.id)).toBe(false);
+  expect(find(result, copy.id)).toEqual(copy);
+  for (const { id } of [currentMark, crest, deleted]) {
+    expect(find(result, id)).toEqual(find(target, id));
+  }
+  expect(find(result, "_page_illustration").properties.image?.url).toBe(url);
+  const edited = find(result, note.id);
+  const initial = find(target, note.id);
+  expect(edited.properties.text?.content).toBe(
+    "<p><strong>保留打法</strong></p>",
+  );
+  expect(edited.properties.style.textStyle).toMatchObject({
+    fontSize: 35,
+    fontWeight: 900,
+    color: initial.properties.style.textStyle?.color,
+  });
+  expect(edited.x).toBe(initial.x! + 12);
+  expect(note.properties.text.content).toContain("color:red");
+  const returned = mergeDojoGraph(target, result, previous, undefined, {
+    resetThemeArt: true,
+  });
+  expect(find(returned, formerMark.id)).toEqual(find(previous, formerMark.id));
+  expect(find(returned, copy.id)).toEqual(copy);
+});
+
+it("长图固定题图跟随首张分页，其他页用主题图，切回长图还原题图", () => {
+  const long: DojoProject = {
+    ...project,
+    layout: "dojo",
+    dojoLayout: "long",
+    longEdition: "article",
+    theme: "builtin-sakura",
+  };
+  const initial = buildDojoGraph(long).graph;
+  const live = structuredClone(initial);
+  const cover = "data:image/jpeg;base64,/9j/2Q==";
+  placeLongContent(live, { cover }, long.theme);
+  const switched = buildDojoGraph({ ...long, theme: "pvp-si-huo-shi" }).graph;
+  const image = (graph: GraphDocument) =>
+    graph.nodes.find((n) => n.id === "dojo_long_page_illustration")!.properties
+      .image?.url;
+  expect(image(mergeDojoGraph(initial, live, switched))).toBe(cover);
+  const pages = buildDojoGraph({ ...long, dojoLayout: "pages" }).graph;
+  const paged = mergeDojoGraph(initial, live, pages);
+  const covers = paged.nodes
+    .filter((node) => node.id.endsWith("_page_illustration"))
+    .sort((a, b) => a.y! - b.y!);
+  expect(covers).toHaveLength(2);
+  expect(covers[0].properties.image?.url).toBe(cover);
+  expect(covers[0].properties.meta?.fixedCover).toBe(true);
+  expect(covers[1].properties.image?.url).toBe(image(initial));
+  const back = mergeDojoGraph(pages, paged, initial);
+  expect(image(back)).toBe(cover);
+  covers[1].properties.image!.url = "data:image/png;base64,AA==";
+  expect(() => mergeDojoGraph(pages, paged, initial)).toThrow("分页题图");
+  expect(image(live)).toBe(cover);
+});
+
+it.each(pvpThemes.map(({ id }) => id))(
+  "%s 的未修改画布可在长图和分页间往返，保留对局与配置归属",
+  (theme) => {
+    const settings: DojoProject = {
+      ...project,
+      theme,
+      layout: "dojo",
+      longEdition: "article",
+      longSections: { author: true, footer: true },
+    };
+    const draw = (dojoLayout: "long" | "pages") =>
+      buildDojoGraph({ ...settings, dojoLayout }).graph;
+    const long = draw("long");
+    const pages = draw("pages");
+    const merged = mergeDojoGraph(long, structuredClone(long), pages);
+    const returned = mergeDojoGraph(pages, merged, draw("long"));
+
+    const covers = (graph: GraphDocument) =>
+      graph.nodes.filter(({ id }) => id.endsWith("_page_illustration"));
+    expect(covers(merged)).toHaveLength(2);
+    expect(covers(returned)).toHaveLength(1);
+    expect(covers(merged).map((node) => node.properties.image?.url)).toEqual(
+      Array(2).fill(covers(long)[0].properties.image?.url),
+    );
+    for (const graph of [merged, returned]) {
+      expect(validateRootDocumentV1(graphAsRoot(graph)).valid).toBe(true);
+      const ids = graph.nodes.map(({ id }) => id);
+      expect(new Set(ids).size).toBe(ids.length);
+      for (const row of settings.entries) {
+        expect(
+          ownNodes(graph, row).some(({ type }) => type === "assetSelector"),
+        ).toBe(true);
+      }
+    }
+  },
+);
+
+it("分页因阵容排序、删除和插入更换首队时可重建页首与题图", () => {
+  const third = entry("00000000-0000-4000-8000-000000000004", "battle");
+  const fourth = entry("00000000-0000-4000-8000-000000000005", "battle");
+  const draw = (entries: DojoEntry[]) =>
+    buildDojoGraph({
+      ...project,
+      layout: "dojo",
+      dojoLayout: "pages",
+      theme: "pvp-si-tun-huo",
+      entries,
+    }).graph;
+  let before = draw([first, second, third, config]);
+  let live = structuredClone(before);
+  for (const [entries, pageOwners] of [
+    [
+      [second, third, first, config],
+      [second, first, config],
+    ],
+    [
+      [third, first, config],
+      [third, config],
+    ],
+    [
+      [fourth, third, first, config],
+      [fourth, first, config],
+    ],
+  ]) {
+    const next = draw(entries);
+    live = mergeDojoGraph(before, live, next);
+    expect(
+      live.nodes
+        .filter(({ id }) => id.endsWith("_page_illustration"))
+        .sort((a, b) => a.y! - b.y!)
+        .map(({ properties }) => properties.meta?.dojoEntryId),
+    ).toEqual(pageOwners.map(({ id }) => id));
+    for (const row of entries) {
+      expect(
+        ownNodes(live, row).some(({ type }) => type === "assetSelector"),
+      ).toBe(true);
+    }
+    before = next;
+  }
+});
+
+it("长图换主题时保留自选题图和阵容码，隐藏正文不会留下纹样", async () => {
+  const long: DojoProject = {
+    ...project,
+    layout: "dojo",
+    dojoLayout: "long",
+    longEdition: "article",
+    theme: "pvp-si-tun-huo",
+    longDetails: { pickNames: true },
+  };
+  const qr = await createTeamCodeQrDataUrl("#TA#long");
+  const urls = new Map([[first.id, qr]]);
+  const old = buildDojoGraph(long, urls).graph;
+  const live = structuredClone(old);
+  const cover = "data:image/png;base64,AA==";
+  placeLongContent(live, { cover }, long.theme);
+  const next = buildDojoGraph(
+    {
+      ...long,
+      theme: "pvp-huo-si-ku-xi-alt",
+      longSections: { lineups: false },
+    },
+    urls,
+  ).graph;
+  const { nodes } = mergeDojoGraph(old, live, next);
+  const find = (key: string) => nodes.find((n) => n.id.endsWith(key))!;
+  expect(find("_page_illustration").properties.image?.url).toBe(cover);
+  expect(find("_page_illustration").properties.meta?.fixedCover).toBe(true);
+  expect(nodes.some((n) => n.properties.image?.url === qr)).toBe(true);
+  expect(find("_battle_battleMark").properties.meta?.visible).toBe(false);
+  expect(find("_battle_pickBands").properties.meta?.visible).toBe(false);
+  expect(find("_page_buildLabelBand").properties.meta?.visible).toBe(true);
+  expect(new Set(nodes.map((n) => n.id)).size).toBe(nodes.length);
 });
 
 it("长图移动首队后共用题图和手改标题保留，码区独立于树的正文定位", async () => {

@@ -2,7 +2,10 @@ import { describe, expect, it, vi } from "vitest";
 import { validateRootDocumentV1, type GraphDocument } from "@/ts/schema";
 import { mergeDojoGraph } from "@/utils/dojoMerge";
 import { appendGuideDraft } from "@/utils/guideLab/appendGuide";
-import { emptyDojo } from "@/utils/dojoProject";
+import { emptyDojo, emptyRegular } from "@/utils/dojoProject";
+import { restoreTeamOutput, teamOutputFor } from "@/utils/guideDocument";
+import { defaultPvpTheme } from "@/configs/pvpThemes";
+import { DEFAULT_TEAM_TEMPLATE_ID } from "@/configs/teamTemplates";
 import type { GuideDraft } from "@/utils/guideLab/draft";
 import {
   buildGuideProjectGraph,
@@ -73,6 +76,33 @@ function nodeWithText(graph: GraphDocument, value: string) {
 }
 
 describe("工作区文字攻略", () => {
+  it("缺少旧主题的攻略继续使用历史题图，常规画布拒绝 PVP 主题", () => {
+    const guide = createGuideProject(draft(), defaultPvpTheme);
+    expect(guide.theme).toBe(defaultPvpTheme);
+    expect(restoreGuideProject({ ...guide, theme: undefined })?.theme).toBe(
+      "builtin-sakura",
+    );
+    expect(
+      restoreTeamOutput({ ...emptyDojo(), theme: undefined }),
+    ).toMatchObject({
+      layout: "dojo",
+      theme: "builtin-sakura",
+    });
+
+    for (const layout of ["cover", "portrait"] as const) {
+      const regular = { ...emptyRegular(), layout, theme: defaultPvpTheme };
+      for (const output of [
+        teamOutputFor(regular),
+        restoreTeamOutput(regular),
+      ]) {
+        expect(output).toMatchObject({
+          layout,
+          theme: DEFAULT_TEAM_TEMPLATE_ID,
+        });
+      }
+    }
+  });
+
   it("恢复白名单内的草稿和标识，并生成等同的可定位长图", () => {
     const project = createGuideProject(
       Object.assign(draft(), { original: "原文", apiKey: "令牌" }),

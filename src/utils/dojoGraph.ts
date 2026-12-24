@@ -1,4 +1,5 @@
 import type { LegacyBuildRows } from "./guideAppendixRows";
+import type { PvpEdition } from "./linkedTeamArt";
 import type { GraphDocument } from "@/ts/schema";
 import {
   guideHeightLimit,
@@ -98,6 +99,7 @@ export function buildDojoGraph(
   qrImages?: ReadonlyMap<string, string>,
   {
     legacyGroupedConfigs,
+    pvpEdition,
     legacyLongLayout,
     legacyBuildRows,
     legacyGuidePreface,
@@ -107,6 +109,7 @@ export function buildDojoGraph(
     retainedCaptions,
   }: {
     legacyGroupedConfigs?: boolean;
+    pvpEdition?: PvpEdition;
     legacyLongLayout?: boolean;
     legacyBuildRows?: LegacyBuildRows;
     legacyGuidePreface?: boolean;
@@ -148,6 +151,7 @@ export function buildDojoGraph(
   };
   const assemble = continuous ? createDojoLongPage : createLinkedPages;
   const options: Parameters<typeof createDojoLongPage>[1] = {
+    pvpEdition,
     legacyLongLayout,
     legacyBuildRows,
     theme: project.theme,

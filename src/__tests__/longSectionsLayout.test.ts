@@ -47,6 +47,7 @@ function project(unresolved: string[] = []): DojoProject {
     ...emptyDojo(),
     layout: "dojo",
     dojoLayout: "long",
+    longEdition: undefined, // Saved layouts with the shared title and counts block.
     theme: "builtin-ink",
     title: "斗技攻略",
     note: "旧版自动说明",

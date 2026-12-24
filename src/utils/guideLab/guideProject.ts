@@ -1,4 +1,6 @@
 import { BUILD_GROUP_SIZE } from "./configGroups";
+import { isOriginalDesign } from "@/configs/originals";
+import { defaultPvpTheme, isPvpTheme } from "@/configs/pvpThemes";
 import type { GraphDocument } from "@/ts/schema";
 import {
   guideHeroKey,
@@ -31,16 +33,10 @@ export type GuideEntry = {
 
 type GuideEntryKeys = { matchups?: string[]; builds?: string[] };
 const guideIdPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
-const themes = new Set([
-  "builtin-ink",
-  "builtin-sakura",
-  "builtin-moon",
-  "builtin-palace",
-  "builtin-white",
-  "builtin-pulse",
-]);
-const guideTheme = (value: unknown) =>
-  typeof value === "string" && themes.has(value) ? value : "builtin-sakura";
+const guideTheme = (value: unknown, fallback: string) =>
+  typeof value === "string" && (isOriginalDesign(value) || isPvpTheme(value))
+    ? value
+    : fallback;
 const newId = () => crypto.randomUUID();
 
 function reconcileKeys<T>(
@@ -126,7 +122,7 @@ export function createGuideProject(
     version: 1,
     id: previous?.id ?? newId(),
     draft,
-    theme: guideTheme(theme),
+    theme: guideTheme(theme, previous?.theme ?? defaultPvpTheme),
     keys: {
       matchups: draft.matchups.map(({ base, changes }, index) => {
         const id = matchupIds[index];
@@ -241,7 +237,7 @@ export function restoreGuideProject(
       version: 1,
       id: readId(field(input, "id")),
       draft,
-      theme: guideTheme(field(input, "theme")),
+      theme: guideTheme(field(input, "theme"), "builtin-sakura"),
       keys: {
         matchups: readList(
           field(keys, "matchups"),

@@ -5,6 +5,14 @@ import pulse from "@/configs/originals/art/pulse.webp?inline";
 import sakura from "@/configs/originals/art/sakura.webp?inline";
 import white from "@/configs/originals/art/white.webp?inline";
 import { sans, serif } from "@/configs/originals/card";
+import {
+  mirrorMoonArt,
+  previousSiHuoShi,
+  pvpArt,
+  studioArt,
+  type StudioArt,
+} from "@/configs/pvpArt";
+import { getPvpTheme, isPvpTheme } from "@/configs/pvpThemes";
 
 const themes = {
   "builtin-sakura": {
@@ -97,9 +105,81 @@ const themes = {
   },
 };
 
-export type LinkedTeamTheme = (typeof themes)[keyof typeof themes];
+export type LinkedTeamTheme = (typeof themes)[keyof typeof themes] & {
+  pvp?: {
+    id: string;
+    legacy: boolean;
+    inkNumbers: boolean;
+    studio?: StudioArt;
+    sectionMark?: string;
+    footMark?: string;
+    gold: string;
+    folded: boolean;
+    marks: readonly string[];
+    titleMark: string;
+    cornerMark: string;
+  };
+};
 
-export function linkedTeamTheme(id: string): LinkedTeamTheme {
+export type PvpEdition = "legacy" | "imagery" | "studio" | "ink";
+
+export function linkedTeamTheme(
+  id: string,
+  edition: PvpEdition = "ink",
+): LinkedTeamTheme {
+  if (isPvpTheme(id)) {
+    const legacy = edition === "legacy";
+    const inkNumbers = edition === "ink" && !!getPvpTheme(id);
+    const mirror =
+      inkNumbers && id === "pvp-chan-tun-feng" ? mirrorMoonArt : undefined;
+    const studio =
+      edition === "studio" || edition === "ink"
+        ? studioArt[id as keyof typeof pvpArt]
+        : undefined;
+    const art =
+      legacy && id === "pvp-si-huo-shi"
+        ? previousSiHuoShi
+        : pvpArt[id as keyof typeof pvpArt];
+    const {
+      gold,
+      folded,
+      marks,
+      titleMark,
+      cornerMark,
+      sectionMark,
+      footMark,
+      ...base
+    } = art as typeof art & { sectionMark?: string; footMark?: string };
+    const accent = mirror?.accent ?? studio?.accent ?? base.accent;
+    const foil = mirror?.gold ?? studio?.gold ?? gold;
+    return {
+      ...base,
+      art: mirror?.art ?? base.art,
+      surface: mirror?.surface ?? base.surface,
+      ink: mirror?.ink ?? studio?.ink ?? base.ink,
+      tint: mirror?.tint ?? studio?.tint ?? base.tint,
+      accent,
+      font: studio ? (studio.numeral === "heavy" ? sans : serif) : base.font,
+      paper: "#ffffff",
+      line: foil,
+      banner: accent,
+      bannerText: "#ffffff",
+      table: accent,
+      pvp: {
+        id,
+        inkNumbers,
+        studio,
+        gold: foil,
+        folded,
+        marks: studio?.marks ?? marks,
+        titleMark: studio?.title ?? titleMark,
+        cornerMark: studio?.notes ?? cornerMark,
+        sectionMark: studio?.table ?? sectionMark,
+        footMark: studio?.foot ?? footMark,
+        legacy,
+      },
+    };
+  }
   return Object.prototype.hasOwnProperty.call(themes, id)
     ? themes[id as keyof typeof themes]
     : themes["builtin-sakura"];

@@ -15,6 +15,7 @@ import {
 } from "@/types/dojo";
 import type { LinkedResult } from "@/utils/linkedTeams";
 import ThemeGallery, { themeNames } from "./ThemeGallery.vue";
+import { getPvpTheme } from "@/configs/pvpThemes";
 import type { TeamTemplate } from "@/types/teamTemplate";
 import { configBlocks, withGuideOrder } from "@/utils/guideOrder";
 import { emptyDojo, emptyRegular } from "@/utils/dojoProject";
@@ -36,7 +37,10 @@ const emit = defineEmits<{
 }>();
 const themesOpen = ref(true);
 function selectTheme(id: string) {
-  const template = props.templates?.find((item) => item.id === id);
+  const template =
+    props.project.layout === "portrait"
+      ? props.templates?.find((item) => item.id === id)
+      : undefined;
   if (template) emit("use-custom", template);
   else emit("change", { theme: id, customTemplate: undefined });
 }
@@ -48,6 +52,9 @@ const editedCount = computed(
 );
 const cover = computed(() => props.project.layout === "cover");
 const dojo = computed(() => props.project.layout === "dojo");
+const pvpTheme = computed(() =>
+  dojo.value ? getPvpTheme(props.project.theme) : undefined,
+);
 const longGuide = computed(
   () => dojo.value && props.project.dojoLayout === "long",
 );
@@ -70,6 +77,12 @@ const custom = computed(() =>
     ? props.project.customTemplate
     : undefined,
 );
+const currentThemeName = computed(
+  () =>
+    custom.value?.name ||
+    pvpTheme.value?.name ||
+    themeNames[props.project.theme],
+);
 const basic = computed(
   () =>
     props.project.layout === "portrait" &&
@@ -84,10 +97,6 @@ const directions = [
 const dojoLayouts = [
   ["long", "长图"],
   ["pages", "分页"],
-] as const;
-const longEditions = [
-  ["article", "基础长图"],
-  [undefined, "旧版长图"],
 ] as const;
 type Section = LongSection | "codes";
 const regions = computed<{ name: string; sections: [Section, string][] }[]>(
@@ -413,6 +422,7 @@ function reset() {
     showQr,
     layout,
     dojoLayout,
+    longEdition,
   } = dojo.value ? emptyDojo() : emptyRegular();
   emit("change", {
     theme,
@@ -425,6 +435,7 @@ function reset() {
     ...(dojoLayout
       ? {
           dojoLayout,
+          longEdition,
           longDetails: undefined,
           longDisplay: undefined,
           longSections: {
@@ -491,23 +502,6 @@ function update(
             {{ label }}
           </button>
         </div>
-        <div
-          v-if="longGuide"
-          class="directions long-editions"
-          role="group"
-          aria-label="长图模板"
-        >
-          <button
-            v-for="[edition, label] in longEditions"
-            :key="label"
-            type="button"
-            :disabled="disabled"
-            :aria-pressed="project.longEdition === edition"
-            @click="emit('change', { longEdition: edition })"
-          >
-            {{ label }}
-          </button>
-        </div>
         <div v-if="hasLegacyCards" class="dojo-summary preset-notice">
           旧卡片没有来源数据，预设只调整新导入的阵容。
         </div>
@@ -536,13 +530,12 @@ function update(
               v-if="
                 !themesOpen ||
                 basic ||
+                (dojo && !pvpTheme) ||
                 (custom && !templates?.some((t) => t.id === custom?.id))
               "
               class="theme-current"
-              :title="custom?.name || themeNames[project.theme]"
-              >{{
-                custom?.name || themeNames[project.theme] || "不使用模板"
-              }}</span
+              :title="currentThemeName"
+              >{{ currentThemeName || "不使用模板" }}</span
             >
           </button>
           <button
@@ -559,6 +552,7 @@ function update(
         <div :id="detailsId + '-themes'" v-show="themesOpen">
           <ThemeGallery
             compact
+            :pvp="dojo"
             :selected="custom?.id ?? project.theme"
             :templates="project.layout === 'portrait' ? templates : undefined"
             :disabled="disabled"
@@ -991,10 +985,6 @@ select:focus-visible {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 4px;
-}
-
-.long-editions {
-  margin-top: 4px;
 }
 
 .directions button {

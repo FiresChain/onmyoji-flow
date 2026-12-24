@@ -1,4 +1,5 @@
 import { computed, reactive, ref, watch } from "vue";
+import { defaultPvpTheme } from "@/configs/pvpThemes";
 import type { TeamBatchRow } from "./useTeamBatchImport";
 import {
   detectLinkedRole,
@@ -17,7 +18,7 @@ export function useLinkedBatch(props: {
   pending: boolean;
 }) {
   const title = ref("");
-  const theme = ref("builtin-sakura");
+  const theme = ref(defaultPvpTheme);
   const mode = ref<GuideMode>("suggested");
   const shortNames = ref(false);
   const page = ref(0);

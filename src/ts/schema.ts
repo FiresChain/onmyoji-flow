@@ -48,6 +48,7 @@ export interface NodeStyle {
     fontFamily?: string;
     fontSize?: number;
     fontWeight?: number | string;
+    fontStyle?: "normal" | "italic";
     lineHeight?: number;
     align?: "left" | "center" | "right";
     verticalAlign?: "top" | "middle" | "bottom";
@@ -74,6 +75,10 @@ export interface NodeMeta {
   compactGuide?: true;
   /** Long paper with one heading per matchup and numbered builds. */
   matchupGuide?: true;
+  /** The artwork used to reconstruct the last generated long sheet for editing. */
+  pvpArtLayout?: "imagery" | "studio" | "ink";
+  /** The surrounding LogicFlow foreignObject applies the ornament opacity. */
+  pvpOrnament?: true | "mirror";
   /** Article build rows use a centered identity column and a trailing annotation line. */
   centeredBuilds?: true;
   /** Saved column order for merging manual edits against the original drawing. */

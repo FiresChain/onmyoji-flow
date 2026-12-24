@@ -119,7 +119,7 @@ it("重开后保留合法候选与分组，编辑候选或技能会使原码失�
   ).toBeUndefined();
 });
 
-it("两种版式展示同手的多套配装与阴阳师候选，保留手填配速和独立范围", () => {
+it("旧版长图和分页展示同手的多套配装与阴阳师候选，保留手填配速和独立范围", () => {
   const one = config("one", 47);
   const two = config("two", 48, true);
   const lineup = {
@@ -137,6 +137,7 @@ it("两种版式展示同手的多套配装与阴阳师候选，保留手填配�
     const project = {
       ...emptyDojo(),
       dojoLayout,
+      longEdition: undefined,
       showQr: true,
       entries: [lineup, one, two],
     };

@@ -65,6 +65,91 @@ function pickLabel(names: string[], width: number) {
   return { text: lines.join("\n"), font };
 }
 
+type PickBandRow = { first: number; last: number; y: number };
+type PickBandHand = {
+  fixed: boolean;
+  right: number;
+  rows: PickBandRow[];
+};
+
+// Track image centers so a longer name never makes an isolated hand's backing
+// wider or taller. The ornament keeps its frame and existing layer key.
+function pickBands(
+  c: Page,
+  theme: LinkedTeamTheme,
+  top: number,
+  height: number,
+  end: number,
+  size: number,
+  hands: PickBandHand[],
+) {
+  if (!theme.pvp || end <= inset) return;
+  const originY = top - 4;
+  if (theme.pvp.legacy) {
+    const w = end - inset;
+    const h = height + 8;
+    const split =
+      (hands.filter((hand) => hand.fixed).pop()?.right ?? inset) - inset;
+    const options =
+      split < w
+        ? `<path d="M${split + 7} 0H${w}L${w - 12} ${h}H${split - 5}Z" fill="${theme.pvp.gold}" opacity=".16"/><path d="M${w - 5} 0l-6 42" stroke="${theme.pvp.gold}" stroke-width="3"/>`
+        : "";
+    c.ornament(
+      "pickBands",
+      "翻牌分组底色",
+      [inset, originY, w, h],
+      `<path d="M12 0H${split}L${split - 12} ${h}H0Z" fill="${theme.tint}" opacity=".80"/>${options}`,
+      -15,
+    );
+    return;
+  }
+  const fixed: PickBandRow[] = [];
+  const paths: string[] = [];
+  const ribbon = (rows: PickBandRow[]) => {
+    if (!rows.length) return;
+    const points = rows
+      .flatMap(({ first, last, y }) => [
+        `${first - inset} ${y - originY}`,
+        `${last - inset} ${y - originY}`,
+      ])
+      .join(" L");
+    paths.push(
+      `<path d="M${points}" stroke="${theme.accent}" stroke-opacity=".13" stroke-width="${size * 0.82}" stroke-linecap="round" stroke-linejoin="round" fill="none"/>`,
+    );
+  };
+
+  for (const hand of hands) {
+    const [first, ...extra] = hand.rows;
+    if (hand.fixed) {
+      fixed.push(first);
+      for (const row of extra) ribbon([row]);
+      continue;
+    }
+    const left =
+      Math.min(...hand.rows.map((row) => row.first)) - size / 2 - inset;
+    const right =
+      Math.min(
+        hand.right,
+        Math.max(...hand.rows.map((row) => row.last)) + size / 2 + 9,
+      ) - inset;
+    const y = first.y - size / 2 - originY;
+    const bottom = hand.rows[hand.rows.length - 1].y + size / 2 - originY;
+    const gold = theme.pvp.gold;
+    paths.push(
+      `<path d="M${left + 12} ${y}H${right - 8}L${right - 20} ${bottom}H${left}Z" fill="${gold}" opacity=".15"/>`,
+      `<path d="M${right} ${y}l-7 ${Math.min(42, size * 0.4)}" stroke="${gold}" stroke-opacity=".8" stroke-width="2.4"/>`,
+    );
+  }
+  ribbon(fixed);
+  c.ornament(
+    "pickBands",
+    "翻牌分组底色",
+    [inset, originY, end - inset, height + 8],
+    paths.join(""),
+    -15,
+  );
+}
+
 export function matchupStrip(
   c: Page,
   theme: LinkedTeamTheme,
@@ -95,15 +180,20 @@ export function matchupStrip(
   const size = Math.min(108, Math.floor(unit - 12));
   let left = inset;
   let bottom = top;
-  for (const { picks, master, weight } of hands) {
+  let end = inset;
+  const bands: PickBandHand[] = [];
+  for (const [i, { picks, master, weight }] of hands.entries()) {
     const w = unit * weight;
+    if (!master) end = left + w;
     const center = left + w / 2;
+    const band = { fixed: i < 4, right: left + w, rows: [] as PickBandRow[] };
+    if (theme.pvp && !master) bands.push(band);
     if (master && left > inset) {
       c.box(
         "masterRule",
         "阴阳师分隔线",
         [left - 1, top + 10, 2, size - 20],
-        theme.line,
+        theme.pvp ? "transparent" : theme.line,
       );
     }
     // Share a hand horizontally. More than five options wrap inside that hand.
@@ -114,6 +204,14 @@ export function matchupStrip(
         row.length === 1
           ? 0
           : Math.min(size * 0.8, (w - size - 12) / (row.length - 1));
+      if (theme.pvp && !master) {
+        const spread = ((row.length - 1) / 2) * step;
+        band.rows.push({
+          first: center - spread,
+          last: center + spread,
+          y: y + size / 2,
+        });
+      }
       const labels: string[] = [];
       row.forEach((member, i) => {
         const cx = center + (i - (row.length - 1) / 2) * step;
@@ -175,6 +273,7 @@ export function matchupStrip(
     bottom = Math.max(bottom, y);
     left += w;
   }
+  pickBands(c, theme, top, bottom - top - 10, end, size, bands);
   return bottom;
 }
 
@@ -322,19 +421,32 @@ export function createGuideStrip(
       return { ...column, rows, height };
     });
     const height = Math.max(...stacks.map((stack) => stack.height));
+    const bands: PickBandHand[] = [];
 
     for (const stack of stacks) {
       const master = stack.slot === masterSlot;
       let y = top + (height - stack.height) / 2;
+      const band = {
+        fixed: stack.slot <= 4,
+        right: stack.left + stack.width,
+        rows: [] as PickBandRow[],
+      };
+      if (theme.pvp && !master) bands.push(band);
       if (master) {
         c.box(
           "masterRule",
           "阴阳师分隔线",
           [stack.left - masterGap / 2 - 1, top + 6, 2, height - 12],
-          theme.line,
+          theme.pvp ? "transparent" : theme.line,
         );
       }
       if (!stack.rows.length) {
+        if (theme.pvp && !master)
+          band.rows.push({
+            first: stack.center,
+            last: stack.center,
+            y: y + size / 2,
+          });
         const rect: [number, number, number, number] = [
           stack.center - size / 2,
           y,
@@ -361,6 +473,14 @@ export function createGuideStrip(
         height: labelHeight,
         visible,
       } of stack.rows) {
+        if (theme.pvp && !master) {
+          const spread = ((row.length - 1) / 2) * size * portraitAdvance;
+          band.rows.push({
+            first: stack.center - spread,
+            last: stack.center + spread,
+            y: y + size / 2,
+          });
+        }
         row.forEach((member, index) => {
           const center =
             stack.center +
@@ -462,6 +582,15 @@ export function createGuideStrip(
         y += size + rowGap + (visible ? labelHeight : 0);
       }
     }
+    pickBands(
+      c,
+      theme,
+      top,
+      height,
+      columns[handCount].left - masterGap,
+      size,
+      bands,
+    );
     return top + height + rowGap;
   };
 }

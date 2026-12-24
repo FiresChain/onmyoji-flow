@@ -2,6 +2,7 @@ import { ElSwitch } from "element-plus";
 import { enableAutoUnmount, mount } from "@vue/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import DojoPresetPanel from "@/components/flow/DojoPresetPanel.vue";
+import { pvpThemes } from "@/configs/pvpThemes";
 import type { DojoEntry, DojoProject } from "@/types/dojo";
 import { emptyDojo, emptyRegular, restoreDojo } from "@/utils/dojoProject";
 import { createGuideProject } from "@/utils/guideLab/guideProject";
@@ -19,14 +20,13 @@ vi.mock("@/configs/assetCatalog", async (importOriginal) => ({
   getAssetDataSource: () => [],
 }));
 
-vi.mock("@/utils/linkedTeamArt", () => ({
-  linkedTeamTheme: () => ({ art: "" }),
-}));
-
 describe("PVP 版式持久化", () => {
   it("新建默认长图，旧项目保持分页，常规项目没有 PVP 版式", () => {
     const project = emptyDojo();
-    expect(project.dojoLayout).toBe("long");
+    expect(project).toMatchObject({
+      dojoLayout: "long",
+      longEdition: "article",
+    });
     expect(restoreDojo(JSON.parse(JSON.stringify(project)))?.dojoLayout).toBe(
       "long",
     );
@@ -58,6 +58,69 @@ describe("DojoPresetPanel", () => {
       wrapper.findAll("button").find((item) => item.text() === label)!;
     return { wrapper, button };
   };
+
+  it("思祸只显示一张卡，原来的主题仍能恢复名称和选择", async () => {
+    const project = { ...emptyDojo(), theme: "builtin-sakura" };
+    const { wrapper } = render(project);
+    const gallery = wrapper.get('[role="group"][aria-label="主题风格"]');
+    const mainChoices = () => gallery.findAll("button");
+    const coverChoice = '[aria-label="题图样式"]';
+    expect(
+      mainChoices().map((choice) => choice.attributes("aria-label")),
+    ).toEqual(["思祸", "神龙平", "禅吞凤", "骷吸", "平岳", "座凤阎"]);
+    expect(wrapper.get('button[aria-label="主题风格"]').text()).toContain(
+      "花见春笺",
+    );
+    expect(gallery.find('[aria-pressed="true"]').exists()).toBe(false);
+    expect(gallery.find(coverChoice).exists()).toBe(false);
+    expect(wrapper.emitted("change")).toBeUndefined();
+
+    for (const [id, name] of [
+      ["pvp-si-tun-huo", "思吞祸"],
+      ["pvp-huo-si-ku-xi", "祸思"],
+    ]) {
+      const restored = restoreDojo({ ...project, theme: id })!;
+      expect(restored.theme).toBe(id);
+      await wrapper.setProps({ project: restored });
+      expect(wrapper.get('button[aria-label="主题风格"]').text()).toContain(
+        name,
+      );
+      expect(mainChoices()).toHaveLength(6);
+    }
+    const main = gallery.get('button[aria-label="思祸"]');
+    const other = gallery.get('button[aria-label="骷吸"]');
+    expect(main.get("img").attributes("src")).not.toBe(
+      other.get("img").attributes("src"),
+    );
+    await main.trigger("click");
+    expect(wrapper.emitted("change")?.[0]).toEqual([
+      { theme: "pvp-si-huo-shi", customTemplate: undefined },
+    ]);
+    await wrapper.setProps({
+      project: { ...project, theme: "pvp-si-huo-shi" },
+    });
+    expect(main.attributes("aria-pressed")).toBe("true");
+    expect(gallery.find(coverChoice).exists()).toBe(false);
+    await other.trigger("click");
+    expect(wrapper.emitted("change")?.[1]).toEqual([
+      { theme: "pvp-huo-si-ku-xi-alt", customTemplate: undefined },
+    ]);
+    await wrapper.setProps({
+      project: { ...project, theme: "pvp-huo-si-ku-xi-alt" },
+    });
+    expect(main.attributes("aria-pressed")).toBe("false");
+    expect(other.attributes("aria-pressed")).toBe("true");
+    expect(gallery.find(coverChoice).exists()).toBe(false);
+
+    await wrapper.setProps({ project: { ...emptyRegular(), layout: "cover" } });
+    expect(gallery.find(coverChoice).exists()).toBe(false);
+    expect(mainChoices().some((choice) => choice.text() === "花见春笺")).toBe(
+      true,
+    );
+    expect(mainChoices().some((choice) => choice.text() === "思祸")).toBe(
+      false,
+    );
+  });
 
   it("PVP 画布可切换版式，恢复默认预设保留文案和阵容", async () => {
     const project = {
@@ -138,9 +201,12 @@ describe("DojoPresetPanel", () => {
     operation: battle.operation ?? "",
   });
 
-  it("按出图顺序显示分区，导入前可调整前言并恢复默认", async () => {
-    const project = emptyDojo();
+  it("旧存档继续显示原分区，恢复默认后使用基础长图", async () => {
+    const project = restoreDojo({ ...emptyDojo(), longEdition: undefined })!;
+    expect(project.longEdition).toBeUndefined();
     const { wrapper, button } = render(project);
+    expect(button("旧版长图")).toBeUndefined();
+    expect(button("基础长图")).toBeUndefined();
     const sections = wrapper.get('[aria-label="长图章节"]');
     expect(
       sections
@@ -171,18 +237,23 @@ describe("DojoPresetPanel", () => {
     expect(preface.element.checked).toBe(true);
 
     await button("恢复默认").trigger("click");
+    expect(changes[1][0].longEdition).toBe("article");
     await wrapper.setProps({ project: { ...project, ...changes[1][0] } });
-    expect(preface.element.checked).toBe(false);
+    expect(
+      wrapper.get<HTMLInputElement>('input[aria-label="前言"]').element.checked,
+    ).toBe(false);
+    expect(wrapper.find('input[aria-label="页尾"]').exists()).toBe(true);
   });
 
   it("基础长图的翻牌、配装和技能选项独立保存，分页仍使用原有名称设置", async () => {
     const project = {
       ...emptyDojo(),
-      longEdition: "article" as const,
       longDisplay: { skill: "text" as const },
     };
     const { wrapper, button } = render(project);
-    expect(button("基础长图").attributes("aria-pressed")).toBe("true");
+    expect(wrapper.find('[aria-label="长图模板"]').exists()).toBe(false);
+    expect(button("基础长图")).toBeUndefined();
+    expect(button("旧版长图")).toBeUndefined();
     expect(wrapper.find('input[aria-label="标题"]').exists()).toBe(true);
     expect(wrapper.find('input[aria-label="标题与概览"]').exists()).toBe(false);
     expect(
@@ -238,16 +309,9 @@ describe("DojoPresetPanel", () => {
     ).toBe("true");
   });
 
-  it("旧版长图可主动试用基础长图并切回，切换只更新长图模板", async () => {
+  it("基础长图保留阵容码的章节标题设置", async () => {
     const project = { ...emptyDojo(), showQr: true };
-    const { wrapper, button } = render(project);
-    expect(button("旧版长图").attributes("aria-pressed")).toBe("true");
-    await button("基础长图").trigger("click");
-    expect(wrapper.emitted("change")?.[0]).toEqual([
-      { longEdition: "article" },
-    ]);
-
-    await wrapper.setProps({ project: { ...project, longEdition: "article" } });
+    const { wrapper } = render(project);
     const qr = wrapper.get<HTMLInputElement>('input[aria-label="阵容码"]');
     expect(qr.element.checked).toBe(true);
     await wrapper.get('button[aria-label="阵容码设置"]').trigger("click");
@@ -256,10 +320,7 @@ describe("DojoPresetPanel", () => {
         .get('[role="switch"][aria-label="显示章节标题"]')
         .attributes("aria-checked"),
     ).toBe("true");
-    await button("旧版长图").trigger("click");
-    expect(wrapper.emitted("change")?.[1]).toEqual([
-      { longEdition: undefined },
-    ]);
+    expect(wrapper.emitted("change")).toBeUndefined();
   });
 
   it("作者信息跟随当前长图，点子项定位，隐藏后保留开关", async () => {
@@ -354,7 +415,11 @@ describe("DojoPresetPanel", () => {
   });
 
   it("长图只展开当前显示的章节，隐藏后重新显示保持折叠", async () => {
-    const project = { ...emptyDojo(), longDetails: { counts: false } };
+    const project = {
+      ...emptyDojo(),
+      longEdition: undefined,
+      longDetails: { counts: false },
+    };
     const { wrapper, button } = render(project);
     const title = wrapper.get('button[aria-label="标题与概览设置"]');
     const lineups = wrapper.get('button[aria-label="翻牌阵容设置"]');
@@ -411,6 +476,7 @@ describe("DojoPresetPanel", () => {
   it("标题和数量都清空时收起说明区，重新勾选恢复两项且不影响其他区域", async () => {
     const project = {
       ...emptyDojo(),
+      longEdition: undefined,
       longSections: { cover: false },
       longDetails: { title: false, counts: false, tactics: false },
     };
@@ -429,8 +495,12 @@ describe("DojoPresetPanel", () => {
     ]);
   });
 
-  it("长图阵容码复用二维码开关，缺少可出图来源时清楚显示状态", async () => {
-    const project = { ...emptyDojo(), entries: [battle] };
+  it("旧版长图保留阵容码开关和直接定位，缺少可出图来源时清楚显示状态", async () => {
+    const project = {
+      ...emptyDojo(),
+      longEdition: undefined,
+      entries: [battle],
+    };
     const { wrapper } = render(project);
     const result = { ...emptyResult(), battles: [projectedBattle([])] };
     await wrapper.setProps({ result });
@@ -507,11 +577,11 @@ describe("DojoPresetPanel", () => {
     expect(wrapper.find(codeNote).exists()).toBe(true);
     expect(wrapper.find(qr).exists()).toBe(true);
     expect(wrapper.find(speed).exists()).toBe(true);
-    expect(button("花见春笺").attributes("aria-pressed")).toBe("true");
-    await button("云岫墨卷").trigger("click");
+    expect(button(pvpThemes[0].name).attributes("aria-pressed")).toBe("true");
+    await button(pvpThemes[1].name).trigger("click");
     expect(wrapper.emitted("change")).toEqual([
       [{ dojoLayout: "pages" }],
-      [expect.objectContaining({ theme: "builtin-ink" })],
+      [expect.objectContaining({ theme: pvpThemes[1].id })],
     ]);
   });
 });

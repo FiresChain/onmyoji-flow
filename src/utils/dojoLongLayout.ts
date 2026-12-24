@@ -1,4 +1,6 @@
 import { kai, serif } from "@/configs/originals/card";
+import { getPvpTheme, legacyPvpThemes } from "@/configs/pvpThemes";
+import { imageryTitle, noteCorners, paperEdge } from "./pvpOrnaments";
 import type { GraphDocument } from "@/ts/schema";
 import type { DojoProject, LongSection } from "@/types/dojo";
 import { buildNumbers, createGuideStrip, matchupStrip } from "./matchupStrip";
@@ -44,7 +46,7 @@ type LongPageOptions = LinkedPageOptions & {
 
 const indexText = (i: number) => String(i + 1).padStart(2, "0");
 const gold = (t: LinkedTeamTheme) =>
-  t.ink.startsWith("#f") ? "#d8b781" : "#a9763d";
+  t.pvp?.gold ?? (t.ink.startsWith("#f") ? "#d8b781" : "#a9763d");
 
 // Only geometric decorations live in SVG. All copy, portraits and QR codes
 // remain individual Flow elements with the same field IDs as the paged layout.
@@ -63,6 +65,17 @@ function coverArt(
     -60,
   );
   art.properties.image = { url: t.art, fit: "cover", effect: "still" };
+  if (t.pvp?.studio) {
+    art.properties.meta!.pvpArtLayout = "studio";
+    c.mark("coverLeft", [40, height - 90, 111, 111], t.pvp.studio.cover, 1);
+    c.mark(
+      "coverRight",
+      [pageWidth - 151, height - 90, 111, 111],
+      t.pvp.studio.cover,
+      1,
+      true,
+    );
+  }
   if (!article)
     c.box(
       "bannerHorizontalFade",
@@ -79,7 +92,7 @@ function coverArt(
     "bannerVerticalFade",
     "卷首淡边",
     [0, height - fade, pageWidth, fade],
-    `linear-gradient(180deg,${t.paper}00,${t.paper})`,
+    t.pvp ? "transparent" : `linear-gradient(180deg,${t.paper}00,${t.paper})`,
     {},
     -49,
   );
@@ -154,6 +167,29 @@ function authorBlock(
   const height = Math.max(avatar ? size : 0, copyHeight);
   const indent = avatar ? size + 18 : 0;
   const copyTop = top + 12 + Math.floor((height - copyHeight) / 2);
+  if (height && t.pvp && !t.pvp.legacy) {
+    if (t.pvp.studio)
+      c.mark(
+        "authorDetail",
+        [pageWidth - 156, top + height / 2 - 24, 72, 72],
+        t.pvp.studio.author,
+        0.97,
+      );
+    c.box(
+      "authorWash",
+      "作者底色",
+      [0, top, pageWidth, height + 24],
+      `linear-gradient(90deg,${t.accent}13,${t.accent}00 83%)`,
+      {},
+      -18,
+    );
+    c.ornament(
+      "authorTab",
+      "作者题签",
+      [0, top, 26, height + 24],
+      `<path fill="${t.accent}" d="M0 0H25L12 ${height + 24}H0Z"/>`,
+    );
+  }
   c.withVisibility(avatar, () => {
     const image = c.node(
       "imageNode",
@@ -186,7 +222,11 @@ function authorBlock(
       [x + indent, copyTop, width - indent, nameHeight],
       "作者名字",
       32,
-      { font: t.font, weight: 750, color: t.accent },
+      {
+        font: t.pvp?.sectionMark ? undefined : t.font,
+        weight: 750,
+        color: t.accent,
+      },
     ),
   );
   c.withVisibility(bio, () =>
@@ -217,6 +257,49 @@ function chapter(
   enabled = true,
 ) {
   const height = Math.max(84, measuredHeight);
+  if (t.pvp) {
+    c.withVisibility(enabled, () => {
+      const y = top + (height - 78) / 2;
+      if (t.pvp && !t.pvp.legacy && (key === "builds" || key === "skills")) {
+        paperEdge(c, t, key + "Edge", y + 48, 310, 0.78);
+        c.mark(
+          key + "Emblem",
+          [pageWidth - 286, Math.max(0, y - 77), 286, 272],
+          t.pvp.marks[(key === "builds" ? 1 : 0) % t.pvp.marks.length],
+          0.22,
+        );
+        if (t.pvp.sectionMark)
+          c.mark(
+            key + "Flower",
+            [x + title.length * 46 + 26, y + 10, 60, 58],
+            key === "skills"
+              ? (t.pvp.studio?.skills ?? t.pvp.sectionMark)
+              : t.pvp.sectionMark,
+            t.pvp.studio ? 1 : 0.85,
+          );
+      }
+      c.box(
+        key + "Wash",
+        title + "底色",
+        [0, y, 760, 78],
+        t.pvp?.legacy
+          ? `linear-gradient(90deg,${t.tint},${t.paper}00)`
+          : `linear-gradient(90deg,${t.accent}2e,${t.accent}00)`,
+      );
+      c.ornament(
+        key + "Decor",
+        title + "题签",
+        [0, y, 42, 78],
+        `<path d="M0 0H27L9 78H0Z" fill="${t.accent}"/><path d="M33 0H39L21 78H15Z" fill="${gold(t)}"/>`,
+      );
+      c.text(key, title + "标题", [x, top, width, height], title, 46, {
+        font: t.pvp?.studio?.titleFont ?? (t.pvp?.sectionMark ? kai : t.font),
+        weight: 800,
+        color: t.accent,
+      });
+    });
+    return enabled ? top + height + 27 : top;
+  }
   const side = Math.floor((width - 280) / 2);
   const ornament = `<path d="M0 30H${side - 25}M124 35H${side - 44}" stroke="${gold(t)}" opacity=".8" fill="none"/>
     <path d="M${side - 22} 30l9 -9 9 9 -9 9zM${side - 48} 30l4 -4 4 4 -4 4z" fill="${t.accent}"/>
@@ -301,6 +384,121 @@ function battleHeading(
   index: number,
   key = "heading",
 ) {
+  if (t.pvp) {
+    const { folded, marks, gold: foil, legacy, studio, inkNumbers } = t.pvp;
+    const labelInset = studio || inkNumbers ? 114 : 130;
+    const labelWidth = width - labelInset;
+    const labelSize = oneLineSize(title, labelWidth, studio ? 40 : 42, 30);
+    const titleHeight = c.fitText(
+      key,
+      Math.max(104, textHeight(title, labelWidth, labelSize)),
+      104,
+    );
+    const number = indexText(index);
+    const size = oneLineSize(
+      number,
+      144,
+      inkNumbers ? 78 : legacy ? 64 : studio ? 69 : 76,
+      40,
+    );
+    const numberHeight = c.fitText("number", 104, 104);
+    const height = Math.max(104, titleHeight, numberHeight);
+    const y = top + (height - 104) / 2;
+    c.box(
+      "headingWash",
+      "翻牌底色",
+      [0, y + 6, pageWidth, 92],
+      inkNumbers
+        ? `linear-gradient(90deg,${foil}19 0%,${t.accent}0C 26%,${t.accent}00 72%)`
+        : legacy
+          ? `linear-gradient(90deg,${t.tint},${t.paper}00 72%,${t.tint}99)`
+          : `linear-gradient(90deg,${t.accent}22,${t.accent}00 68%)`,
+    );
+    c.ornament(
+      "crest",
+      "阵容序号纹章",
+      [0, y, 180, 104],
+      inkNumbers
+        ? `<path d="M3 6H10L7 98H3Z" fill="${t.accent}"/>
+           <path d="M151 17V40M151 64V87" stroke="${foil}" stroke-width="2" fill="none"/>
+           <path d="M151 42L157 52L151 62L145 52Z" fill="${foil}"/>
+           <path d="M151 47L154 52L151 57L148 52Z" fill="${t.paper}"/>`
+        : folded
+          ? `<path fill="${t.accent}" d="M0 4H168L144 100H0Z"/><path fill="${foil}" d="M173 4H178L154 100H149Z"/><path fill="${t.ink}" opacity=".2" d="M0 4H72L38 100H0Z"/>`
+          : `<path d="M0 10Q87 0 167 13L160 32Q172 73 142 92Q83 101 0 92Z" fill="${t.accent}"/><path d="M0 89Q84 102 165 86Q135 107 0 96Z" fill="${foil}"/><path d="M5 6Q65 0 164 10" stroke="${foil}" fill="none" stroke-width="2"/>`,
+      studio ? -10 : -5,
+    );
+    if (studio)
+      c.mark(
+        "chapterDetail",
+        inkNumbers ? [11, y + 40, 23, 24] : [18, y + 19, 24, 24],
+        studio.chapter,
+        1,
+      );
+    const mark = marks[(index + 1) % marks.length];
+    if (legacy) {
+      c.mark(
+        "battleMark",
+        [pageWidth - 221, Math.max(0, y - 35), 218, 184],
+        mark,
+      );
+    } else {
+      const center = y + (studio ? 94 : 110);
+      if (index % 2 === 0) paperEdge(c, t, "battleEdge", center, 318, 0.69);
+      else
+        c.box(
+          "battleGlow",
+          "翻牌淡金染色",
+          [pageWidth - 475, Math.max(0, center - 138), 475, 276],
+          `radial-gradient(ellipse 98% 50% at right,${foil}21,transparent)`,
+          {},
+          -22,
+        );
+      c.mark(
+        "battleMark",
+        [pageWidth - 282, Math.max(0, center - 133), 282, 266],
+        mark,
+        0.19,
+      );
+    }
+    c.text(
+      "number",
+      "阵容序号",
+      [legacy ? 6 : 11, top + (height - numberHeight) / 2, 144, numberHeight],
+      number,
+      size,
+      {
+        font: inkNumbers
+          ? '"Baskerville","Times New Roman","Noto Serif",serif'
+          : legacy
+            ? serif
+            : studio?.numeral === "heavy"
+              ? '"Arial Black",Arial,sans-serif'
+              : studio?.numeral === "italic" || studio?.numeral === "classic"
+                ? 'Georgia,"Times New Roman",serif'
+                : '"Times New Roman",serif',
+        italic: !inkNumbers && studio?.numeral === "italic",
+        lineHeight: legacy ? undefined : 1.12,
+        align: "center",
+        weight: inkNumbers || studio ? 700 : 800,
+        color: inkNumbers ? t.accent : t.bannerText,
+      },
+    );
+    c.text(
+      key,
+      "阵容名称",
+      [
+        x + labelInset,
+        top + (height - titleHeight) / 2,
+        labelWidth,
+        titleHeight,
+      ],
+      title,
+      labelSize,
+      { font: t.font, weight: studio ? 700 : 800 },
+    );
+    return top + height;
+  }
   const labelSize = oneLineSize(title, width - 110, 40, 31);
   const titleHeight = c.fitText(
     key,
@@ -358,19 +556,44 @@ function battleNotes(
   ]) {
     if (!value.trim()) continue;
     if (article && key === "operation") {
-      const h = c.fitText(key, textHeight(value, width - 48, 28), 0);
+      const noteSize = t.pvp?.studio ? 30 : 28;
+      const h = c.fitText(key, textHeight(value, width - 48, noteSize), 0);
       const show = showTactics && h > 0;
       c.withVisibility(show, () => {
         c.box(
           "operationPaper",
           "打法底笺",
           [x, y + 10, width, h + 24],
-          t.surface,
-          { stroke: t.line, strokeWidth: 1.5 },
+          t.pvp && !t.pvp.legacy
+            ? `linear-gradient(90deg,${t.accent}0d,${t.accent}04)`
+            : t.pvp
+              ? `linear-gradient(100deg,${t.tint},${t.surface})`
+              : t.surface,
+          t.pvp
+            ? { radius: t.pvp.folded ? 0 : 10 }
+            : { stroke: t.line, strokeWidth: 1.5 },
         );
-        c.text(key, "打法", [x + 24, y + 22, width - 48, h || 1], value, 28, {
-          weight: 520,
-        });
+        if (t.pvp && !t.pvp.legacy) {
+          noteCorners(c, t, y + 10, h + 24, width);
+        } else if (t.pvp) {
+          c.mark(
+            "operationMark",
+            [x + width - 28, y + h + 2, 50, 48],
+            t.pvp.cornerMark,
+            0.86,
+          );
+        }
+        c.text(
+          key,
+          "打法",
+          [x + 24, y + 22, width - 48, h || 1],
+          value,
+          noteSize,
+          {
+            weight: t.pvp?.studio ? 400 : 520,
+            color: t.pvp?.studio ? "#303239" : t.ink,
+          },
+        );
       });
       if (show) y += h + 40;
       continue;
@@ -486,7 +709,30 @@ function matchup(
     if (showLabel) {
       const label = row.title.replace(/^(?:我方翻牌\s*)?(\d+)$/, "方案 $1");
       const h = c.fitText("heading", textHeight(label, width - 28, 30));
-      c.box("labelBar", "方案标记", [x + 6, y + 12, 5, 30], t.accent);
+      if (t.pvp && !t.pvp.legacy) {
+        if (t.pvp.studio)
+          c.mark(
+            "branchDetail",
+            [27, y + h / 2 - 12, 24, 24],
+            t.pvp.studio.branch,
+            1,
+          );
+        c.box(
+          "labelBar",
+          "方案标记",
+          [18, y + (h - 42) / 2, 188, 42],
+          `linear-gradient(105deg,${t.accent}21,${t.accent}05 93%,transparent 93%)`,
+        );
+        if (i === 1) {
+          paperEdge(c, t, "branchEdge", y + 36, 221, 0.53, true);
+          c.mark(
+            "branchMark",
+            [0, y - 42, 162, 162],
+            t.pvp.marks[(index + 2) % t.pvp.marks.length],
+            0.18,
+          );
+        }
+      } else c.box("labelBar", "方案标记", [x + 6, y + 12, 5, 30], t.accent);
       c.text("heading", "阵容名称", [x + 22, y, width - 28, h], label, 30, {
         color: t.accent,
         weight: 720,
@@ -533,7 +779,12 @@ function matchup(
     );
   }
   if (separator && !strip)
-    c.box("headingRule", "对局分隔线", [x, y + 15, width, 1], t.line);
+    c.box(
+      "headingRule",
+      "对局分隔线",
+      [x, y + 15, width, 1],
+      t.pvp ? "transparent" : t.line,
+    );
   return y + (strip && separator ? 66 : 48);
 }
 
@@ -573,7 +824,12 @@ function battle(
     options.longDetails?.tactics,
   );
   if (separator)
-    c.box("headingRule", "阵容分隔线", [x, y + 17, width, 1], t.line);
+    c.box(
+      "headingRule",
+      "阵容分隔线",
+      [x, y + 17, width, 1],
+      t.pvp ? "transparent" : t.line,
+    );
   return y + 51;
 }
 
@@ -613,7 +869,12 @@ function loadoutHeader(
       : 0,
   );
   const h = Math.max(55, ...heights.filter((_, i) => labels[i]));
-  c.box("tableHeading", "配装表表头", [x, y, width, h], t.tint);
+  c.box(
+    "tableHeading",
+    "配装表表头",
+    [x, y, width, h],
+    t.pvp ? t.table : t.tint,
+  );
   labels.forEach((label, i) => {
     const value = label || (i === 0 && keepNames ? "式神" : "");
     c.withVisibility(!!label, () =>
@@ -623,7 +884,11 @@ function loadoutHeader(
         [x + col[i], y, col[i + 1] - col[i], h],
         value,
         23,
-        { color: t.accent, weight: 710, align: "center" },
+        {
+          color: t.pvp ? t.bannerText : t.accent,
+          weight: 710,
+          align: "center",
+        },
       ),
     );
   });
@@ -720,12 +985,17 @@ function loadoutRows(
     const numberHeight = numbered ? c.fitText(prefix + "number", 0) : 0;
     const height = Math.max(102, main + extra + 24, numberHeight);
     const lineTop = y + (height - main - extra) / 2;
-    c.box(prefix + "paper", "配装行底色", [x, y, width, height], t.surface);
+    c.box(
+      prefix + "paper",
+      "配装行底色",
+      [x, y, width, height],
+      t.pvp && (start + index) % 2 ? t.tint : t.surface,
+    );
     c.box(
       prefix + "rule",
       "配装行底线",
       [x, y + height - 1, width, 1],
-      t.line,
+      t.pvp ? "transparent" : t.line,
       {},
       -7,
     );
@@ -1030,7 +1300,7 @@ export function createDojoLongPage(
     data.skills?.[0] ??
     data.unresolved?.[0];
   if (!first) return [];
-  const t = linkedTeamTheme(options.theme);
+  const t = linkedTeamTheme(options.theme, options.pvpEdition);
   type Section = LongSection | "codes" | "unresolved";
   let activeSection: Section | undefined;
   const shown = (section: Section) => {
@@ -1102,30 +1372,77 @@ export function createDojoLongPage(
   ]
     .filter(Boolean)
     .join("　/　");
-  const title = cleanTeamText(options.title) || "阵容攻略";
+  const givenTitle = cleanTeamText(options.title) || "阵容攻略";
+  const title =
+    t.pvp && !t.pvp.legacy && givenTitle === "阵容攻略"
+      ? (getPvpTheme(t.pvp.id)?.name ??
+        legacyPvpThemes.find((theme) => theme.id === options.theme)?.name ??
+        givenTitle)
+      : givenTitle;
   const article = compact && options.longEdition === "article";
   const heights = options.longTextHeights;
   let y: number;
-  if (article) {
+  if (article || t.pvp) {
     // The illustration never shares space with the title, including after
     // replacing its artwork or editing a multi-line title on the canvas.
     const coverBottom = draw("cover", 0, () =>
       coverArt(c, t, Math.round((pageWidth * 9) / 16), true, true),
     );
-    const size = oneLineSize(title, width, 76, 54);
-    const h = heights?.heading ?? textHeight(title, width, size);
+    const titleWidth = t.pvp ? width - 150 : width;
+    const size = oneLineSize(title, titleWidth, 76, 54);
+    const h = heights?.heading ?? textHeight(title, titleWidth, size);
     const enabled = options.longDetails?.title !== false;
     y =
       draw("description", coverBottom, () => {
         const top = coverBottom ? coverBottom + 6 : 38;
-        c.withVisibility(enabled, () =>
-          c.text("heading", "攻略标题", [x, top, width, h], title, size, {
-            font: t.font,
-            weight: 800,
-            align: "center",
-          }),
-        );
-        return enabled ? top + h + 32 : coverBottom;
+        c.withVisibility(enabled, () => {
+          if (t.pvp && !t.pvp.legacy) {
+            imageryTitle(c, t, top, h, title, size, titleWidth);
+            return;
+          }
+          if (t.pvp) {
+            c.mark(
+              "titleMark",
+              [x, top + (h - 62) / 2, 120, 62],
+              t.pvp.titleMark,
+              0.94,
+            );
+            c.mark(
+              "titleEmblem",
+              [pageWidth - 192, Math.max(0, top + h / 2 - 80), 188, 160],
+              t.pvp.marks[0],
+            );
+          }
+          c.text(
+            "heading",
+            "攻略标题",
+            [(pageWidth - titleWidth) / 2, top, titleWidth, h],
+            title,
+            size,
+            {
+              font: t.font,
+              weight: 800,
+              align: "center",
+            },
+          );
+        });
+        const bottom = enabled ? top + h : coverBottom;
+        if (!article && counts) {
+          const showCounts = options.longDetails?.counts !== false;
+          const countHeight = Math.max(60, heights?.counts ?? 0);
+          c.withVisibility(showCounts, () =>
+            c.text(
+              "counts",
+              "阵容与配装数量",
+              [x, enabled ? bottom : top, width, countHeight],
+              counts,
+              27,
+              { align: "center", color: t.accent, font: t.font, weight: 720 },
+            ),
+          );
+          if (showCounts) return (enabled ? bottom : top) + countHeight + 16;
+        }
+        return enabled ? bottom + 32 : coverBottom;
       }) || 32;
   } else {
     const titleSize = oneLineSize(title, 680, 92, 58);
@@ -1242,7 +1559,26 @@ export function createDojoLongPage(
         heights?.builds,
         !article || options.longDetails?.buildsTitle !== false,
       );
-      if (article) return guideBuildRows(c, t, top, configs, options);
+      if (article) {
+        const end = guideBuildRows(c, t, top, configs, options);
+        if (t.pvp && !t.pvp.legacy) {
+          c.section(first, "page");
+          const p = t.pvp;
+          for (let i = 0; i + 2 < configCount; i += 6) {
+            const cy = top + ((end - top) * (i + 2.5)) / configCount;
+            const left = i % 12 === 0;
+            const size = Math.min(276, end - top);
+            const yMark = Math.min(end - size, cy - size / 2);
+            c.mark(
+              "gearMark" + i,
+              [left ? 0 : pageWidth - size, yMark, size, size],
+              p.marks[(i / 6 + 2) % p.marks.length],
+              0.1,
+            );
+          }
+        }
+        return end;
+      }
       return loadouts(
         c,
         t,
@@ -1316,7 +1652,30 @@ export function createDojoLongPage(
       return y + 20 + h + 12;
     });
   }
+  if (t.pvp && !t.pvp.legacy && y > 340) {
+    c.section(first, "page");
+    paperEdge(c, t, "footEdge", y - 60, 220, 0.63);
+    c.mark(
+      "footEmblem",
+      [pageWidth - 196, y - 142, 196, 183],
+      t.pvp.marks[0],
+      0.15,
+    );
+    if (t.pvp.footMark)
+      c.mark(
+        "footMark",
+        t.pvp.studio
+          ? [pageWidth / 2 - 21, y + 4, 42, 42]
+          : [pageWidth / 2 - 46, y + 4, 92, 40],
+        t.pvp.footMark,
+        0.9,
+      );
+  }
   const graph = c.finish("攻略长图", Math.max(y, 72), true);
+  if (t.pvp && !t.pvp.legacy && !t.pvp.inkNumbers)
+    graph.nodes[0].properties.meta!.pvpArtLayout = t.pvp.studio
+      ? "studio"
+      : "imagery";
   if (compact) graph.nodes[0].properties.meta!.matchupGuide = true;
   if (article) {
     const meta = graph.nodes[0].properties.meta!;

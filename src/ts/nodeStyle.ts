@@ -100,6 +100,7 @@ export function normalizeNodeStyle(
                 )
               : undefined,
           fontWeight: textStyle?.fontWeight,
+          fontStyle: textStyle?.fontStyle,
           lineHeight: textStyle?.lineHeight,
           align: textStyle?.align,
           verticalAlign: textStyle?.verticalAlign,
@@ -177,6 +178,7 @@ export function toTextStyle(style: NodeStyle): CSSProperties {
           ? `${defaults.fontSize}px`
           : undefined,
     fontWeight: text.fontWeight ?? defaults.fontWeight,
+    fontStyle: text.fontStyle,
     lineHeight: (text.lineHeight ??
       defaults.lineHeight) as CSSProperties["lineHeight"],
     textAlign: text.align,
