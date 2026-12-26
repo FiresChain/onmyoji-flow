@@ -67,6 +67,12 @@ const flowData = ref({
 </template>
 ```
 
+## 独立站与嵌入页
+
+`npm run build:pages` 将独立站入口写入 `dist-app/index.html`，分享图来自
+`public/share.png`。入口的规范网址是 `https://fireschain.org/onmyoji-flow/`。
+嵌入组件不会修改宿主页面的标题、摘要或规范网址，这些信息由宿主页面自行设置。
+
 ## 素材地址
 
 组件启动时从 `https://onmyoji-assets.fireschain.org/assets/catalog.json` 加载式神、御魂等
