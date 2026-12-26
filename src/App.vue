@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { rememberCanvasSettings } from "@/ts/useCanvasSettings";
 import { EventType } from "@logicflow/core";
-import { isOriginalDesign } from "@/configs/originals";
+import { isRegularTheme } from "@/configs/originals";
 import { isPvpTheme } from "@/configs/pvpThemes";
 import { cloneTemplateValue } from "@/utils/teamTemplate";
 import { createCanvasClipboard } from "@/utils/canvasClipboard";
@@ -245,7 +245,7 @@ function chooseTheme(id: string) {
   const personal = toolbar.value?.userTemplates.find((item) => item.id === id);
   if (personal && project.value.layout === "portrait")
     applyTemplate(personal, true);
-  else if (isOriginalDesign(id))
+  else if (isRegularTheme(id))
     configure({ theme: id, customTemplate: undefined });
 }
 function appendGuide(draft: GuideDraft, original?: string) {

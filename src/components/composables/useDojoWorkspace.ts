@@ -20,7 +20,11 @@ import { cloneTemplateValue, graphAsRoot } from "@/utils/teamTemplate";
 import type { WorkspaceRoot } from "@/components/flow/TeamWorkspaceTree.vue";
 import type { TeamEntrySource } from "@/utils/teamEntryEdit";
 import type { TeamTemplate } from "@/types/teamTemplate";
-import { isOriginalDesign } from "@/configs/originals";
+import {
+  dreamFlightId,
+  isOriginalDesign,
+  isRegularTheme,
+} from "@/configs/originals";
 import { defaultPvpTheme, getPvpTheme } from "@/configs/pvpThemes";
 import { DEFAULT_TEAM_TEMPLATE_ID } from "@/configs/teamTemplates";
 import { buildRegularGraph } from "@/utils/regularWorkspaceGraph";
@@ -46,9 +50,13 @@ import {
 } from "@/utils/longPageEdits";
 import {
   currentLongContent,
-  selectLongContent,
+  isRegularLongContent,
   placeLongContent,
+  resetRegularContentEdits,
+  selectLongContent,
+  supportsLongContent,
 } from "@/utils/longContent";
+import type { ContentKind } from "@/types/longContent";
 import { useLongSheetEdits } from "./useLongSheetEdits";
 import {
   longSectionTarget,
@@ -455,20 +463,30 @@ export function useDojoWorkspace({
         current.value ? snapshot(current.value) : emptyGraph(),
       ),
     (items) => {
-      if (busy.value || project.value.dojoLayout !== "long")
-        throw new Error("请在长图中使用常用内容");
-      commit(items.reduce(selectLongContent, project.value));
+      const active = project.value;
+      if (busy.value || !supportsLongContent(active))
+        throw new Error("请在常规倚梦飞行或 PVP 长图中使用常用内容");
+      const regularContent = isRegularLongContent(active)
+        ? new Set(items.map((item) => item.kind))
+        : undefined;
+      commit(
+        items.reduce(selectLongContent, active),
+        undefined,
+        regularContent,
+      );
     },
-    () =>
-      project.value.layout === "dojo" && project.value.dojoLayout === "long"
-        ? current.value?.id
-        : undefined,
+    () => {
+      const active = project.value;
+      const id = current.value?.id;
+      if (id && supportsLongContent(active))
+        return `${active.layout === "dojo" ? "dojo" : dreamFlightId}:${id}`;
+    },
   );
   function create(dojo: boolean) {
     store.addGraphTab(
       emptyGraph(),
       undefined,
-      dojo ? content.newProject(emptyDojo()) : emptyRegular(),
+      content.newProject(dojo ? emptyDojo() : emptyRegular()),
     );
     showTree();
   }
@@ -504,6 +522,8 @@ export function useDojoWorkspace({
       resize?: { id: string; y?: number };
       previousImages?: ReadonlyMap<string, string>;
       themeEdits?: Set<ThemeEdit>;
+      removedLayers?: string[];
+      regularContent?: ReadonlySet<ContentKind>;
     } = {},
   ) {
     const live = snapshot(file);
@@ -532,7 +552,7 @@ export function useDojoWorkspace({
       (e) => !e.edited && !images.has(e.id),
     );
     const requiresQr =
-      next.layout !== "cover" &&
+      (next.layout !== "cover" || isRegularLongContent(next)) &&
       next.showQr &&
       (next.layout === "dojo" ||
         (next.customTemplate
@@ -544,7 +564,8 @@ export function useDojoWorkspace({
       requiresQr &&
       needsImages &&
       previous?.layout === "cover" &&
-      next.layout === "portrait"
+      !isRegularLongContent(previous) &&
+      (next.layout === "portrait" || isRegularLongContent(next))
     )
       next.showQr = false;
     const missingQr = requiresQr && next.showQr && needsImages;
@@ -622,11 +643,14 @@ export function useDojoWorkspace({
     }
     const edited = options.resize
       ? beforeLongResize(previousGraph, live, options.resize)
-      : (leavingLong?.live ?? live);
+      : options.regularContent
+        ? resetRegularContentEdits(previousGraph, live, options.regularContent)
+        : (leavingLong?.live ?? live);
     const graph = mergeDojoGraph(previousGraph, edited, proposal, reset, {
       resetThemeArt: !!options.themeEdits && previous?.theme !== next.theme,
       switchingLayout,
       themeEdits: options.themeEdits,
+      removedLayers: options.removedLayers,
     });
     if (returning) restoreLongPageEdits(graph, returning);
     if (notice?.properties.text) {
@@ -740,7 +764,11 @@ export function useDojoWorkspace({
     else history.record();
     sheetEdits.remeasureAfterLayout(layout);
   }
-  function commit(next: DojoProject, focus?: string) {
+  function commit(
+    next: DojoProject,
+    focus?: string,
+    regularContent?: ReadonlySet<ContentKind>,
+  ) {
     const file = current.value;
     if (!file) throw new Error("请等待画布初始化");
     if (
@@ -752,7 +780,7 @@ export function useDojoWorkspace({
       history.record();
       return;
     }
-    applyLayout(prepareLayout(file, next), focus);
+    applyLayout(prepareLayout(file, next, { regularContent }), focus);
   }
 
   function updateLongGeometry(layout: Layout) {
@@ -994,9 +1022,15 @@ export function useDojoWorkspace({
     try {
       // Plan once, using the same baseline and fields that the actual merge resets.
       const themeEdits = new Set<ThemeEdit>();
-      const layout = prepareLayout(file, next, { themeEdits });
+      const removedLayers: string[] = [];
+      const regular = next.layout !== "dojo";
+      const layout = prepareLayout(
+        file,
+        next,
+        regular ? { removedLayers } : { themeEdits },
+      );
       const changingLayout = layout.previous?.dojoLayout !== next.dojoLayout;
-      if (!themeEdits.size) {
+      if (!themeEdits.size && !removedLayers.length) {
         applyLayout(layout, focus);
         return;
       }
@@ -1006,6 +1040,14 @@ export function useDojoWorkspace({
       ]
         .filter(Boolean)
         .join("和");
+      const names = [...new Set(removedLayers)]
+        .slice(0, 3)
+        .map((n) => "「" + n + "」")
+        .join("、");
+      const count =
+        removedLayers.length > 1
+          ? "等 " + removedLayers.length + " 个图层"
+          : "";
       // Hold a detached snapshot so even an unsaved edit invalidates the prompt.
       const raw = layout.live;
       let drawing: GraphDocument;
@@ -1017,14 +1059,22 @@ export function useDojoWorkspace({
       }
       try {
         await confirmFlowAction({
-          title: changingLayout
-            ? next.dojoLayout === "long"
-              ? "切换到长图"
-              : "切换到分页"
-            : name
-              ? `切换到「${name}」`
-              : "切换 PVP 主题",
-          message: `切换后，${losses}会重置。攻略内容、自加图层和固定题图会保留。可撤销本次切换。`,
+          title: regular
+            ? layout.previous?.layout !== next.layout
+              ? next.layout === "cover"
+                ? "切换到横版"
+                : "切换到竖版"
+              : "切换主题"
+            : changingLayout
+              ? next.dojoLayout === "long"
+                ? "切换到长图"
+                : "切换到分页"
+              : name
+                ? `切换到「${name}」`
+                : "切换 PVP 主题",
+          message: regular
+            ? `切换后，${names}${count}上的手动修改会丢失。原始阵容和攻略内容会保留。可撤销本次切换。`
+            : `切换后，${losses}会重置。攻略内容、自加图层和固定题图会保留。可撤销本次切换。`,
           action: "确认切换",
           cancel: "取消",
         });
@@ -1052,9 +1102,12 @@ export function useDojoWorkspace({
     const prior = project.value;
     const id = store.activeFileId;
     const update = (p: DojoProject) => {
+      const wasRegularGuide = isRegularLongContent(p);
       const themeChanged = patch.theme && patch.theme !== p.theme;
       Object.assign(p, patch);
       if (themeChanged && p.guide) p.guide = { ...p.guide, theme: p.theme };
+      if (!wasRegularGuide && isRegularLongContent(p) && !p.regular)
+        Object.assign(p, content.newProject(p));
     };
     const focus =
       prior.layout === "dojo" &&
@@ -1071,12 +1124,16 @@ export function useDojoWorkspace({
       (option || isOriginalDesign(theme));
     const changingLayout =
       patch.dojoLayout !== undefined && patch.dojoLayout !== prior.dojoLayout;
-    if (
-      prior.layout === "dojo" &&
-      (patch.layout ?? prior.layout) === "dojo" &&
-      (changingTheme || changingLayout) &&
-      hasProjectContent(prior)
-    ) {
+    const targetLayout = patch.layout ?? prior.layout;
+    const switching =
+      prior.layout === "dojo"
+        ? targetLayout === "dojo" && (changingTheme || changingLayout)
+        : targetLayout !== "dojo" &&
+          (targetLayout !== prior.layout ||
+            (theme !== undefined && theme !== prior.theme) ||
+            ("customTemplate" in patch &&
+              patch.customTemplate?.id !== prior.customTemplate?.id));
+    if (switching && hasProjectContent(prior)) {
       const next = { ...prior, entries: prior.entries.slice() };
       update(next);
       return switchPresentation(next, focus, option?.name);
@@ -1231,7 +1288,7 @@ export function useDojoWorkspace({
       dojoLayout: toDojo ? "long" : undefined,
       theme: toDojo
         ? defaultPvpTheme
-        : prior?.theme && isOriginalDesign(prior.theme)
+        : prior?.theme && isRegularTheme(prior.theme)
           ? prior.theme
           : DEFAULT_TEAM_TEMPLATE_ID,
       entries: [],
@@ -1239,9 +1296,7 @@ export function useDojoWorkspace({
       order: undefined,
       origin: undefined,
     };
-    file.teamOutput = markRaw(
-      teamOutputFor(toDojo ? content.newProject(switched) : switched),
-    );
+    file.teamOutput = markRaw(teamOutputFor(content.newProject(switched)));
     selectionByFile.delete(id);
     choose("");
     store.updateTab(id);
@@ -1299,12 +1354,7 @@ export function useDojoWorkspace({
         ...defaults,
         ...settings,
       });
-    else
-      change(
-        store.activeFileId,
-        (p) => Object.assign(p, settings),
-        selected.value,
-      );
+    else configure(settings);
     if (!fromPreset) showTree();
   }
   async function intake(
@@ -1326,7 +1376,7 @@ export function useDojoWorkspace({
       return false;
     const refreshImages =
       prior.showQr &&
-      prior.layout !== "cover" &&
+      (prior.layout !== "cover" || isRegularLongContent(prior)) &&
       prior.entries.some((e) => !e.edited && !previousImages.has(e.id));
     if (restored && restored === inputs.length) {
       if (refreshImages && file)
@@ -1517,7 +1567,7 @@ export function useDojoWorkspace({
       if (newCanvas && (loaded.length || images.length)) {
         // Decode and build before switching tabs. Cancelled or invalid input
         // must not create an empty file or touch the active drawing.
-        const template = emptyRegular();
+        const template = content.newProject(emptyRegular());
         const { entries } = await sources.append([], loaded);
         if (!isCurrent()) return;
         const output = { ...template, entries };

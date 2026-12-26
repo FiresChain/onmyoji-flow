@@ -1,6 +1,9 @@
+import { dreamFlightId } from "@/configs/originals";
+import dreamFlightWide from "@/configs/originals/art/dream-flight-wide.webp?inline";
 import type { GraphDocument, GraphNode } from "@/ts/schema";
 import type { DojoProject } from "@/types/dojo";
 import type {
+  ContentKind,
   ContentLibrary,
   LongContent,
   PendingLongContent,
@@ -14,6 +17,11 @@ const bioId = "dojo_long_page_authorBio";
 
 type ContentText = GraphNode["properties"]["text"];
 type AuthorNameNode = { id: string; properties?: { text?: ContentText } };
+type RegularContentField = "cover" | "author" | "bio" | "avatar";
+
+function regularContentField(id: string, field: RegularContentField) {
+  return id.startsWith("regular_dream_") && id.endsWith(`_page_${field}`);
+}
 
 // Store words and line breaks only. An author's previous theme and inline
 // formatting must not override the target theme or introduce arbitrary HTML.
@@ -33,10 +41,10 @@ export function watermarkAuthorName(
   nodes: readonly AuthorNameNode[],
   fallback: string,
 ): string {
-  const name = words(
-    nodes.find((node) => node.id === nameId)?.properties?.text,
-  );
-  return resolveAuthorName(name, fallback);
+  const author =
+    nodes.find((node) => node.id === nameId) ??
+    nodes.find((node) => regularContentField(node.id, "author"));
+  return resolveAuthorName(words(author?.properties?.text), fallback);
 }
 
 export function resolveAuthorName(name: string, fallback: string) {
@@ -47,7 +55,62 @@ export function resolveAuthorName(name: string, fallback: string) {
   return "";
 }
 
+export function isRegularLongContent(project: DojoProject) {
+  return (
+    project.layout !== "dojo" &&
+    project.theme === dreamFlightId &&
+    (project.layout === "cover" || !project.customTemplate)
+  );
+}
+
+export function supportsLongContent(project: DojoProject) {
+  return project.layout === "dojo"
+    ? project.dojoLayout === "long"
+    : isRegularLongContent(project);
+}
+
+function currentRegularContent(project: DojoProject, graph: GraphDocument) {
+  const node = (field: RegularContentField) =>
+    graph.nodes.find((n) => regularContentField(n.id, field));
+  const read = (field: "author" | "bio", stored: string) => {
+    const text = node(field)?.properties.text;
+    const live = text && words(text);
+    return live === undefined || live === stored.replace(/\s+/g, " ").trim()
+      ? stored
+      : live;
+  };
+  const settings = project.regular;
+  const author = settings?.authorContent;
+  const name = read("author", author?.name ?? project.byline ?? "");
+  const bio = read("bio", author?.bio ?? "");
+  const avatar = node("avatar")?.properties.image?.url ?? author?.avatar ?? "";
+  const url = node("cover")?.properties.image?.url ?? settings?.coverUrl;
+  const themeCover =
+    project.layout === "cover"
+      ? dreamFlightWide
+      : linkedTeamTheme(dreamFlightId).art;
+  return {
+    regular: true,
+    followTheme: !settings?.coverUrl && (!url || url === themeCover),
+    cover: url ? { kind: "cover" as const, url } : undefined,
+    author:
+      name || bio || avatar
+        ? {
+            kind: "author" as const,
+            name,
+            bio,
+            avatar,
+            showName: settings?.authorName !== false && !!name.trim(),
+            showBio: settings?.authorBio !== false && !!bio.trim(),
+            showAvatar: settings?.authorAvatar !== false && !!avatar,
+          }
+        : undefined,
+  };
+}
+
 export function currentLongContent(project: DojoProject, graph: GraphDocument) {
+  if (isRegularLongContent(project))
+    return currentRegularContent(project, graph);
   const node = (id: string) => graph.nodes.find((n) => n.id === id);
   const cover = node(coverImageId);
   const pending = project.pendingLongContent;
@@ -63,6 +126,7 @@ export function currentLongContent(project: DojoProject, graph: GraphDocument) {
   const showName = flags?.authorName !== false && !!name.trim();
   const showBio = flags?.authorBio !== false && !!bio.trim();
   return {
+    regular: false,
     followTheme,
     cover: url ? { kind: "cover" as const, url } : undefined,
     author:
@@ -80,11 +144,26 @@ export function currentLongContent(project: DojoProject, graph: GraphDocument) {
   };
 }
 
+function selectRegularContent(project: DojoProject, item: LongContent) {
+  const regular = { ...project.regular, [item.kind]: true };
+  if (item.kind === "cover") {
+    regular.coverUrl = item.url || undefined;
+  } else {
+    const { name, bio, avatar, showName, showBio, showAvatar } = item;
+    regular.authorContent = { name, bio, avatar };
+    regular.authorName = showName;
+    regular.authorBio = showBio;
+    regular.authorAvatar = showAvatar;
+  }
+  return { ...project, regular };
+}
+
 // The empty cover URL is a one-shot request to restore the current theme.
 export function selectLongContent(
   project: DojoProject,
   item: LongContent,
 ): DojoProject {
+  if (isRegularLongContent(project)) return selectRegularContent(project, item);
   const pending = { ...project.pendingLongContent };
   const sections = { ...project.longSections, [item.kind]: true };
   if (item.kind === "cover") {
@@ -116,12 +195,56 @@ export function withContentDefaults(
   project: DojoProject,
   library: ContentLibrary,
 ) {
+  if (!supportsLongContent(project)) return project;
   let next = project;
   for (const item of library.items) {
+    if (
+      item.kind === "author" &&
+      isRegularLongContent(project) &&
+      project.byline
+    )
+      continue;
     if (item.id === library.defaults[item.kind])
       next = selectLongContent(next, item);
   }
   return next;
+}
+
+export function resetRegularContentEdits(
+  previous: GraphDocument,
+  live: GraphDocument,
+  kinds: ReadonlySet<ContentKind>,
+): GraphDocument {
+  // Explicit selection replaces the old content through the normal layout merge.
+  const before = new Map(previous.nodes.map((node) => [node.id, node]));
+  return {
+    ...live,
+    nodes: live.nodes.map((node) => {
+      const former = before.get(node.id);
+      if (!former) return node;
+      const properties = { ...node.properties };
+      if (
+        (kinds.has("cover") && regularContentField(node.id, "cover")) ||
+        (kinds.has("author") && regularContentField(node.id, "avatar"))
+      ) {
+        const original = former.properties.image;
+        if (properties.image && original) {
+          properties.image = {
+            ...properties.image,
+            url: original.url,
+            fit: original.fit,
+          };
+        }
+      } else if (
+        kinds.has("author") &&
+        (regularContentField(node.id, "author") ||
+          regularContentField(node.id, "bio"))
+      ) {
+        properties.text = former.properties.text;
+      } else return node;
+      return { ...node, properties };
+    }),
+  };
 }
 
 // Patch only the chosen content after the three-way merge. All other edits,

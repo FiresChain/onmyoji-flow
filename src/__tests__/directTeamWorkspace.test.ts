@@ -1,4 +1,5 @@
 import { guideHeightLimit } from "@/types/dojo";
+import { dreamFlightId } from "@/configs/originals";
 import { defaultPvpTheme } from "@/configs/pvpThemes";
 import { DEFAULT_TEAM_TEMPLATE_ID } from "@/configs/teamTemplates";
 import { workspaceProject } from "@/utils/guideDocument";
@@ -175,6 +176,126 @@ afterEach(() => {
   dispose();
   destroyLogicFlowInstance(scope);
   vi.unstubAllGlobals();
+});
+
+it("常规倚梦飞行在空白稿套用常用内容，切换方向和重开后可以恢复跟随题图", async () => {
+  const id = store.activeFileId;
+  const cover = {
+    kind: "cover",
+    url: "https://example.com/cover.webp",
+  } as const;
+  const author = {
+    kind: "author",
+    name: "晴明",
+    bio: "阵容整理\n御魂实测",
+    avatar: "https://example.com/avatar.webp",
+    showName: true,
+    showBio: true,
+    showAvatar: false,
+  } as const;
+  flow.content.library = {
+    items: [{ ...author, id: "author" }],
+    defaults: { author: "author" },
+  };
+  flow.configure({ theme: dreamFlightId });
+  flow.content.open();
+  expect(flow.content.current?.author).toEqual(author);
+  expect(flow.content.apply(cover)).toBe(true);
+  expect(graph.nodes).toHaveLength(0);
+
+  const field = (key: string) =>
+    graph.nodes.find((node) => node.id.endsWith(`_page_${key}`))?.properties;
+  await flow.importSources(id, undefined, ["#TA#first"]);
+  expect(field("cover")?.image?.url).toBe(cover.url);
+  expect(field("author")?.text?.content).toContain(author.name);
+  expect(field("avatar")).toBeUndefined();
+
+  flow.configure({ layout: "cover" });
+  expect(field("cover")?.image?.url).toBe(cover.url);
+  expect(field("bio")?.text?.content).toContain("御魂实测");
+  const entries = JSON.stringify(flow.project.value.entries);
+  const hasCode = () =>
+    graph.nodes.some(
+      (n) =>
+        n.properties.templateBinding?.kind === "teamQr" &&
+        n.properties.image?.url,
+    );
+  expect(hasCode()).toBe(true);
+  flow.configure({ theme: "builtin-moon" });
+  expect(graph.nodes.some((n) => n.id.startsWith("videoCover_"))).toBe(true);
+  expect(field("bio")).toBeUndefined();
+  expect(JSON.stringify(flow.project.value.entries)).toBe(entries);
+  flow.configure({ theme: dreamFlightId });
+  expect(hasCode()).toBe(true);
+  expect(field("cover")?.image?.url).toBe(cover.url);
+  expect(field("bio")?.text?.content).toContain("御魂实测");
+  flow.configure({ theme: "builtin-moon" });
+  const saved = JSON.parse(
+    JSON.stringify({
+      schemaVersion: CURRENT_SCHEMA_VERSION,
+      fileList: store.fileList,
+      activeFileId: id,
+      activeFile: store.getTab(id)?.name,
+    }),
+  );
+  expect(store.importData(saved)).toBe(true);
+  flow.configure({ theme: dreamFlightId });
+  expect(field("bio")?.text?.content).toContain("御魂实测");
+  flow.content.open();
+  expect(flow.content.current).toMatchObject({
+    author,
+    cover,
+    followTheme: false,
+  });
+  field("cover")!.image!.url = "https://example.com/edited-cover.webp";
+  expect(flow.content.apply({ kind: "cover", url: "" })).toBe(true);
+  const wideCover = field("cover")?.image?.url;
+  expect(wideCover).toMatch(/^data:image\/webp/);
+  expect(flow.content.current?.followTheme).toBe(true);
+  flow.configure({ layout: "portrait" });
+  expect(field("cover")?.image?.url).toBe(linkedTeamTheme(dreamFlightId).art);
+  expect(field("cover")?.image?.url).not.toBe(wideCover);
+});
+
+it("常规换主题仅在丢失手动修改时确认，取消保留原图，确认后切换并可撤销", async () => {
+  const id = store.activeFileId;
+  flow.configure({ theme: "builtin-moon" });
+  await flow.importSources(id, undefined, ["#TA#first"]);
+  await flow.configure({ theme: "builtin-sakura" });
+  expect(confirm).not.toHaveBeenCalled();
+  const labels = graph.nodes
+    .filter((n) => n.properties.text?.content)
+    .slice(0, 2);
+  expect(labels).toHaveLength(2);
+  labels.forEach((n, i) => {
+    n.properties.text!.content = "自定义名称" + i;
+  });
+  flow.history.open(store.getTab(id)!);
+  const prior = graph;
+  const entries = flow.project.value.entries;
+  confirm.mockRejectedValueOnce("cancel");
+  await flow.configure({ theme: dreamFlightId });
+  expect(confirm).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      title: "切换主题",
+      message: expect.stringContaining("2 个图层"),
+      action: "确认切换",
+      cancel: "取消",
+    }),
+  );
+  expect(graph).toBe(prior);
+  expect(flow.project.value.theme).toBe("builtin-sakura");
+  await flow.configure({ theme: dreamFlightId });
+  expect(flow.project.value.theme).toBe(dreamFlightId);
+  expect(flow.project.value.entries).toEqual(entries);
+  expect(
+    graph.nodes.some((n) => n.properties.text?.content === "自定义名称0"),
+  ).toBe(false);
+  flow.history.controls.undo();
+  expect(flow.project.value.theme).toBe("builtin-sakura");
+  expect(
+    graph.nodes.some((n) => n.properties.text?.content === "自定义名称0"),
+  ).toBe(true);
 });
 
 it("常规画布可切换方向，移除图层后须确认删除残留阵容才切换模式", async () => {

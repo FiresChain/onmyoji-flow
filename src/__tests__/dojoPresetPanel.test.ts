@@ -1,9 +1,18 @@
-import { ElSwitch } from "element-plus";
+import {
+  ElButton,
+  ElDialog,
+  ElForm,
+  ElFormItem,
+  ElInput,
+  ElSwitch,
+} from "element-plus";
 import { enableAutoUnmount, mount } from "@vue/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import DojoPresetPanel from "@/components/flow/DojoPresetPanel.vue";
+import ThemeGallery from "@/components/flow/ThemeGallery.vue";
 import { pvpThemes } from "@/configs/pvpThemes";
 import type { DojoEntry, DojoProject } from "@/types/dojo";
+import type { TeamTemplate } from "@/types/teamTemplate";
 import { emptyDojo, emptyRegular, restoreDojo } from "@/utils/dojoProject";
 import { createGuideProject } from "@/utils/guideLab/guideProject";
 import { newDojoEntry } from "@/utils/teamEntryEdit";
@@ -51,7 +60,14 @@ describe("DojoPresetPanel", () => {
       props: { project, disabled: false },
       attachTo: document.body,
       global: {
-        components: { ElSwitch },
+        components: {
+          ElButton,
+          ElDialog,
+          ElForm,
+          ElFormItem,
+          ElInput,
+          ElSwitch,
+        },
       },
     });
     const button = (label: string) =>
@@ -67,7 +83,7 @@ describe("DojoPresetPanel", () => {
     const coverChoice = '[aria-label="题图样式"]';
     expect(
       mainChoices().map((choice) => choice.attributes("aria-label")),
-    ).toEqual(["思祸", "神龙平", "禅吞凤", "骷吸", "平岳", "座凤阎"]);
+    ).toEqual(["倚梦飞行", "思祸", "神龙平", "禅吞凤", "骷吸", "平岳"]);
     expect(wrapper.get('button[aria-label="主题风格"]').text()).toContain(
       "花见春笺",
     );
@@ -120,6 +136,220 @@ describe("DojoPresetPanel", () => {
     expect(mainChoices().some((choice) => choice.text() === "思祸")).toBe(
       false,
     );
+  });
+
+  it.each(["portrait", "cover", "dojo"] as const)(
+    "%s 预设首位是倚梦飞行，第七套在设置里回显并可选",
+    async (layout) => {
+      const pvp = layout === "dojo";
+      const theme = pvp ? "pvp-ping-yue-zuo-huo-shan-alt" : "builtin-pulse";
+      const lastName = pvp ? "座凤阎" : "星轨阵列";
+      const project = {
+        ...(pvp ? emptyDojo() : emptyRegular()),
+        layout,
+        theme,
+        customTemplate: undefined,
+      };
+      const { wrapper } = render(project);
+      const personal: TeamTemplate = {
+        kind: "onmyoji-flow-team-template",
+        version: 1,
+        id: "personal",
+        name: "个人主题",
+        graph: { nodes: [], edges: [] },
+        repeatRules: [],
+      };
+      await wrapper.setProps({ templates: [personal] });
+      const compact = wrapper.get('[role="group"][aria-label="主题风格"]');
+      expect(compact.findAll("button")).toHaveLength(6);
+      expect(compact.findAll("button")[0].text()).toBe("倚梦飞行");
+      expect(compact.find('[aria-pressed="true"]').exists()).toBe(false);
+      expect(wrapper.get('button[aria-label="主题风格"]').text()).toContain(
+        lastName,
+      );
+      await wrapper.get('button[aria-label="更多主题设置"]').trigger("click");
+      expect(wrapper.emitted("content-settings")).toEqual([["theme"]]);
+
+      const templates = layout === "portrait" ? [personal] : undefined;
+      const settings = mount(ThemeGallery, {
+        props: { selected: theme, pvp, templates },
+      });
+      expect(settings.findAll("button")).toHaveLength(templates ? 8 : 7);
+      expect(settings.findAll("button")[0].text()).toBe("倚梦飞行");
+      const choice = settings.get(`button[aria-label="${lastName}"]`);
+      expect(choice.attributes("aria-pressed")).toBe("true");
+      await choice.trigger("click");
+      expect(settings.emitted("select")).toEqual([[theme]]);
+
+      if (templates) {
+        const personalChoice = settings.get('button[aria-label="个人主题"]');
+        await wrapper.setProps({
+          project: { ...project, theme: "", customTemplate: personal },
+        });
+        expect(wrapper.get('button[aria-label="主题风格"]').text()).toContain(
+          "个人主题",
+        );
+        await settings.setProps({ selected: personal.id });
+        expect(personalChoice.attributes("aria-pressed")).toBe("true");
+      }
+    },
+  );
+
+  it("横版倚梦飞行支持配速链、阵容码及攻略表达选项", async () => {
+    const project: DojoProject = {
+      ...emptyRegular(),
+      layout: "cover",
+      theme: "builtin-dream-flight",
+    };
+    const { wrapper } = render(project);
+    const speed = wrapper.get('[role="switch"][aria-label="显示配速链"]');
+    const qr = wrapper.get('[role="switch"][aria-label="显示阵容码"]');
+    expect(speed.attributes("disabled")).toBeUndefined();
+    expect(qr.attributes("disabled")).toBeUndefined();
+    const optionFor = (label: string) =>
+      wrapper.findAll("label").find((item) => item.text().startsWith(label));
+    await optionFor("表达方式")!.get("select").setValue("exact");
+    await wrapper.get('button[aria-label="御魂配置设置"]').trigger("click");
+    await optionFor("御魂套装")!.get("select").setValue("icons");
+    expect(wrapper.emitted("change")).toEqual([
+      [{ presentation: { ...project.presentation, mode: "exact" } }],
+      [{ presentation: { ...project.presentation, suits: "icons" } }],
+    ]);
+
+    await wrapper.setProps({
+      project: { ...project, theme: "builtin-sakura" },
+    });
+    expect(
+      wrapper
+        .get('[role="switch"][aria-label="显示配速链"]')
+        .attributes("disabled"),
+    ).toBeDefined();
+    expect(
+      wrapper
+        .get('[role="switch"][aria-label="显示阵容码"]')
+        .attributes("disabled"),
+    ).toBeDefined();
+    expect(optionFor("御魂套装")).toBeUndefined();
+    expect(optionFor("表达方式")).toBeUndefined();
+  });
+
+  it("常规倚梦飞行按篇首、正文和篇末保存设置，切换方向沿用选择", async () => {
+    const authorContent = { name: "行旅", bio: "记录通关过程", avatar: "" };
+    const project: DojoProject = {
+      ...emptyRegular(),
+      theme: "builtin-dream-flight",
+      regular: { builds: false },
+    };
+    const { wrapper } = render(project);
+    const head = wrapper.get('[role="group"][aria-label="篇首"]');
+    const lineup = wrapper.get('[role="group"][aria-label="正文"]');
+    const end = wrapper.get('[role="group"][aria-label="篇末"]');
+    const toggle = lineup.get("h4 button");
+    expect(lineup.findAll("h5").map((h) => h.text())).toEqual([
+      "式神配置",
+      "说明",
+    ]);
+    await toggle.trigger("click");
+    expect(toggle.attributes("aria-expanded")).toBe("false");
+    expect(wrapper.emitted("change")).toBeUndefined();
+    await toggle.trigger("click");
+    await head.get("h4 button").trigger("click");
+    const author = head.get<HTMLInputElement>('input[aria-label="作者信息"]');
+    expect(author.element.checked).toBe(false);
+    expect(author.element.disabled).toBe(true);
+    await head.get('button[aria-label="设置作者信息"]').trigger("click");
+    await head.get('button[aria-label="设置题图"]').trigger("click");
+    expect(wrapper.emitted("content-settings")).toEqual([
+      ["author"],
+      ["cover"],
+    ]);
+
+    const withAuthor = {
+      ...project,
+      regular: { ...project.regular, authorContent },
+    };
+    await wrapper.setProps({ project: withAuthor });
+    expect(author.element.checked).toBe(true);
+    await head.get('button[aria-expanded="false"]').trigger("click");
+    await head
+      .get('[role="switch"][aria-label="显示作者简介"]')
+      .trigger("click");
+    const changes = wrapper.emitted<[Partial<DojoProject>]>("change")!;
+    expect(changes[0][0]).toEqual({
+      regular: { builds: false, authorContent, authorBio: false },
+    });
+
+    const saved = { ...withAuthor, ...changes[0][0], layout: "cover" as const };
+    await wrapper.setProps({ project: saved });
+    expect(head.find('input[aria-label="前言"]').exists()).toBe(false);
+    expect(
+      lineup.get<HTMLInputElement>('input[aria-label="御魂配置"]').element
+        .checked,
+    ).toBe(false);
+    expect(
+      end.findAll('[role="switch"][aria-label="显示阵容码"]'),
+    ).toHaveLength(1);
+    expect(
+      wrapper.findAll('[role="switch"][aria-label="显示式神名称"]'),
+    ).toHaveLength(1);
+    const position = end.get<HTMLSelectElement>("select");
+    expect(position.element.value).toBe("right");
+    await position.setValue("below");
+    expect(changes[1][0]).toEqual({
+      regular: { ...saved.regular, qrPosition: "below" },
+    });
+
+    await wrapper.setProps({ project: { ...saved, theme: "builtin-sakura" } });
+    expect(wrapper.find('[role="group"][aria-label="篇首"]').exists()).toBe(
+      false,
+    );
+  });
+
+  it("保存常规攻略文字并恢复预设时保留已写文案和题图", async () => {
+    const coverUrl = "https://example.com/cover.webp";
+    const project: DojoProject = {
+      ...emptyRegular(),
+      theme: "builtin-dream-flight",
+      regular: { coverUrl, qrPosition: "below" },
+    };
+    const { wrapper, button } = render(project);
+    const preface = wrapper.get<HTMLInputElement>('input[aria-label="前言"]');
+    expect(preface.element.checked).toBe(false);
+    await wrapper.get('button[aria-label="设置文字"]').trigger("click");
+    const dialog = wrapper.get('[role="dialog"]');
+    const fields = dialog.findAll("input, textarea");
+    await fields[0].setValue("日常速刷");
+    await fields[1].setValue("稳定打法");
+    await fields[2].setValue("优先满暴\n替代式神见下方");
+    await fields[3].setValue("欢迎补充");
+    await button("应用").trigger("click");
+
+    const updates = wrapper.emitted<[Partial<DojoProject>]>("change")!;
+    const regular = {
+      coverUrl,
+      prefaceText: "优先满暴\n替代式神见下方",
+      footerText: "欢迎补充",
+    };
+    expect(updates[0][0]).toEqual({
+      title: "日常速刷",
+      note: "稳定打法",
+      regular: { ...regular, qrPosition: "below" },
+    });
+    const saved = { ...project, ...updates[0][0] };
+    await wrapper.setProps({ project: saved });
+    expect(preface.element.checked).toBe(true);
+    await preface.setValue(false);
+    expect(updates[1][0]).toEqual({
+      regular: { ...saved.regular, preface: false },
+    });
+
+    await button("恢复默认").trigger("click");
+    expect({ ...saved, ...updates[2][0] }).toMatchObject({
+      title: "日常速刷",
+      note: "稳定打法",
+      regular,
+    });
+    expect(updates[2][0].regular).toEqual(regular);
   });
 
   it("PVP 画布可切换版式，恢复默认预设保留文案和阵容", async () => {
@@ -577,11 +807,11 @@ describe("DojoPresetPanel", () => {
     expect(wrapper.find(codeNote).exists()).toBe(true);
     expect(wrapper.find(qr).exists()).toBe(true);
     expect(wrapper.find(speed).exists()).toBe(true);
-    expect(button(pvpThemes[0].name).attributes("aria-pressed")).toBe("true");
-    await button(pvpThemes[1].name).trigger("click");
+    expect(button("思祸").attributes("aria-pressed")).toBe("true");
+    await button(pvpThemes[0].name).trigger("click");
     expect(wrapper.emitted("change")).toEqual([
       [{ dojoLayout: "pages" }],
-      [expect.objectContaining({ theme: pvpThemes[1].id })],
+      [expect.objectContaining({ theme: pvpThemes[0].id })],
     ]);
   });
 });

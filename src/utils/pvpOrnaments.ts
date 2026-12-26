@@ -12,6 +12,8 @@ export function paperEdge(
   height: number,
   opacity = 1,
   left = false,
+  sheetWidth = pageWidth,
+  span = 600,
 ) {
   const p = t.pvp;
   if (!p || p.legacy) return;
@@ -41,7 +43,12 @@ export function paperEdge(
     "imageNode",
     key,
     "页边晕染与金线",
-    [left ? 0 : pageWidth - 600, Math.max(0, center - height / 2), 600, height],
+    [
+      left ? 0 : sheetWidth - span,
+      Math.max(0, center - height / 2),
+      span,
+      height,
+    ],
     -22,
     { opacity },
   );

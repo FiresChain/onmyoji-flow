@@ -158,7 +158,9 @@ export function useLongContent(
     edit,
     newProject(project: DojoProject) {
       return withContentDefaults(
-        { ...project, longEdition: "article" },
+        project.layout === "dojo"
+          ? { ...project, longEdition: "article" }
+          : project,
         library.value,
       );
     },

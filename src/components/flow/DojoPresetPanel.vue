@@ -1,5 +1,12 @@
 <script setup lang="ts">
-import { computed, getCurrentInstance, nextTick, ref, watchEffect } from "vue";
+import {
+  computed,
+  getCurrentInstance,
+  nextTick,
+  ref,
+  watch,
+  watchEffect,
+} from "vue";
 import { Setting } from "@element-plus/icons-vue";
 import type { ContentKind } from "@/types/longContent";
 import type { TeamPasteChoices } from "@/components/composables/useTeamPasteChoices";
@@ -12,14 +19,18 @@ import {
   type LongDetail,
   type LongDisplayMode,
   type LongSection,
+  type RegularGuideSettings,
+  type regularSwitches,
 } from "@/types/dojo";
 import type { LinkedResult } from "@/utils/linkedTeams";
-import ThemeGallery, { themeNames } from "./ThemeGallery.vue";
+import ThemeGallery, { isQuickTheme, themeNames } from "./ThemeGallery.vue";
+import { isRegularLongContent } from "@/utils/longContent";
 import { getPvpTheme } from "@/configs/pvpThemes";
 import type { TeamTemplate } from "@/types/teamTemplate";
 import { configBlocks, withGuideOrder } from "@/utils/guideOrder";
 import { emptyDojo, emptyRegular } from "@/utils/dojoProject";
 import { normalizeGuideRules } from "@/utils/guideRules";
+import { cleanTeamText } from "@/utils/teamCodeProjection";
 
 const props = defineProps<{
   project: DojoProject;
@@ -50,7 +61,10 @@ const configGroupCount = computed(
 const editedCount = computed(
   () => props.project.entries.filter((e) => e.edited).length,
 );
-const cover = computed(() => props.project.layout === "cover");
+const legacyCover = computed(
+  () =>
+    props.project.layout === "cover" && !isRegularLongContent(props.project),
+);
 const dojo = computed(() => props.project.layout === "dojo");
 const pvpTheme = computed(() =>
   dojo.value ? getPvpTheme(props.project.theme) : undefined,
@@ -77,6 +91,11 @@ const custom = computed(() =>
     ? props.project.customTemplate
     : undefined,
 );
+const regularGuide = computed(() => isRegularLongContent(props.project));
+const selectedThemeId = computed(() => custom.value?.id ?? props.project.theme);
+const showThemeName = computed(
+  () => !themesOpen.value || !isQuickTheme(selectedThemeId.value, dojo.value),
+);
 const currentThemeName = computed(
   () =>
     custom.value?.name ||
@@ -89,7 +108,9 @@ const basic = computed(
     !props.project.theme &&
     !custom.value,
 );
-const simple = computed(() => cover.value || !!custom.value || basic.value);
+const simple = computed(
+  () => legacyCover.value || !!custom.value || basic.value,
+);
 const directions = [
   ["portrait", "竖版"],
   ["cover", "横版"],
@@ -134,6 +155,131 @@ const authorLabels: Record<AuthorField, string> = {
   authorName: "名字",
   authorBio: "简介",
 };
+type RegularSwitch = (typeof regularSwitches)[number];
+type DisplayRegion = "head" | "lineup" | "notes" | "end" | "flat";
+const regularSections: Record<
+  DisplayRegion,
+  ReadonlyArray<readonly [RegularSwitch, string]>
+> = {
+  head: [
+    ["cover", "题图"],
+    ["title", "标题"],
+    ["subtitle", "副标题"],
+    ["author", "作者信息"],
+    ["preface", "前言"],
+  ],
+  lineup: [
+    ["numbers", "阵容序号"],
+    ["skills", "技能"],
+    ["builds", "御魂配置"],
+  ],
+  notes: [["tactics", "打法说明"]],
+  end: [["footer", "页尾"]],
+  flat: [],
+};
+const regularRegions = [
+  { key: "head", name: "篇首" },
+  { key: "lineup", name: "正文" },
+  { key: "end", name: "篇末" },
+] as const;
+const folded = ref<Partial<Record<DisplayRegion, boolean>>>({
+  head: true,
+  end: true,
+});
+function regionParts(key: DisplayRegion): DisplayRegion[] {
+  return key === "lineup" ? ["lineup", "notes"] : [key];
+}
+const displayRegions = computed(() =>
+  regularGuide.value ? regularRegions : [{ key: "flat", name: "" } as const],
+);
+const hasRegularAuthor = computed(() => {
+  const author = props.project.regular?.authorContent;
+  return !!(
+    props.project.byline?.trim() ||
+    author?.name.trim() ||
+    author?.bio.trim() ||
+    author?.avatar.trim()
+  );
+});
+const regularAuthorExpanded = ref(false);
+const regularBuildsExpanded = ref(false);
+const regularBuildFields = [
+  ["mainStats", "二四六号位"],
+  ["metric", "计算指标"],
+  ["requirements", "属性要求"],
+] as const;
+const regularTextDraft = ref<{
+  title: string;
+  note: string;
+  prefaceText: string;
+  footerText: string;
+}>();
+
+function openRegularText() {
+  regularTextDraft.value = {
+    title: props.project.title,
+    note: props.project.note,
+    prefaceText: props.project.regular?.prefaceText ?? "",
+    footerText: props.project.regular?.footerText ?? "",
+  };
+}
+
+function saveRegularText() {
+  const draft = regularTextDraft.value;
+  if (!draft || props.disabled) return;
+  emit("change", {
+    title: cleanTeamText(draft.title),
+    note: cleanTeamText(draft.note),
+    regular: {
+      ...props.project.regular,
+      ...(props.project.layout === "portrait" && {
+        prefaceText: cleanTeamText(draft.prefaceText) || undefined,
+      }),
+      footerText: cleanTeamText(draft.footerText) || undefined,
+    },
+  });
+  regularTextDraft.value = undefined;
+}
+
+watch(
+  () => props.project,
+  () => {
+    regularTextDraft.value = undefined;
+  },
+);
+
+function regularChecked(key: RegularSwitch) {
+  if (key === "preface")
+    return (
+      props.project.regular?.preface ?? !!props.project.regular?.prefaceText
+    );
+  return (
+    (key !== "author" || hasRegularAuthor.value) &&
+    props.project.regular?.[key] !== false
+  );
+}
+
+function updateRegular<K extends keyof RegularGuideSettings>(
+  key: K,
+  value: RegularGuideSettings[K],
+) {
+  emit("change", { regular: { ...props.project.regular, [key]: value } });
+}
+
+async function toggleRegularSection(key: RegularSwitch, event: Event) {
+  const input = event.target as HTMLInputElement;
+  updateRegular(key, input.checked);
+  await nextTick();
+  input.checked = regularChecked(key);
+}
+
+watchEffect(() => {
+  if (!regularGuide.value || !regularChecked("author"))
+    regularAuthorExpanded.value = false;
+  if (!regularGuide.value || !regularChecked("builds"))
+    regularBuildsExpanded.value = false;
+});
+
 type DetailSwitches = Partial<
   Record<Section, ReadonlyArray<readonly [LongDetail, string]>>
 >;
@@ -379,7 +525,7 @@ function available(key: string) {
         (n) => n.properties.templateBinding?.kind === "teamQr",
       )
     );
-  return key === "showNames" || !cover.value;
+  return key === "showNames" || !legacyCover.value;
 }
 const switches = [
   ["showNames", "显示式神名称"],
@@ -395,6 +541,14 @@ const visibleSwitches = computed(() =>
       (key === "showQr" && importedEntries.value.length),
   ),
 );
+function showSwitch(region: DisplayRegion, key: (typeof switches)[number][0]) {
+  return (
+    region === "flat" ||
+    (region === "lineup" && key === "showNames") ||
+    (region === "notes" && key === "showSpeed") ||
+    (region === "end" && key === "showQr")
+  );
+}
 function updateCodeDescription(visible: boolean) {
   const presentation = props.project.presentation;
   const hidden = (presentation.rules?.hidden ?? []).filter(
@@ -413,6 +567,8 @@ function updateCodeDescription(visible: boolean) {
 
 function reset() {
   expanded.value = undefined;
+  regularAuthorExpanded.value = false;
+  regularBuildsExpanded.value = false;
   const {
     theme,
     customTemplate,
@@ -424,6 +580,8 @@ function reset() {
     dojoLayout,
     longEdition,
   } = dojo.value ? emptyDojo() : emptyRegular();
+  const { authorContent, coverUrl, prefaceText, footerText } =
+    props.project.regular ?? {};
   emit("change", {
     theme,
     customTemplate,
@@ -432,6 +590,18 @@ function reset() {
     showSpeed,
     showQr,
     layout,
+    ...(regularGuide.value &&
+      props.project.regular && {
+        regular:
+          authorContent || coverUrl || prefaceText || footerText
+            ? {
+                ...(authorContent && { authorContent }),
+                ...(coverUrl && { coverUrl }),
+                ...(prefaceText && { prefaceText }),
+                ...(footerText && { footerText }),
+              }
+            : undefined,
+      }),
     ...(dojoLayout
       ? {
           dojoLayout,
@@ -523,16 +693,15 @@ function update(
             aria-label="主题风格"
             :aria-expanded="themesOpen"
             :aria-controls="detailsId + '-themes'"
+            :aria-describedby="
+              showThemeName ? detailsId + '-theme-name' : undefined
+            "
             @click="themesOpen = !themesOpen"
           >
             主题风格
             <span
-              v-if="
-                !themesOpen ||
-                basic ||
-                (dojo && !pvpTheme) ||
-                (custom && !templates?.some((t) => t.id === custom?.id))
-              "
+              v-if="showThemeName"
+              :id="detailsId + '-theme-name'"
               class="theme-current"
               :title="currentThemeName"
               >{{ currentThemeName || "不使用模板" }}</span
@@ -541,19 +710,19 @@ function update(
           <button
             type="button"
             class="content-trigger"
-            aria-label="设置主题风格"
-            title="设置主题风格"
+            aria-label="更多主题设置"
+            title="更多主题设置"
             :disabled="disabled"
             @click="emit('content-settings', 'theme')"
           >
-            <Setting aria-hidden="true" />
+            <Setting aria-hidden="true" />更多
           </button>
         </div>
         <div :id="detailsId + '-themes'" v-show="themesOpen">
           <ThemeGallery
             compact
             :pvp="dojo"
-            :selected="custom?.id ?? project.theme"
+            :selected="selectedThemeId"
             :templates="project.layout === 'portrait' ? templates : undefined"
             :disabled="disabled"
             @select="selectTheme"
@@ -561,7 +730,7 @@ function update(
         </div>
       </section>
       <section class="preset-group">
-        <h3>{{ longGuide ? "版面分区" : "显示内容" }}</h3>
+        <h3>{{ longGuide || regularGuide ? "版面分区" : "显示内容" }}</h3>
         <div v-if="longGuide" class="section-list" aria-label="长图章节">
           <div
             v-for="region in regions"
@@ -765,66 +934,278 @@ function update(
         <div v-if="editedCount" class="dojo-summary">
           {{ editedCount }} 份手动创建或已修改的阵容不显示二维码。
         </div>
-        <template v-if="!longGuide">
+        <div
+          v-for="region in longGuide ? [] : displayRegions"
+          :key="region.key"
+          :class="regularGuide ? 'section-region' : undefined"
+          :role="regularGuide ? 'group' : undefined"
+          :aria-label="region.name || undefined"
+        >
+          <h4 v-if="region.name" class="region-heading">
+            <button
+              type="button"
+              class="section-name"
+              :aria-controls="detailsId + '-regular-' + region.key"
+              :aria-expanded="!folded[region.key]"
+              @click="folded[region.key] = !folded[region.key]"
+            >
+              {{ region.name }}
+            </button>
+          </h4>
           <div
-            v-for="[key, label] in visibleSwitches"
-            :key="key"
-            class="preset-row"
-            :title="key === 'showQr' ? qrHint : undefined"
+            :id="detailsId + '-regular-' + region.key"
+            v-show="!folded[region.key]"
           >
-            <span>{{ label }}</span>
-            <el-switch
-              :aria-label="label"
-              :disabled="disabled || !available(key)"
-              :model-value="available(key) && project[key]"
-              @change="emit('change', { [key]: $event })"
-              size="small"
-            />
+            <template v-for="part in regionParts(region.key)" :key="part">
+              <h5 v-if="region.key === 'lineup'">
+                {{ part === "lineup" ? "式神配置" : "说明" }}
+              </h5>
+              <div
+                v-for="[key, label] in visibleSwitches.filter(([key]) =>
+                  showSwitch(part, key),
+                )"
+                :key="key"
+                class="preset-row"
+                :title="key === 'showQr' ? qrHint : undefined"
+              >
+                <span>{{ label }}</span>
+                <el-switch
+                  :aria-label="label"
+                  :disabled="disabled || !available(key)"
+                  :model-value="available(key) && project[key]"
+                  @change="emit('change', { [key]: $event })"
+                  size="small"
+                />
+              </div>
+              <label
+                v-if="part === 'end' && project.showQr && available('showQr')"
+                class="preset-row"
+                >阵容码位置
+                <select
+                  :value="project.regular?.qrPosition ?? 'right'"
+                  :disabled="disabled"
+                  @change="
+                    updateRegular(
+                      'qrPosition',
+                      ($event.target as HTMLSelectElement).value === 'below'
+                        ? 'below'
+                        : 'right',
+                    )
+                  "
+                >
+                  <option value="right">右侧</option>
+                  <option value="below">下方</option>
+                </select>
+              </label>
+              <ul v-if="regularSections[part].length">
+                <li
+                  v-for="[key, label] in regularSections[part].filter(
+                    ([key]) =>
+                      key !== 'preface' || project.layout === 'portrait',
+                  )"
+                  :key="key"
+                >
+                  <div class="section-row">
+                    <input
+                      :id="`${detailsId}-regular-${key}`"
+                      type="checkbox"
+                      :aria-label="label"
+                      :checked="regularChecked(key)"
+                      :disabled="
+                        disabled || (key === 'author' && !hasRegularAuthor)
+                      "
+                      @change="toggleRegularSection(key, $event)"
+                    />
+                    <button
+                      v-if="key === 'author' && regularChecked(key)"
+                      type="button"
+                      class="section-name"
+                      :aria-expanded="regularAuthorExpanded"
+                      :aria-controls="
+                        regularAuthorExpanded
+                          ? `${detailsId}-regular-author-settings`
+                          : undefined
+                      "
+                      :disabled="disabled"
+                      @click="regularAuthorExpanded = !regularAuthorExpanded"
+                    >
+                      {{ label }}
+                    </button>
+                    <button
+                      v-else-if="key === 'builds' && regularChecked('builds')"
+                      type="button"
+                      class="section-name"
+                      aria-label="御魂配置设置"
+                      :aria-expanded="regularBuildsExpanded"
+                      :aria-controls="
+                        regularBuildsExpanded
+                          ? detailsId + '-regular-build-settings'
+                          : undefined
+                      "
+                      :disabled="disabled"
+                      @click="regularBuildsExpanded = !regularBuildsExpanded"
+                    >
+                      {{ label }}
+                    </button>
+                    <label
+                      v-else
+                      class="section-name"
+                      :for="`${detailsId}-regular-${key}`"
+                      >{{ label }}</label
+                    >
+                    <button
+                      v-if="key === 'cover' || key === 'author'"
+                      type="button"
+                      class="content-trigger"
+                      :title="'设置' + label"
+                      :aria-label="'设置' + label"
+                      :disabled="disabled"
+                      @click="emit('content-settings', key)"
+                    >
+                      <Setting aria-hidden="true" />
+                    </button>
+                    <button
+                      v-if="key === 'title'"
+                      type="button"
+                      class="content-trigger"
+                      title="设置文字"
+                      aria-label="设置文字"
+                      :disabled="disabled"
+                      @click="openRegularText"
+                    >
+                      <Setting aria-hidden="true" />
+                    </button>
+                  </div>
+                  <div
+                    v-if="key === 'builds' && regularBuildsExpanded"
+                    :id="detailsId + '-regular-build-settings'"
+                    class="section-settings"
+                    role="group"
+                    aria-label="御魂配置设置"
+                  >
+                    <label class="preset-row"
+                      >御魂套装
+                      <select
+                        :value="project.presentation.suits ?? 'both'"
+                        :disabled="disabled"
+                        @change="update('suits', $event)"
+                      >
+                        <option
+                          v-for="[value, caption] in displayModes"
+                          :key="value"
+                          :value="value"
+                        >
+                          {{ caption }}
+                        </option>
+                      </select>
+                    </label>
+                    <div
+                      v-for="[field, caption] in regularBuildFields"
+                      :key="field"
+                      class="preset-row"
+                    >
+                      <span>{{ caption }}</span>
+                      <el-switch
+                        size="small"
+                        :aria-label="'显示' + caption"
+                        :model-value="regularChecked(field)"
+                        :disabled="disabled"
+                        @change="updateRegular(field, $event === true)"
+                      />
+                    </div>
+                  </div>
+                  <div
+                    v-if="key === 'author' && regularAuthorExpanded"
+                    :id="`${detailsId}-regular-author-settings`"
+                    class="section-settings"
+                    role="group"
+                    aria-label="作者信息设置"
+                  >
+                    <div
+                      v-for="field in authorFields"
+                      :key="field"
+                      class="preset-row"
+                    >
+                      <span>{{ authorLabels[field] }}</span>
+                      <el-switch
+                        size="small"
+                        :disabled="disabled"
+                        :aria-label="`显示作者${authorLabels[field]}`"
+                        :model-value="regularChecked(field)"
+                        @change="updateRegular(field, $event === true)"
+                      />
+                    </div>
+                  </div>
+                </li>
+              </ul>
+              <label v-if="part === 'notes'" class="preset-row"
+                >阴阳师
+                <select
+                  :value="project.regular?.master ?? 'auto'"
+                  :disabled="disabled"
+                  @change="
+                    updateRegular(
+                      'master',
+                      ($event.target as HTMLSelectElement)
+                        .value as RegularGuideSettings['master'],
+                    )
+                  "
+                >
+                  <option value="auto">自动</option>
+                  <option value="icons">图标</option>
+                  <option value="text">文字</option>
+                  <option value="both">图文</option>
+                  <option value="hidden">隐藏</option>
+                </select>
+              </label>
+              <div v-if="dojo && hasImportedBattle" class="preset-row">
+                <span>显示码内说明</span>
+                <el-switch
+                  aria-label="显示码内说明"
+                  :disabled="disabled"
+                  :model-value="
+                    !project.presentation.rules?.hidden?.includes('note')
+                  "
+                  @change="updateCodeDescription($event === true)"
+                  size="small"
+                />
+              </div>
+              <label
+                v-if="part === 'flat' || part === 'lineup'"
+                class="preset-row"
+                >名称写法
+                <select
+                  :value="project.presentation.names || 'full'"
+                  :disabled="
+                    disabled || !project.showNames || !available('showNames')
+                  "
+                  @change="update('names', $event)"
+                >
+                  <option value="full">全名</option>
+                  <option value="short">简称</option>
+                </select>
+              </label>
+              <label
+                v-if="part === 'flat' && !dojo && !simple"
+                class="preset-row"
+                >御魂套装
+                <select
+                  :value="
+                    project.theme === 'builtin-white'
+                      ? 'text'
+                      : (project.presentation.suits ?? 'both')
+                  "
+                  :disabled="disabled || project.theme === 'builtin-white'"
+                  @change="update('suits', $event)"
+                >
+                  <option value="both">图文</option>
+                  <option value="icons">图标</option>
+                  <option value="text">文字</option>
+                </select>
+              </label>
+            </template>
           </div>
-          <div v-if="dojo && hasImportedBattle" class="preset-row">
-            <span>显示码内说明</span>
-            <el-switch
-              aria-label="显示码内说明"
-              :disabled="disabled"
-              :model-value="
-                !project.presentation.rules?.hidden?.includes('note')
-              "
-              @change="updateCodeDescription($event === true)"
-              size="small"
-            />
-          </div>
-          <label class="preset-row"
-            >名称写法
-            <select
-              :value="project.presentation.names || 'full'"
-              :disabled="
-                disabled || !project.showNames || !available('showNames')
-              "
-              @change="update('names', $event)"
-            >
-              <option value="full">全名</option>
-              <option value="short">简称</option>
-            </select>
-          </label>
-          <label
-            class="preset-row"
-            v-if="project.layout === 'portrait' && !simple"
-            >御魂套装
-            <select
-              :value="
-                project.theme === 'builtin-white'
-                  ? 'text'
-                  : (project.presentation.suits ?? 'both')
-              "
-              :disabled="disabled || project.theme === 'builtin-white'"
-              @change="update('suits', $event)"
-            >
-              <option value="both">图文</option>
-              <option value="icons">图标</option>
-              <option value="text">文字</option>
-            </select>
-          </label>
-        </template>
+        </div>
       </section>
       <section
         class="preset-group"
@@ -893,6 +1274,49 @@ function update(
         </label>
       </section>
     </div>
+    <el-dialog
+      v-if="regularTextDraft"
+      :model-value="true"
+      class="onmyoji-flow-dialog"
+      title="设置文字"
+      width="min(460px, 94vw)"
+      align-center
+      :close-on-click-modal="false"
+      @close="regularTextDraft = undefined"
+    >
+      <el-form
+        label-position="top"
+        :disabled="disabled"
+        @submit.prevent="saveRegularText"
+      >
+        <el-form-item label="标题">
+          <el-input v-model="regularTextDraft.title" />
+        </el-form-item>
+        <el-form-item label="副标题">
+          <el-input v-model="regularTextDraft.note" />
+        </el-form-item>
+        <el-form-item v-if="project.layout === 'portrait'" label="前言">
+          <el-input
+            v-model="regularTextDraft.prefaceText"
+            type="textarea"
+            :rows="3"
+          />
+        </el-form-item>
+        <el-form-item label="页尾">
+          <el-input
+            v-model="regularTextDraft.footerText"
+            type="textarea"
+            :rows="3"
+          />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="regularTextDraft = undefined">取消</el-button>
+        <el-button type="primary" :disabled="disabled" @click="saveRegularText"
+          >应用</el-button
+        >
+      </template>
+    </el-dialog>
   </section>
 </template>
 <style scoped>
@@ -1054,10 +1478,32 @@ select:focus-visible {
   font-weight: 500;
   color: var(--el-text-color-regular);
 }
-.section-region h4::after {
+.section-region h4:not(.region-heading)::after {
   content: "";
   flex: 1;
   border-top: 1px solid var(--el-border-color-lighter);
+}
+.region-heading button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 6px 0;
+  background: none;
+  border: 0;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 600;
+  color: var(--el-text-color-primary);
+}
+.region-heading button:hover {
+  color: var(--el-color-primary);
+}
+.section-region h5 {
+  margin: 6px 0 2px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--el-text-color-secondary);
 }
 .section-region ul {
   margin: 0;
@@ -1092,6 +1538,13 @@ select:focus-visible {
   height: var(--flow-control, 28px);
   padding: 0;
   color: var(--el-text-color-secondary);
+}
+.theme-heading .content-trigger {
+  display: flex;
+  gap: 4px;
+  width: auto;
+  padding-inline: 4px;
+  font-size: var(--flow-small, 12px);
 }
 .content-trigger svg {
   width: 16px;

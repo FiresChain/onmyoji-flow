@@ -41,7 +41,26 @@ import mountainCloudScroll from "./pvpArt/mountain-cloud-scroll.webp?inline";
 import masakadoFlame from "./pvpArt/masakado-flame.webp?inline";
 import fortuneWind from "./pvpArt/fortune-wind.webp?inline";
 import judgeFlame from "./pvpArt/judge-flame.webp?inline";
+import dreamFlight from "./pvpArt/dream-flight.webp?inline";
+import dreamPetals from "./pvpArt/dream-petals.webp?inline";
+import dreamBlossom from "./pvpArt/dream-blossom.webp?inline";
+import dreamKey from "./pvpArt/dream-key.webp?inline";
+import dreamFeather from "./pvpArt/dream-feather.webp?inline";
+import dreamSpark from "./pvpArt/dream-spark.webp?inline";
+import dreamCircle from "./pvpArt/dream-circle.webp?inline";
+import dreamSigil from "./pvpArt/dream-sigil.webp?inline";
+import dreamCrystal from "./pvpArt/dream-crystal.webp?inline";
+import dreamWings from "./pvpArt/dream-wings.webp?inline";
 import { kai, sans, serif } from "./originals/card";
+
+// 风物志 40 · 樱缘际会、梦钥覆羽·华彩、点触和小纸人出场纹样。
+const dreamPalette = {
+  ink: "#31263F",
+  accent: "#973F62",
+  gold: "#B78245",
+  tint: "#FAEAF1",
+  marks: [dreamBlossom, dreamCircle, dreamSigil],
+};
 
 // The old green palette below is still needed to recognise unedited saved layers.
 export const mirrorMoonArt = {
@@ -183,6 +202,18 @@ export const pvpArt = {
     marks: [fortuneWind, phoenixGoldFeather, judgeFlame],
     titleMark: phoenixIndigoFeather,
     cornerMark: fortuneWind,
+  },
+  "pvp-fwz-40": {
+    ...dreamPalette,
+    art: dreamFlight,
+    artName: "樱缘际会",
+    surface: "#FFFBFC",
+    font: serif,
+    folded: false,
+    titleMark: dreamKey,
+    cornerMark: dreamCrystal,
+    sectionMark: dreamBlossom,
+    footMark: dreamWings,
   },
 };
 
@@ -339,5 +370,20 @@ export const studioArt: Partial<Record<keyof typeof pvpArt, StudioArt>> = {
     table: phoenixGoldFeather,
     skills: phoenixGoldFeather,
     foot: phoenixIndigoFeather,
+  },
+  "pvp-fwz-40": {
+    ...dreamPalette,
+    name: "倚梦飞行",
+    titleFont: kai,
+    numeral: "seal",
+    cover: dreamPetals,
+    title: dreamKey,
+    author: dreamFeather,
+    chapter: dreamSpark,
+    branch: dreamBlossom,
+    notes: dreamCrystal,
+    table: dreamBlossom,
+    skills: dreamCrystal,
+    foot: dreamWings,
   },
 };

@@ -5,6 +5,8 @@ import { validateRootDocumentV1, type GraphDocument } from "@/ts/schema";
 import type { DojoEntry, DojoProject } from "@/types/dojo";
 import { mergeDojoGraph } from "@/utils/dojoMerge";
 import { buildRegularGraph } from "@/utils/regularWorkspaceGraph";
+import { restoreDojo } from "@/utils/dojoProject";
+import { dreamFlightId, originalIds } from "@/configs/originals";
 import { bounds, importedCard } from "@/utils/teamCardLayout";
 import { graphAsRoot } from "@/utils/teamTemplate";
 
@@ -20,7 +22,10 @@ beforeAll(async () => {
           shikigami: [{ id: "389", names: { zh: "须佐之男" } }],
           onmyoji: [{ id: "10", names: { zh: "晴明" } }],
           onmyojiSkill: [],
-          yuhun: [{ id: "300047", names: { zh: "狂骨" } }],
+          yuhun: [
+            { id: "300047", names: { zh: "狂骨" }, avatar: "/assets/47.png" },
+            { id: "300048", names: { zh: "破势" }, avatar: "/assets/48.png" },
+          ],
           hunling: [],
         },
       }),
@@ -89,6 +94,290 @@ const titleNode = (graph: GraphDocument) =>
   )!;
 
 describe("buildRegularGraph", () => {
+  it("旧版已有的计算指标和御魂栏沿用当前式神的手写内容，不覆盖原码", () => {
+    const team = entry("notes", "演示");
+    const guide = {
+      ...project,
+      theme: "builtin-ink",
+      entries: [
+        {
+          ...team,
+          columnNotes: {
+            1: { heroId: 389, metric: "面板测试", mainStats: "攻攻爆" },
+          },
+        },
+      ],
+    };
+    const show = () =>
+      buildRegularGraph(guide, images)
+        .nodes.filter((n) => n.properties.meta?.visible !== false)
+        .map((n) => n.properties.text?.content)
+        .join(" ");
+    expect(show()).toContain("面板测试");
+    expect(show()).toContain("攻攻爆");
+    guide.entries[0].columnNotes[1].heroId = 390;
+    expect(show()).not.toContain("面板测试");
+  });
+  it.each(originalIds)(
+    "旧主题 %s 的配速和说明按队使用手写内容，隐藏配速不影响打法",
+    (theme) => {
+      const guide = {
+        ...project,
+        theme,
+        entries: [
+          { ...first, speed: "晴明先出手", operation: "首轮锁三技能" },
+          { ...second, speed: "神乐尾速\n灯笼鬼先动", operation: "次轮锁疾风" },
+        ],
+      };
+      const visible = (g: GraphDocument, id: string) =>
+        g.nodes
+          .filter(
+            (n) =>
+              n.properties.meta?.teamCardId === id &&
+              n.properties.meta.visible !== false,
+          )
+          .map((n) => n.properties.text?.content)
+          .join(" ");
+      const graph = buildRegularGraph(guide, images);
+      expect(visible(graph, first.id)).toContain("晴明先出手");
+      expect(visible(graph, first.id)).toContain("首轮锁三技能");
+      expect(visible(graph, first.id)).not.toContain("次轮锁疾风");
+      expect(visible(graph, second.id)).toContain("灯笼鬼先动");
+      expect(visible(graph, second.id)).toContain("次轮锁疾风");
+      const hidden = buildRegularGraph({ ...guide, showSpeed: false }, images);
+      expect(visible(hidden, first.id)).not.toContain("晴明先出手");
+      expect(visible(hidden, first.id)).toContain("首轮锁三技能");
+    },
+  );
+  it.each(["portrait", "cover"] as const)(
+    "常规 %s 切换御魂表达保留两件套和任选含义",
+    (layout) => {
+      const team = entry("gear", "测试");
+      const { members } = team.source.formation as {
+        members: Array<{
+          index: number;
+          twoPieceEffectIds: number[];
+          yuhunSetGroups: number[][];
+        }>;
+      };
+      members[1].twoPieceEffectIds = [7];
+      members[2] = {
+        ...members[1],
+        index: 2,
+        twoPieceEffectIds: [],
+        yuhunSetGroups: [[47, 48]],
+      };
+      team.source.entities = [1, 2].map((index) => ({
+        index,
+        kind: "shikigami",
+        occupied: true,
+        shikigamiId: 389,
+        yuhunConfigEnabled: true,
+      }));
+      team.columnNotes = {
+        1: { heroId: 389, mainStats: "攻攻爆 · 满暴", metric: "伤害输出" },
+      };
+      function draw(
+        suits: "both" | "icons" | "text",
+        regular: DojoProject["regular"] = {},
+      ) {
+        const g = buildRegularGraph(
+          {
+            ...project,
+            theme: dreamFlightId,
+            layout,
+            entries: [team],
+            presentation: { suits, mode: "original" },
+            regular,
+          },
+          new Map(),
+        );
+        return {
+          icons: g.nodes.filter((n) => n.properties.assetLibrary === "yuhun"),
+          text: g.nodes.map((n) => n.properties.text?.content).join(" "),
+        };
+      }
+      const both = draw("both");
+      expect(both.icons).toHaveLength(2);
+      expect(both.text).toContain("狂骨＋防御加成两件套");
+      expect(draw("text").icons).toHaveLength(0);
+      const icons = draw("icons", { mainStats: false, metric: false });
+      expect(icons.icons).toHaveLength(2);
+      expect(icons.text).toContain("狂骨/破势");
+      expect(icons.text).toContain("满暴");
+      expect(icons.text).not.toMatch(/防御加成两件套|攻攻爆|伤害输出/);
+    },
+  );
+  it.each(["portrait", "cover"] as const)(
+    "常规 %s 设置可恢复，区块收起不串队，独立码栏归属正确",
+    (layout) => {
+      const configured: DojoProject = {
+        ...project,
+        layout,
+        theme: dreamFlightId,
+        title: "巡回演出",
+        note: "速刷",
+        entries: [
+          {
+            ...first,
+            speed: "手写配速",
+            operation: "手写打法",
+            columnNotes: {
+              1: {
+                heroId: 389,
+                skills: "技能备注",
+                mainStats: "攻攻爆 · 满暴",
+              },
+            },
+          },
+          second,
+        ],
+        regular: {
+          coverUrl: "data:image/png;base64,QQ==",
+          authorContent: { name: "署名甲", bio: "作者介绍", avatar: "" },
+          prefaceText: "开篇提醒",
+          footerText: "末尾信息",
+          qrPosition: "below",
+          master: "text",
+        },
+      };
+      const saved = restoreDojo(JSON.parse(JSON.stringify(configured)))!;
+      expect(saved.regular).toEqual(configured.regular);
+      const draw = (p: DojoProject) => buildRegularGraph(p, images);
+      const full = draw(saved);
+      const content = (g: GraphDocument) =>
+        g.nodes.map((n) => n.properties.text?.content).join("");
+      expect(content(full).includes("开篇提醒")).toBe(layout === "portrait");
+      for (const word of [
+        "署名甲",
+        "作者介绍",
+        "末尾信息",
+        "技能备注",
+        "手写打法",
+        "手写配速",
+        "晴明",
+        "满暴",
+      ])
+        expect(content(full)).toContain(word);
+      expect(
+        full.nodes.filter(
+          (n) => n.properties.image?.url === saved.regular!.coverUrl,
+        ),
+      ).toHaveLength(layout === "portrait" ? 1 : 2);
+      const one = importedCard(full, first.id);
+      const code = one.nodes.find(
+        (n) => n.properties.templateBinding?.kind === "teamQr",
+      )!;
+      const body = one.nodes.find((n) =>
+        n.properties.text?.content.includes("手写打法"),
+      )!;
+      expect(code.y! - code.height! / 2).toBeGreaterThanOrEqual(
+        body.y! + body.height! / 2,
+      );
+      const reduced = draw({
+        ...saved,
+        regular: {
+          ...saved.regular,
+          cover: false,
+          title: false,
+          subtitle: false,
+          author: false,
+          numbers: false,
+          skills: false,
+          requirements: false,
+          master: "hidden",
+          tactics: false,
+          footer: false,
+          preface: false,
+        },
+      });
+      expect(content(reduced)).not.toMatch(
+        /开篇提醒|末尾信息|巡回演出|速刷|作者介绍|署名甲|技能备注|满暴|手写打法|晴明/,
+      );
+      expect(content(reduced)).toContain("手写配速");
+      expect(content(reduced)).toContain("攻攻爆");
+      expect(
+        reduced.nodes.some(
+          (n) => n.properties.image?.url === saved.regular!.coverUrl,
+        ),
+      ).toBe(false);
+      const reset = mergeDojoGraph(reduced, structuredClone(reduced), full);
+      expect(content(reset)).toContain("手写打法");
+      expect(content(reset)).toContain("署名甲");
+      expect(
+        draw({ ...saved, regular: { builds: false } }).nodes.some((n) =>
+          n.properties.text?.content.includes("攻攻爆"),
+        ),
+      ).toBe(false);
+    },
+  );
+
+  it("倚梦飞行按队保留配速和原码，横版分图、竖版共用一张底纸", () => {
+    const sample: DojoProject = {
+      ...project,
+      layout: "portrait",
+      theme: dreamFlightId,
+      title: "试排",
+      byline: "原署名",
+      entries: [
+        {
+          ...first,
+          speed: "甲 ＞ 180 ＞ 乙",
+          operation: "操作　先标记首领",
+          columnNotes: { 1: { heroId: 389, skills: "满3技能" } },
+        },
+        { ...second, operation: "操作　只使用普攻" },
+      ],
+    };
+    const restored = restoreDojo(JSON.parse(JSON.stringify(sample)))!;
+    expect(restored.theme).toBe(dreamFlightId);
+    const portrait = buildRegularGraph(restored, images);
+    const wide = buildRegularGraph({ ...restored, layout: "cover" }, images);
+    expect(
+      portrait.nodes.filter((n) => n.id.startsWith("linkedPaper_long_")),
+    ).toHaveLength(1);
+    expect(
+      wide.nodes
+        .filter((n) => n.id.startsWith("linkedPaper_regular_"))
+        .map((n) => n.width! / n.height!),
+    ).toEqual([16 / 9, 16 / 9]);
+    const back = mergeDojoGraph(wide, structuredClone(wide), portrait);
+    for (const g of [portrait, wide, back]) {
+      expect(validateRootDocumentV1(graphAsRoot(g)).valid).toBe(true);
+      expect(new Set(g.nodes.map((n) => n.id)).size).toBe(g.nodes.length);
+      const read = (id: string) =>
+        importedCard(g, id)
+          .nodes.map((n) => n.properties.text?.content)
+          .join("");
+      expect(read(first.id)).toContain("满3技能");
+      expect(read(first.id)).toContain("先标记首领");
+      expect(read(second.id)).toContain("只使用普攻");
+      expect(read(second.id)).not.toContain("满3技能");
+      expect(read(second.id)).not.toContain("先标记首领");
+      expect(
+        g.nodes
+          .filter((n) => n.properties.templateBinding?.kind === "teamQr")
+          .map((n) => [n.properties.meta?.teamCardId, n.properties.image?.url]),
+      ).toEqual([[first.id, qr]]);
+    }
+    const changed = buildRegularGraph(
+      {
+        ...restored,
+        showSpeed: false,
+        entries: [{ ...restored.entries[0], edited: true }],
+      },
+      images,
+    );
+    expect(
+      changed.nodes.some(
+        (n) => n.properties.templateBinding?.kind === "teamQr",
+      ),
+    ).toBe(false);
+    expect(
+      changed.nodes.map((n) => n.properties.text?.content).join(""),
+    ).not.toMatch(/满3技能|180/);
+  });
+
   it("生成稳定、可校验的独立节点，并从原点以 24 像素间距纵排", () => {
     const graph = buildRegularGraph(project, images);
     expect(buildRegularGraph(project, images)).toEqual(graph);

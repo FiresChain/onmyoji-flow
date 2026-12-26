@@ -1,8 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { Document } from "@element-plus/icons-vue";
-import { originalIds } from "@/configs/originals";
-import { pvpThemes } from "@/configs/pvpThemes";
 import { linkedTeamTheme } from "@/utils/linkedTeamArt";
 import type { TeamTemplate } from "@/types/teamTemplate";
 
@@ -14,23 +12,20 @@ const props = defineProps<{
   pvp?: boolean;
 }>();
 const emit = defineEmits<{ select: [id: string] }>();
-const originals = originalIds.map((id) => ({
-  id,
-  name: themeNames[id],
-  image: linkedTeamTheme(id).art,
-}));
+const isEventTheme = (id: string) =>
+  id === (props.pvp ? "pvp-fwz-40" : dreamFlightId);
 const legacyName = computed(() =>
   props.pvp ? themeNames[props.selected] : undefined,
 );
 const groups = computed(() => {
-  if (props.pvp) {
-    const items = pvpThemes.map(({ id, name }) => ({
+  const builtins = builtinThemes(!!props.pvp, props.compact).map(
+    ({ id, name }) => ({
       id,
       name,
       image: linkedTeamTheme(id).art,
-    }));
-    return [{ name: "", items }];
-  }
+    }),
+  );
+  if (props.compact || props.pvp) return [{ name: "", items: builtins }];
   const mine = (props.templates ?? []).map(({ id, name, graph }) => {
     // Use a fixed illustration, never a QR code or a bound member portrait.
     const art = graph.nodes.find(
@@ -44,15 +39,17 @@ const groups = computed(() => {
   });
   return mine.length
     ? [
-        { name: "内置主题", items: originals },
+        { name: "内置主题", items: builtins },
         { name: "我的主题", items: mine },
       ]
-    : [{ name: "", items: originals }];
+    : [{ name: "", items: builtins }];
 });
 </script>
 
 <script lang="ts">
-import { legacyPvpThemes } from "@/configs/pvpThemes";
+import { dreamFlightId, regularThemeIds } from "@/configs/originals";
+import { legacyPvpThemes, pvpThemes } from "@/configs/pvpThemes";
+
 export const themeNames: Record<string, string> = {
   ...Object.fromEntries(legacyPvpThemes.map(({ id, name }) => [id, name])),
   "builtin-moon": "月下神社",
@@ -61,7 +58,21 @@ export const themeNames: Record<string, string> = {
   "builtin-palace": "朱阙华灯",
   "builtin-white": "疾风速查",
   "builtin-pulse": "星轨阵列",
+  [dreamFlightId]: "倚梦飞行",
 };
+const regularThemes = regularThemeIds.map((id) => ({
+  id,
+  name: themeNames[id],
+}));
+
+function builtinThemes(pvp: boolean, compact = false) {
+  const choices = pvp ? pvpThemes : regularThemes;
+  return compact ? choices.slice(0, 6) : choices;
+}
+
+export function isQuickTheme(id: string, pvp: boolean) {
+  return builtinThemes(pvp, true).some((theme) => theme.id === id);
+}
 </script>
 
 <template>
@@ -82,12 +93,17 @@ export const themeNames: Record<string, string> = {
           :key="item.id"
           type="button"
           :aria-label="item.name"
+          :aria-description="isEventTheme(item.id) ? '活动主题' : undefined"
           :title="item.name"
           :aria-pressed="selected === item.id"
           :disabled="disabled"
           @click="emit('select', item.id)"
         >
-          <span class="thumb" aria-hidden="true">
+          <span
+            class="thumb"
+            aria-hidden="true"
+            :data-badge="isEventTheme(item.id) ? '活动' : undefined"
+          >
             <img v-if="item.image" :src="item.image" loading="lazy" alt="" />
             <Document v-else />
           </span>
@@ -154,6 +170,7 @@ export const themeNames: Record<string, string> = {
   font-weight: 600;
 }
 .thumb {
+  position: relative;
   display: grid;
   place-items: center;
   aspect-ratio: 2.5;
@@ -162,6 +179,22 @@ export const themeNames: Record<string, string> = {
   border: 1px solid var(--el-border-color-lighter);
   border-radius: var(--flow-radius, 5px);
   background: var(--el-fill-color-light);
+}
+.thumb[data-badge]::after {
+  content: attr(data-badge);
+  position: absolute;
+  inset: 0 auto auto 0;
+  padding: 1px 6px;
+  border-bottom-right-radius: 5px;
+  background: #973f62;
+  color: #fff;
+  font:
+    600 12px/1.4 "Microsoft YaHei",
+    sans-serif;
+}
+.compact .thumb[data-badge]::after {
+  padding: 0 3px;
+  font-size: 10px;
 }
 .compact .thumb {
   aspect-ratio: 2;

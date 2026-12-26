@@ -1,6 +1,8 @@
 import type { DojoEntry, DojoProject, DojoInput } from "@/types/dojo";
 import {
   guideHeightLimit,
+  regularSwitches,
+  type RegularGuideSettings,
   guideNodeLimit,
   longDetailKeys,
   longDisplayDefaults,
@@ -21,7 +23,7 @@ import { DEFAULT_TEAM_TEMPLATE_ID } from "@/configs/teamTemplates";
 import { defaultPvpTheme, isPvpTheme } from "@/configs/pvpThemes";
 import { readTeamTemplateLibrary } from "./teamTemplateStorage";
 import { readLongPageEdits } from "./longPageEdits";
-import { isOriginalDesign } from "@/configs/originals";
+import { isOriginalDesign, isRegularTheme } from "@/configs/originals";
 import type { LinkedRole, TeamBuildRef } from "./linkedTeams";
 import {
   detectLinkedRole,
@@ -197,6 +199,61 @@ export function dojoEntry(input: Omit<DojoInput, "code">): DojoEntry {
   };
 }
 
+function restoreColumnNotes(row: DojoEntry) {
+  const notes: NonNullable<DojoEntry["columnNotes"]> = {};
+  if (!row.columnNotes || row.edited) return;
+  for (let slot = 1; slot <= 6; slot++) {
+    const item = row.columnNotes[slot];
+    if (!item || !Number.isSafeInteger(item.heroId) || item.heroId <= 0)
+      continue;
+    const note = { heroId: item.heroId } as typeof item;
+    for (const key of [
+      "name",
+      "skills",
+      "sets",
+      "mainStats",
+      "metric",
+    ] as const) {
+      const value = cleanTeamText(item[key]);
+      if (value) note[key] = value;
+    }
+    notes[slot] = note;
+  }
+  if (Object.keys(notes).length) return notes;
+}
+
+function restoreRegular(value: DojoProject["regular"]) {
+  if (!value || typeof value !== "object") return;
+  const result: RegularGuideSettings = {};
+  for (const key of ["prefaceText", "footerText"] as const) {
+    const text = cleanTeamText(value[key]);
+    if (text) result[key] = text;
+  }
+  for (const key of regularSwitches)
+    if (typeof value[key] === "boolean") result[key] = value[key];
+  if (
+    value.master === "auto" ||
+    value.master === "icons" ||
+    value.master === "both" ||
+    value.master === "text" ||
+    value.master === "hidden"
+  )
+    result.master = value.master;
+  if (value.qrPosition === "right" || value.qrPosition === "below")
+    result.qrPosition = value.qrPosition;
+  if (typeof value.coverUrl === "string" && value.coverUrl)
+    result.coverUrl = value.coverUrl;
+  const a = value.authorContent;
+  if (
+    a &&
+    typeof a.name === "string" &&
+    typeof a.bio === "string" &&
+    typeof a.avatar === "string"
+  )
+    result.authorContent = { name: a.name, bio: a.bio, avatar: a.avatar };
+  return Object.keys(result).length ? result : undefined;
+}
+
 // Legacy and malformed optional project data must not invalidate the drawing.
 export function restoreDojo(input: unknown): DojoProject | undefined {
   const p = input as DojoProject;
@@ -281,8 +338,10 @@ export function restoreDojo(input: unknown): DojoProject | undefined {
       )
         throw Error();
       ids.add(row.id);
+      const columnNotes = layout !== "dojo" && restoreColumnNotes(row);
       return {
         ...dojoEntry(row),
+        ...(columnNotes && { columnNotes }),
         id: row.id,
         ...(row.edited === true ? { edited: true as const } : {}),
         ...(typeof row.qrModules === "number" &&
@@ -304,11 +363,13 @@ export function restoreDojo(input: unknown): DojoProject | undefined {
     // Keep the historical cover for saved projects without a valid PVP theme.
     const fallbackTheme =
       layout === "dojo" ? "builtin-sakura" : DEFAULT_TEAM_TEMPLATE_ID;
+    const regular = layout === "dojo" ? undefined : restoreRegular(p.regular);
     const longPageEdits =
       layout === "dojo" ? readLongPageEdits(p.longPageEdits) : undefined;
     return {
       ...emptyProject(),
       entries,
+      ...(regular && { regular }),
       ...(guide && { guide }),
       layout,
       ...(layout === "dojo"
@@ -319,12 +380,16 @@ export function restoreDojo(input: unknown): DojoProject | undefined {
         : {}),
       origin,
       theme:
-        isOriginalDesign(p.theme) ||
+        (layout === "dojo"
+          ? isOriginalDesign(p.theme)
+          : isRegularTheme(p.theme)) ||
         (layout === "dojo" && isPvpTheme(p.theme)) ||
         (layout === "portrait" && p.theme === "")
           ? p.theme
           : fallbackTheme,
       title: cleanTeamText(p.title),
+      ...(layout !== "dojo" &&
+        cleanTeamText(p.byline) && { byline: cleanTeamText(p.byline) }),
       note: cleanTeamText(p.note),
       presentation: validatePresentation(p.presentation ?? {}),
       showNames: p.showNames !== false,

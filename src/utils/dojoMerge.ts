@@ -479,10 +479,12 @@ export function mergeDojoGraph(
     resetThemeArt = false,
     switchingLayout = false,
     themeEdits,
+    removedLayers,
   }: {
     resetThemeArt?: boolean;
     switchingLayout?: boolean;
     themeEdits?: Set<ThemeEdit>;
+    removedLayers?: string[];
   } = {},
 ): GraphDocument {
   const keys = headerKeys(previous, next);
@@ -618,7 +620,8 @@ export function mergeDojoGraph(
       );
     }
   }
-  if (conflicts.length) {
+  if (removedLayers) removedLayers.push(...conflicts);
+  else if (conflicts.length) {
     const names = [...new Set(conflicts)]
       .slice(0, 3)
       .map((name) => "「" + name + "」")
@@ -707,6 +710,10 @@ export function mergeDojoGraph(
         edited ? current.nodes : proposed.nodes,
       );
     } else if (!sameValue(former, edge)) {
+      if (removedLayers) {
+        removedLayers.push("连线");
+        continue;
+      }
       throw new Error(
         "本次排版会移除手动修改过的连线。请先复制保留，再删除原连线。",
       );

@@ -69,12 +69,11 @@ export function createDisplayProjection(
           inferred: false,
         }
       : guideSpeed(source, format, alias, full);
-    const chain = [
-      speed.text && (speed.inferred ? "建议 " : "") + speed.text,
-      speed.note,
-    ]
-      .filter(Boolean)
-      .join("\n");
+    const chain =
+      source.speedChain?.trim() ||
+      [speed.text && (speed.inferred ? "建议 " : "") + speed.text, speed.note]
+        .filter(Boolean)
+        .join("\n");
     const focused =
       details === "focus"
         ? guideFocus(visible, format, style, focus ?? DEFAULT_FOCUS, rules)

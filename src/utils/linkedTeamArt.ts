@@ -4,6 +4,7 @@ import palace from "@/configs/originals/art/palace.webp?inline";
 import pulse from "@/configs/originals/art/pulse.webp?inline";
 import sakura from "@/configs/originals/art/sakura.webp?inline";
 import white from "@/configs/originals/art/white.webp?inline";
+import dreamFlight from "@/configs/originals/art/dream-flight.webp?inline";
 import { sans, serif } from "@/configs/originals/card";
 import {
   mirrorMoonArt,
@@ -15,6 +16,20 @@ import {
 import { getPvpTheme, isPvpTheme } from "@/configs/pvpThemes";
 
 const themes = {
+  "builtin-dream-flight": {
+    art: dreamFlight,
+    artName: "雪月结守",
+    paper: "#ffffff",
+    surface: "#F5F7FD",
+    tint: "#ECF0FC",
+    line: "#B38A50",
+    ink: "#202640",
+    accent: "#414F88",
+    banner: "#414F88",
+    bannerText: "#FFFFFF",
+    table: "#414F88",
+    font: serif,
+  },
   "builtin-sakura": {
     art: sakura,
     artName: "春枝与绯伞",

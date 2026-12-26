@@ -38,6 +38,8 @@
   "settings.updateItem": "現在の内容で更新",
   "settings.currentLong": "現在の長尺画像",
   "settings.applyLong": "現在の長尺画像に適用",
+  "settings.currentCanvas": "現在のキャンバス",
+  "settings.applyCanvas": "現在のキャンバスに適用",
   "settings.useDefault": "既定にする",
   "settings.confirmRemove": "削除を確定",
   "settings.removeItem": "削除",

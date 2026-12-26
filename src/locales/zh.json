@@ -38,6 +38,8 @@
   "settings.updateItem": "用当前内容更新",
   "settings.currentLong": "当前长图",
   "settings.applyLong": "应用到当前长图",
+  "settings.currentCanvas": "当前画布",
+  "settings.applyCanvas": "应用到当前画布",
   "settings.useDefault": "设为默认",
   "settings.confirmRemove": "确认移除",
   "settings.removeItem": "移除",

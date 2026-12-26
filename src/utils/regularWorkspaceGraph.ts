@@ -5,6 +5,7 @@ import {
 import type { GraphDocument, GraphEdge, GraphNode } from "@/ts/schema";
 import type { DojoEntry, DojoProject } from "@/types/dojo";
 import type { TeamTemplateData } from "@/types/teamTemplate";
+import { textHeight } from "./linkedTeamLayout";
 import { guideMemberNames } from "./guideSummary";
 import { bounds, forEachPoint } from "./teamCardLayout";
 import {
@@ -14,6 +15,8 @@ import {
 } from "./teamCodeProjection";
 import { instantiateTeamTemplate, validateTemplateGraph } from "./teamTemplate";
 import { createTeamVideoCover } from "./teamVideoCover";
+import { isRegularLongContent } from "./longContent";
+import { buildDreamFlight } from "./dreamFlightLayout";
 
 type RoutedEdge = GraphEdge & {
   sourceAnchorId?: string;
@@ -212,7 +215,7 @@ function coverGraph(project: DojoProject, data: TeamTemplateData) {
 function applyBuiltinVisibility(
   graph: GraphDocument,
   project: DojoProject,
-  hasDescription: boolean,
+  data: TeamTemplateData,
 ) {
   const hasQr = graph.nodes.some(
     ({ properties: p }) =>
@@ -221,6 +224,20 @@ function applyBuiltinVisibility(
   for (const { properties: p } of graph.nodes) {
     const b = p.templateBinding;
     const name = p.meta?.name ?? "";
+    // Legacy cards have fixed text boxes. Fit authored lines without moving
+    // the artwork or the rows below them.
+    const authored =
+      b?.kind === "display" && b.field === "speedChain" && data.speedChain
+        ? (b.prefix ?? "") + data.speedChain + (b.suffix ?? "")
+        : b?.kind === "text" && b.field === "teamDescription"
+          ? data.teamDescription
+          : "";
+    const { textStyle, width, height } = p.style;
+    if (authored && textStyle?.fontSize && width && height) {
+      let size = textStyle.fontSize;
+      while (size > 14 && textHeight(authored, width, size) > height) size--;
+      textStyle.fontSize = size;
+    }
     const nameHidden =
       !project.showNames &&
       b?.kind === "display" &&
@@ -236,7 +253,7 @@ function applyBuiltinVisibility(
       (/^(?:二维码|扫码|码角标|导入方法|导入白纸净边|导入入口|原码辉光|识别讯号|折扇穗与邮戳)/.test(
         name,
       ) ||
-        (!hasDescription &&
+        (!data.teamDescription &&
           b?.kind === "text" &&
           b.field === "teamDescription" &&
           /(?:扫码|二维码|识别导入|识别本图)/.test(b.emptyText ?? "")));
@@ -249,6 +266,18 @@ export function buildRegularGraph(
   project: DojoProject,
   qrImages: ReadonlyMap<string, string>,
 ): GraphDocument {
+  if (isRegularLongContent(project)) {
+    const pages = buildDreamFlight(project, qrImages);
+    for (const entry of project.entries) {
+      validateTemplateGraph({
+        nodes: pages.nodes.filter(
+          (n) => n.properties.meta?.teamCardId === entry.id,
+        ),
+        edges: [],
+      });
+    }
+    return pages;
+  }
   const graph: GraphDocument = { nodes: [], edges: [] };
   const templates = new Map<
     number,
@@ -259,6 +288,33 @@ export function buildRegularGraph(
     const formation = resolveTeamCodeFormation(entry.source);
     const data: TeamTemplateData = {
       ...formation,
+      members: formation.members.map((member, slot) => {
+        const note = entry.columnNotes?.[slot];
+        if (
+          entry.edited ||
+          !note ||
+          !member.main ||
+          note.heroId !== Number(member.main.id)
+        )
+          return member;
+        const { name, skills, sets, mainStats, metric } = note;
+        return {
+          ...member,
+          main:
+            name && project.presentation.names !== "short"
+              ? { ...member.main, name }
+              : member.main,
+          fields: {
+            ...member.fields,
+            ...(skills && { skills }),
+            ...(sets && { sets }),
+            ...(mainStats && { mainStats }),
+            ...(metric && { metric }),
+          },
+        };
+      }),
+      speedChain: entry.speed?.trim(),
+      teamDescription: entry.operation ?? formation.teamDescription,
       teamName: cleanTeamText(entry.title) || formation.teamName,
       teamCode: "",
       teamQr: project.showQr ? qrImages.get(entry.id) : undefined,
@@ -300,8 +356,7 @@ export function buildRegularGraph(
         if (node.properties.groupMeta)
           node.properties.groupMeta.ruleEnabled = false;
       }
-      if (!custom)
-        applyBuiltinVisibility(card, project, !!data.teamDescription);
+      if (!custom) applyBuiltinVisibility(card, project, data);
     }
     top = placeCard(card, entry.id, top, layout, design, origins) + 24;
     validateTemplateGraph(card);

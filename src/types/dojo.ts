@@ -84,6 +84,18 @@ export type LongSection = (typeof longSectionKeys)[number];
 
 /** Decoded display data only. Raw codes, files and network state stay out of the project. */
 export interface DojoEntry extends Omit<LinkedEntry, "code"> {
+  /** Optional author copy for each regular guide column, scoped to its actual member. */
+  columnNotes?: Record<
+    number,
+    {
+      heroId: number;
+      name?: string;
+      skills?: string;
+      sets?: string;
+      mainStats?: string;
+      metric?: string;
+    }
+  >;
   id: string;
   role: LinkedRole;
   filename?: string;
@@ -98,6 +110,7 @@ export interface DojoEntry extends Omit<LinkedEntry, "code"> {
 /** Editable projection for the code tools and external draft exchange.
  * Only regular cards persist this v1 shape. Guides use GuideDocument. */
 export interface DojoProject {
+  regular?: RegularGuideSettings;
   order?: { battle: string[]; config: string[]; starts?: string[] };
   layout?: "portrait" | "cover" | "dojo";
   /** Legacy dojo projects without this field use pagination. */
@@ -123,6 +136,7 @@ export interface DojoProject {
   /** Free-text entries share the same layout, theme and canvas as decoded teams. */
   guide?: import("@/utils/guideLab/guideProject").GuideProject;
   theme: string;
+  byline?: string;
   title: string;
   note: string;
   presentation: GuidePresentation;
@@ -134,6 +148,36 @@ export interface DojoProject {
 }
 
 export type DojoInput = LinkedEntry & { filename?: string };
+
+export const regularSwitches = [
+  "cover",
+  "preface",
+  "title",
+  "subtitle",
+  "author",
+  "authorName",
+  "authorBio",
+  "authorAvatar",
+  "numbers",
+  "skills",
+  "builds",
+  "mainStats",
+  "metric",
+  "requirements",
+  "tactics",
+  "footer",
+] as const;
+
+export type RegularGuideSettings = Partial<
+  Record<(typeof regularSwitches)[number], boolean>
+> & {
+  master?: "auto" | "text" | "hidden" | "icons" | "both";
+  qrPosition?: "right" | "below";
+  coverUrl?: string;
+  prefaceText?: string;
+  footerText?: string;
+  authorContent?: { name: string; bio: string; avatar: string };
+};
 
 /** A local tree operation. No image, raw code or decoded data enters DataTransfer. */
 export interface TeamTransfer {

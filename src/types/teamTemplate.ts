@@ -180,6 +180,8 @@ export interface GuidePresentation {
 }
 
 export interface TeamTemplateData {
+  /** Authored speed order for the whole team, before inferred member speeds. */
+  speedChain?: string;
   teamName: string;
   teamDescription: string;
   teamCode: string;

@@ -5,6 +5,7 @@ export interface PvpThemeChoice {
 }
 
 export const pvpThemes: readonly PvpThemeChoice[] = [
+  { id: "pvp-fwz-40", name: "倚梦飞行" },
   { id: "pvp-si-huo-shi", name: "思祸" },
   { id: "pvp-shen-long-ping", name: "神龙平" },
   { id: "pvp-chan-tun-feng", name: "禅吞凤" },
@@ -19,7 +20,8 @@ export const legacyPvpThemes: readonly PvpThemeChoice[] = [
   { id: "pvp-huo-si-ku-xi", name: "祸思" },
 ];
 
-export const defaultPvpTheme = pvpThemes[0].id;
+// Reordering the gallery should not change new canvases' default design.
+export const defaultPvpTheme: string = "pvp-si-huo-shi";
 export function getPvpTheme(id: string) {
   return pvpThemes.find((t) => t.id === id);
 }

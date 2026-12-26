@@ -38,6 +38,8 @@
   "settings.updateItem": "Replace with canvas content",
   "settings.currentLong": "Current poster",
   "settings.applyLong": "Apply to this poster",
+  "settings.currentCanvas": "Current canvas",
+  "settings.applyCanvas": "Apply to this canvas",
   "settings.useDefault": "Set as default",
   "settings.confirmRemove": "Confirm removal",
   "settings.removeItem": "Remove",

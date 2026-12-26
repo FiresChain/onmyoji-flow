@@ -152,7 +152,13 @@ async function upload() {
           alt=""
         />
         <User v-else />
-        <span>{{ t("settings.currentLong") }}</span>
+        <span>{{
+          t(
+            draft.current?.regular
+              ? "settings.currentCanvas"
+              : "settings.currentLong",
+          )
+        }}</span>
       </button>
       <button
         v-for="(item, index) in items"
@@ -229,7 +235,11 @@ async function upload() {
     <div v-if="selected || (kind === 'cover' && draft.current)" class="options">
       <label v-if="draft.current"
         ><input type="checkbox" v-model="draft.apply[kind]" />{{
-          t("settings.applyLong")
+          t(
+            draft.current.regular
+              ? "settings.applyCanvas"
+              : "settings.applyLong",
+          )
         }}</label
       >
       <label v-if="saved"
