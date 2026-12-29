@@ -6,12 +6,14 @@ import { useGlobalMessage } from "@/ts/useGlobalMessage";
 
 type Workspace = ReturnType<typeof useDojoWorkspace>;
 type Selection =
-  | { kind: "team"; entry: DojoEntry }
+  | { kind: "team"; entry: DojoEntry; slot?: number | null }
   | {
       kind: "dojo";
       project: DojoProject;
       focusItem?: GuideEntry["focusItem"];
       focusEntryId?: string;
+      lineup?: number;
+      slot?: number;
       original?: string;
     };
 
@@ -27,16 +29,21 @@ export function useWorkspaceEditors(workspace: Workspace) {
     error.value = "";
   }
   watch([current, busy], close, { flush: "sync" });
-  async function open(rootId: string, entryId?: string) {
+  async function open(
+    rootId: string,
+    entryId?: string,
+    origin?: { lineup?: number; slot?: number | null },
+  ) {
     if (busy.value) return;
-    await activate(rootId, entryId);
+    if (!origin || rootId !== current.value?.id)
+      await activate(rootId, entryId);
     const file = current.value;
     if (!file || file.id !== rootId || busy.value) return;
     close();
     const project = workspace.project.value;
     const entry = project?.entries.find((e) => e.id === entryId);
     if (project?.layout !== "dojo") {
-      if (entry) selection.value = { kind: "team", entry };
+      if (entry) selection.value = { kind: "team", entry, slot: origin?.slot };
       return;
     }
     const focusItem = roots.value
@@ -48,6 +55,8 @@ export function useWorkspaceEditors(workspace: Workspace) {
       project,
       focusItem,
       focusEntryId: entry?.id,
+      lineup: origin?.lineup,
+      slot: origin?.slot ?? undefined,
       original: originals.get(file),
     };
   }

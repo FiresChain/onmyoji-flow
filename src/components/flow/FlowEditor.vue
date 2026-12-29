@@ -184,6 +184,9 @@
         <template v-if="$slots['property-binding']" #binding
           ><slot name="property-binding"
         /></template>
+        <template v-if="$slots['game-panel']" #content-editor>
+          <slot name="game-panel" />
+        </template>
       </PropertyPanel>
     </div>
   </div>

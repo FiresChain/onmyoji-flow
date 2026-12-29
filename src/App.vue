@@ -57,6 +57,7 @@ import { migrateGraphData } from "@/utils/nodeMigration";
 import { renderSavedGraph } from "@/utils/renderSavedGraph";
 import { restoreCanvasTransform } from "@/components/composables/useToolbarCanvasRefresh";
 import FormationAssetPicker from "@/components/common/FormationAssetPicker.vue";
+import GameInspector from "@/components/flow/GameInspector.vue";
 import GameMemberPicker from "@/components/flow/GameMemberPicker.vue";
 import { describeLayerBinding } from "@/utils/layerBinding";
 import type { ElementBinding } from "@/types/gameWorkspace";
@@ -316,14 +317,21 @@ const elementBinding = computed<ElementBinding | undefined>(() => {
       label: "选择御魂",
       pick: () => {
         if (games.layer.value === id && games.chooseSuit() === false)
-          void editors.open(
-            filesStore.activeFileId,
-            games.target.value?.entryId,
-          );
+          openSelectedEditor(true);
       },
     },
   };
 });
+function openSelectedEditor(focusMember = false) {
+  const target = games.target.value,
+    view = games.view.value;
+  const index =
+    view?.lines.findIndex((row) => row.id === target?.lineupId) ?? -1;
+  void editors.open(filesStore.activeFileId, target?.entryId, {
+    lineup: index >= 0 ? index : undefined,
+    slot: view?.kind === "regular" && !focusMember ? null : target?.slot,
+  });
+}
 const { selection: editing, error: editorError } = editors;
 watch(
   [sidebarOpen, propertiesCollapsed],
@@ -923,6 +931,16 @@ watch(
                 <span v-else class="no-binding">未绑定</span>
               </div>
             </template>
+            <template
+              v-if="elementBinding && games.view.value && games.target.value"
+              #game-panel
+            >
+              <GameInspector
+                :key="filesStore.activeFileId"
+                :editor="games"
+                @open-editor="openSelectedEditor"
+              />
+            </template>
           </FlowEditor>
         </div>
       </div>
@@ -950,6 +968,8 @@ watch(
     :project="editing.project"
     :focus-item="editing.focusItem"
     :focus-entry-id="editing.focusEntryId"
+    :focus-lineup="editing.lineup"
+    :focus-slot="editing.slot"
     :original="editing.original"
     :error="editorError"
     @close="editors.close"
@@ -958,6 +978,7 @@ watch(
   <TeamEntryEditor
     v-else-if="editing?.kind === 'team'"
     :entry="editing.entry"
+    :initial-slot="editing.slot"
     :error="editorError"
     @close="editors.close"
     @apply="editors.applyTeam"

@@ -243,7 +243,14 @@ function chooseSkills(ids: number[]) {
       <label v-if="!dojo" class="entry-field">
         <span>阵容说明</span>
         <el-input
-          v-model="draft.source.formation.teamDescription"
+          :model-value="
+            draft.operation ?? draft.source.formation.teamDescription
+          "
+          @update:model-value="
+            draft.operation === undefined
+              ? (draft.source.formation.teamDescription = $event)
+              : (draft.operation = $event)
+          "
           aria-label="阵容说明"
           type="textarea"
           :rows="4"

@@ -10,6 +10,7 @@ import type {
 const props = defineProps<{
   assets: ReturnType<typeof guideEditorAssets>;
   taken: Set<string>;
+  fixedMaster?: boolean;
 }>();
 const master = defineModel<GuideOnmyoji>({ required: true });
 const masterChoice = computed({
@@ -38,7 +39,7 @@ const skills = computed(() =>
 
 <template>
   <section class="draft-card master-config">
-    <div class="draft-field">
+    <div v-if="!fixedMaster" class="draft-field">
       <strong>阴阳师</strong>
       <GuideDraftChoices
         selection-only

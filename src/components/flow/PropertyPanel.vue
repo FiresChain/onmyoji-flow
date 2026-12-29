@@ -70,6 +70,7 @@ const nodeType = computed(() => {
 
 const slots = useSlots();
 const activeTab = ref("game");
+const relatedOpen = ref(true);
 const panelMap: Record<string, any> = {
   propertySelect: PropertyRulePanel,
   imageNode: ImagePanel,
@@ -402,6 +403,17 @@ onBeforeUnmount(() => {
               </div>
             </dl>
           </details>
+          <details
+            v-if="activeBinding && $slots['content-editor']"
+            class="property-section panel-details related-editor"
+            :open="relatedOpen"
+            @toggle="
+              relatedOpen = ($event.currentTarget as HTMLDetailsElement).open
+            "
+          >
+            <summary>关联编辑</summary>
+            <slot name="content-editor" />
+          </details>
         </el-tab-pane>
 
         <el-tab-pane :label="t('flow.property.tab.style')" name="style">
@@ -627,6 +639,10 @@ onBeforeUnmount(() => {
 
 .property-content .panel-details {
   padding-block: 0;
+}
+
+.property-content .related-editor[open] {
+  padding-block-end: 12px;
 }
 
 .panel-details > summary {

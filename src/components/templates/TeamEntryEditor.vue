@@ -10,6 +10,7 @@ import {
 } from "@/utils/teamEntryEdit";
 const props = defineProps<{
   entry: DojoEntry;
+  initialSlot?: number | null;
   error?: string;
 }>();
 const emit = defineEmits<{ apply: [entry: DojoEntry]; close: [] }>();
@@ -36,7 +37,11 @@ function apply() {
     :close-on-click-modal="false"
     @update:model-value="!$event && emit('close')"
   >
-    <TeamEntryFields :draft="draft" :role="entry.role" />
+    <TeamEntryFields
+      :draft="draft"
+      :role="entry.role"
+      :initial-slot="initialSlot"
+    />
     <template #footer>
       <div class="entry-editor-footer">
         <p v-if="error || validation" class="entry-editor-error" role="alert">

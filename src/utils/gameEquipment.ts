@@ -252,6 +252,36 @@ export function updateSharedBuild(
   return updateGuide(project, { ...guide.draft, builds });
 }
 
+export function updateSharedMaster(
+  project: DojoProject,
+  id: string | undefined,
+  value: DraftMaster,
+) {
+  const guide = project.guide;
+  if (!guide) throw Error("找不到文字攻略。");
+  const index = id ? guide.keys.onmyoji.indexOf(id) : -1;
+  if (id && index < 0) throw Error("该技能已经移除。");
+  const onmyoji = [...guide.draft.onmyoji];
+  if (
+    index < 0 &&
+    onmyoji.some(({ name }) => guideHeroKey(name) === guideHeroKey(value.name))
+  )
+    throw Error("该阴阳师已有技能配置。");
+  if (index < 0) onmyoji.push(value);
+  else onmyoji[index] = { ...value, name: onmyoji[index].name };
+  if (sameValue(onmyoji, guide.draft.onmyoji)) return project;
+  return updateGuide(
+    project,
+    { ...guide.draft, onmyoji },
+    {
+      ...guide.keys,
+      onmyoji: id
+        ? guide.keys.onmyoji
+        : [...guide.keys.onmyoji, crypto.randomUUID()],
+    },
+  );
+}
+
 export function updateCodeEquipment(
   project: DojoProject,
   entry: DojoEntry,

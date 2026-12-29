@@ -321,6 +321,12 @@ export function useGameWorkspace(
       return;
     }
   }
+  function save(previous: DojoProject, next: DojoProject) {
+    if (disposed || previous !== project.value || busy.value)
+      throw Error("画布或阵容已变更，请重新选择。");
+    workspace.saveGame(previous, next);
+    return true;
+  }
   let confirmingDetach = false;
   async function detachContent(id: string, label: string) {
     const file = current.value,
@@ -448,6 +454,9 @@ export function useGameWorkspace(
     view,
     available,
     activeConfig,
+    inConfiguration,
+    project,
+    save,
     target,
     suitPicker,
     chooseSuit,

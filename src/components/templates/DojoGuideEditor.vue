@@ -49,6 +49,8 @@ import { hasLinkedBuild } from "@/utils/linkedTeams";
 const props = defineProps<{
   project: DojoProject;
   focusEntryId?: string;
+  focusLineup?: number;
+  focusSlot?: number;
   focusItem?: GuideDraftItem;
   original?: string;
   inputDraft?: GuideDraft;
@@ -328,7 +330,11 @@ const configRows = computed(() => {
 });
 const initialCodeConfig =
   focusEntry?.role === "config"
-    ? codeConfigs.value.find((item) => item.row.entry.id === focusEntry.id)
+    ? (codeConfigs.value.find(
+        (item) =>
+          item.row.entry.id === focusEntry.id && item.slot === props.focusSlot,
+      ) ??
+      codeConfigs.value.find((item) => item.row.entry.id === focusEntry.id))
     : undefined;
 const initialConfig = configRows.value.find(
   (item) => item.key === initialTextConfig?.key,
@@ -699,7 +705,8 @@ const canSave = computed(
           :model-value="current.matchup"
           :catalog-only="!!current.rows"
           :initial-lineup="
-            current.rows?.findIndex((row) => row.entry.id === focusEntryId)
+            current.rows?.findIndex((row) => row.entry.id === focusEntryId) ??
+            (current.matchup === initialMatch ? focusLineup : undefined)
           "
           :heroes="current.rows ? heroes : assets.heroes"
           :masters="current.rows ? masters : assets.masters"

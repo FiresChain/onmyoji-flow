@@ -20,7 +20,11 @@ import {
   type GuideBuild,
 } from "@/utils/guideLab/draftEditor";
 
-const props = defineProps<{ heroes: DraftOption[]; suits: DraftOption[] }>();
+const props = defineProps<{
+  heroes: DraftOption[];
+  suits: DraftOption[];
+  fixedHero?: boolean;
+}>();
 const emit = defineEmits<{ hero: [name: string] }>();
 const build = defineModel<GuideBuild>({ required: true });
 const hero = computed({
@@ -169,7 +173,7 @@ function removeRange(row: number) {
 </script>
 
 <template>
-  <section class="draft-section">
+  <section v-if="!fixedHero" class="draft-section">
     <div class="draft-field config-hero">
       <strong>式神</strong>
       <GuideDraftChoices

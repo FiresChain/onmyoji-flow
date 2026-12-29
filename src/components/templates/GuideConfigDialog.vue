@@ -9,7 +9,14 @@ import type { DojoEntry } from "@/types/dojo";
 export type ConfigTarget =
   | { kind: "build"; original?: GuideBuild }
   | { kind: "master"; original?: GuideOnmyoji }
-  | { kind: "team"; original: TeamEntryDraft; entry: DojoEntry; slot: number };
+  | {
+      kind: "team";
+      original: TeamEntryDraft;
+      entry: DojoEntry;
+      slot: number;
+      candidate?: number;
+      requireBuild?: boolean;
+    };
 </script>
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, provide, ref } from "vue";
@@ -20,12 +27,17 @@ import { guideHeroKey } from "@/utils/guideLab/draft";
 import { hasLinkedBuild } from "@/utils/linkedTeams";
 import GuideDraftConfig from "@/components/guideLab/GuideDraftConfig.vue";
 import GuideDraftSkills from "@/components/guideLab/GuideDraftSkills.vue";
+import TeamEntryConfig from "./TeamEntryConfig.vue";
 import TeamEntryFields from "./TeamEntryFields.vue";
 
 const props = defineProps<{
   target: ConfigTarget;
   takenMasters: Set<string>;
   assets: ReturnType<typeof guideEditorAssets>;
+  focused?: boolean;
+  titleOverride?: string;
+  description?: string;
+  error?: string;
 }>();
 const emit = defineEmits<{
   close: [];
@@ -51,13 +63,14 @@ const master = ref(
 );
 const team = ref(target.kind === "team" ? copy(target.original) : undefined);
 const title =
-  target.kind === "master"
+  props.titleOverride ??
+  (target.kind === "master"
     ? master.value?.name
       ? "编辑阴阳师技能"
       : "添加阴阳师技能"
     : target.original
       ? "编辑御魂配置"
-      : "添加式神";
+      : "添加式神");
 const validation = computed(() => {
   if (
     master.value?.name &&
@@ -65,7 +78,10 @@ const validation = computed(() => {
   )
     return "该阴阳师已有技能配置。";
   if (team.value && target.kind === "team") {
-    if (!hasLinkedBuild(team.value.source))
+    if (
+      (!props.focused || target.requireBuild) &&
+      !hasLinkedBuild(team.value.source)
+    )
       return "请为至少一位式神启用御魂配置。";
     return teamEntryDraftError(target.entry, team.value);
   }
@@ -88,7 +104,7 @@ function finish() {
   <dialog
     ref="dialog"
     class="config-dialog onmyoji-flow-dialog"
-    :class="{ compact: master }"
+    :class="{ compact: master, focused }"
     :aria-label="title"
     @keydown.stop
     @cancel.prevent.stop="emit('close')"
@@ -105,15 +121,23 @@ function finish() {
       </button>
     </header>
     <div class="config-body">
+      <p v-if="description" class="scope-description">{{ description }}</p>
       <template v-if="target.kind === 'team' && team">
+        <TeamEntryConfig
+          v-if="focused && target.slot > 0"
+          :source="team.source"
+          :slot="target.slot"
+        />
         <TeamEntryFields
+          v-else
           :draft="team"
           role="config"
           dojo
           fixed-slot
           :initial-slot="target.slot"
+          :master-index="target.candidate"
         />
-        <details>
+        <details v-if="!focused">
           <summary>管理配置队伍</summary>
           <TeamEntryFields
             :draft="team"
@@ -129,6 +153,7 @@ function finish() {
         :model-value="build"
         :heroes="assets.heroes"
         :suits="assets.suits"
+        :fixed-hero="focused"
         @hero="build.hero = $event"
       />
       <GuideDraftSkills
@@ -136,18 +161,19 @@ function finish() {
         :model-value="master"
         :taken="takenMasters"
         :assets="assets"
+        :fixed-master="focused"
       />
     </div>
     <footer>
       <button
-        v-if="target.original && !team"
+        v-if="!focused && target.original && !team"
         type="button"
         class="draft-button draft-danger"
         @click="emit('remove')"
       >
         <Delete />删除配置
       </button>
-      <p v-if="validation" role="alert">{{ validation }}</p>
+      <p v-if="error || validation" role="alert">{{ error || validation }}</p>
       <button
         type="button"
         class="draft-button cancel"
@@ -187,6 +213,48 @@ function finish() {
 }
 .config-dialog.compact {
   width: min(540px, calc(100vw - 28px));
+}
+.config-dialog.focused {
+  --draft-ink: var(--fc-ink, #202938);
+  --draft-muted: var(--fc-muted, #606c7d);
+  --draft-surface: var(--fc-surface, #fff);
+  --draft-line: var(--fc-border, #dfe5ee);
+  --draft-accent: var(--fc-accent, #315edb);
+  --draft-selected: var(--fc-tint, #edf2ff);
+  --draft-danger: var(--fc-danger, #b64444);
+  --draft-warning: var(--fc-warning, #8d671f);
+  --draft-warning-soft: var(--fc-warning-soft, #fff7df);
+  --draft-on-accent: var(--fc-on-accent, #fff);
+}
+.focused .draft-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 32px;
+  border: 1px solid var(--draft-line);
+  border-radius: 6px;
+  padding: 4px 11px;
+  color: var(--draft-ink);
+  background: var(--draft-surface);
+  font: inherit;
+  cursor: pointer;
+}
+.focused .draft-button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.focused .draft-button svg {
+  inline-size: 16px;
+  block-size: 16px;
+}
+.scope-description {
+  color: var(--draft-muted);
+  margin: 0;
+}
+.focused :deep(.draft-field) {
+  display: grid;
+  gap: 6px;
 }
 .config-dialog::backdrop {
   background: rgb(13 21 36 / 35%);
