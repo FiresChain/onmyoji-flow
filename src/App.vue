@@ -36,6 +36,8 @@ import { useWorkspaceSidebar } from "@/components/composables/useWorkspaceSideba
 import { useDojoWorkspace } from "@/components/composables/useDojoWorkspace";
 import { useTeamPasteChoices } from "@/components/composables/useTeamPasteChoices";
 import TeamWorkspaceTree from "@/components/flow/TeamWorkspaceTree.vue";
+import WorkspaceLayerTree from "@/components/flow/WorkspaceLayerTree.vue";
+import { useGameWorkspace } from "@/components/composables/useGameWorkspace";
 import DojoPresetPanel from "@/components/flow/DojoPresetPanel.vue";
 import TeamImportMask from "@/components/flow/TeamImportMask.vue";
 import TeamPasteDialog from "@/components/flow/TeamPasteDialog.vue";
@@ -123,7 +125,7 @@ function showInspector() {
 const inspectField = (nodeId: string) => {
   revealDockedProperties();
   openProperties();
-  editor.value?.inspectNode(nodeId);
+  games.focusLayer(nodeId);
 };
 const shelves = [
   { key: "teams", label: "阵容", icon: FolderOpened },
@@ -149,6 +151,7 @@ const propertiesOpen = computed(() =>
 const aiMounted = ref(shelf.value === "ai");
 watch(shelf, (key) => {
   if (key === "ai") aiMounted.value = true;
+  if (key === "layers" && !initializingWorkspace.value) filesStore.updateTab();
 });
 function openAI() {
   if (location.hash === "#ai") sidebar.selectShelf("ai");
@@ -219,7 +222,6 @@ const {
   progress,
   summary,
   layers,
-  readLayers,
   create,
   activate,
   transfer,
@@ -268,6 +270,12 @@ function locateProblem(issue: EditorProblem) {
   editor.value?.focusProblem(issue.nodeId, issue.entryId);
 }
 const editors = useWorkspaceEditors(workspace);
+const games = useGameWorkspace(
+  workspace,
+  logicFlowScope,
+  (id) => editor.value?.inspectNode(id),
+  showInspector,
+);
 
 const { selection: editing, error: editorError } = editors;
 watch(
@@ -282,10 +290,6 @@ function showShelf(key: (typeof shelves)[number]["key"]) {
   pasteNew.value = false;
   if (drawer.value) hideProperties();
   sidebar.toggleShelf(key);
-  if (shelf.value === "layers") {
-    filesStore.updateTab();
-    readLayers();
-  }
 }
 function showPresets() {
   if (drawer.value) hideProperties();
@@ -298,7 +302,7 @@ async function locateSection(
   // Expanding a section should keep the preset drawer and inspector state intact.
   if (mode === "preview") {
     const id = workspace.locateSection(section);
-    if (id) editor.value?.inspectNode(id);
+    if (id) games.focusLayer(id);
     return;
   }
   if (revealDockedProperties()) await nextTick();
@@ -313,10 +317,19 @@ async function locateLayer(id: string) {
   const owner =
     layer.properties?.meta?.dojoEntryId ?? layer.properties?.meta?.teamCardId;
   if (owner) selected.value = owner;
-  lf.clearSelectElements();
-  lf.selectElementById(id, false, false);
-  lf.focusOn(id);
   inspectField(id);
+  const tr = lf.getTransform();
+  const x = tr.SCALE_X * layer.x + tr.TRANSLATE_X,
+    y = tr.SCALE_Y * layer.y + tr.TRANSLATE_Y;
+  const halfWidth = (tr.SCALE_X * layer.width) / 2,
+    halfHeight = (tr.SCALE_Y * layer.height) / 2;
+  if (
+    x - halfWidth < 0 ||
+    x + halfWidth > lf.graphModel.width ||
+    y - halfHeight < 48 ||
+    y + halfHeight > lf.graphModel.height
+  )
+    lf.focusOn(id);
   lf.graphModel.eventCenter.emit(measureSectionEvent, { id });
 }
 async function locateExportIssue(fileId: string, nodeId: string) {
@@ -454,7 +467,6 @@ function onWorkspacePaste(event: ClipboardEvent) {
   if (lf && canvasClipboard.paste(lf, event.clipboardData)) {
     event.preventDefault();
     filesStore.updateTab();
-    readLayers();
     return;
   }
   const inputs = pastedTeamInputs(event.clipboardData);
@@ -677,28 +689,16 @@ watch(
             :preview-team-template="toolbar?.previewTeamTemplate"
             @located="inspectField"
           />
-          <section class="workspace-layers" v-if="shelf === 'layers'">
-            <header>
-              画布图层
-              <button
-                @click="
-                  filesStore.updateTab();
-                  readLayers();
-                "
-              >
-                刷新
-              </button>
-            </header>
-            <p v-if="!layers.length">画布为空</p>
-            <button
-              v-for="node in layers"
-              :key="node.id"
-              @click="locateLayer(node.id)"
-            >
-              <el-icon><CopyDocument /></el-icon>{{ node.label
-              }}<small v-if="node.manual">手动</small>
-            </button>
-          </section>
+          <WorkspaceLayerTree
+            v-show="shelf === 'layers'"
+            :scope="workspace.current.value"
+            :nodes="shelf === 'layers' ? layers : []"
+            :project="project"
+            :targets="shelf === 'layers' ? games.targets.value : undefined"
+            :active="games.layer.value"
+            @locate="locateLayer"
+            @refresh="filesStore.updateTab()"
+          />
         </div>
         <div
           v-show="shelf && presets"
@@ -1013,8 +1013,7 @@ watch(
   .flow-left :deep(.components-panel) {
     max-width: 100%;
   }
-  .source-panel,
-  .workspace-layers {
+  .source-panel {
     max-width: calc(100vw - 60px);
   }
 }
@@ -1065,8 +1064,7 @@ watch(
   background: var(--el-bg-color);
   border-right: 1px solid var(--el-border-color);
 }
-.source-panel,
-.workspace-layers {
+.source-panel {
   width: 100%;
   display: flex;
   flex-direction: column;
@@ -1145,55 +1143,6 @@ watch(
 .is-splitting {
   user-select: none;
 }
-.workspace-layers {
-  padding: 0 8px 10px;
-  box-sizing: border-box;
-  overflow: auto;
-  gap: 2px;
-}
-.workspace-layers header {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  background: var(--el-bg-color);
-  min-height: var(--flow-panel-head);
-  padding: 0 12px;
-  margin: 0 -8px 4px;
-  border-bottom: 1px solid var(--el-border-color);
-  font-size: var(--flow-heading);
-  font-weight: 600;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-.workspace-layers button {
-  font: inherit;
-  font-size: 13px;
-  padding: 7px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  background: none;
-  border: none;
-  cursor: pointer;
-  color: var(--el-text-color-regular);
-  text-align: left;
-  border-radius: 5px;
-}
-.workspace-layers button:hover {
-  color: var(--el-color-primary);
-  background: var(--el-color-primary-light-9);
-}
-.workspace-layers p {
-  margin: 12px auto;
-  color: var(--el-text-color-secondary);
-}
-.workspace-layers small {
-  font-size: var(--flow-small);
-  margin-left: auto;
-  color: var(--el-text-color-secondary);
-}
-
 .demo-tabs :deep(.el-tabs__header) {
   height: var(--flow-panel-head);
   box-sizing: border-box;

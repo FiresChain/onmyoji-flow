@@ -40,6 +40,7 @@ export function useWorkspaceHistory(options: {
   current: () => WorkspaceFile | undefined;
   snapshot: (file: WorkspaceFile) => GraphDocument;
   restore: (file: WorkspaceFile, live: GraphDocument, frame: Frame) => void;
+  onFrame: (graph: GraphDocument) => void;
   blocked: () => boolean;
   report: (error: unknown) => void;
 }) {
@@ -57,6 +58,8 @@ export function useWorkspaceHistory(options: {
   function publish(line?: Timeline) {
     controls.canUndo = !!line && line.cursor > 0;
     controls.canRedo = !!line && line.cursor < line.frames.length - 1;
+    const frame = line?.frames[line.cursor];
+    if (frame && owner === options.current()) options.onFrame(frame.graph);
   }
   function record(graph?: GraphDocument, replace = false) {
     const file = owner;

@@ -1,6 +1,8 @@
 import {
   computed,
   markRaw,
+  shallowRef,
+  toRaw,
   nextTick,
   onBeforeUnmount,
   onMounted,
@@ -370,23 +372,20 @@ export function useDojoWorkspace({
     if (p.layout !== "dojo" || !hasProjectContent(p)) return;
     return projectLinkedResult(p);
   });
-  const layers = ref<{ id: string; label: string; manual: boolean }[]>([]);
-  function readLayers() {
-    const file = current.value;
-    const graph = graphOf(file);
-    layers.value = graph.nodes
-      .filter((n) => n.type !== "dynamic-group")
-      .map((n) => ({
-        id: n.id,
-        label:
-          n.properties?.meta?.name ||
-          n.properties?.selectedAsset?.name ||
-          n.type,
-        manual: !sourceId(n) && !n.properties?.meta?.dojoShared,
-      }))
-      .reverse()
-      .sort((a, b) => Number(b.manual) - Number(a.manual));
+  // Canvas edits can precede autosave. Reuse the captured undo frame for the
+  // tree, and the saved graph on file changes, without another serialization.
+  const layers = shallowRef<readonly GraphNode[]>([]);
+  function readLayers(graph: GraphDocument) {
+    layers.value = toRaw(graph.nodes);
   }
+  watch(
+    () => current.value?.graphRawData,
+    () => readLayers(graphOf(current.value)),
+    {
+      immediate: true,
+      flush: "sync",
+    },
+  );
   function choose(id: string) {
     selected.value = id;
     if (id) selectionByFile.set(store.activeFileId, id);
@@ -478,7 +477,6 @@ export function useDojoWorkspace({
         list?.find((e) => e.role === "battle")?.id ??
         list?.[0]?.id ??
         "";
-      readLayers();
     },
     { flush: "sync" },
   );
@@ -710,6 +708,7 @@ export function useDojoWorkspace({
   }
 
   const history = useWorkspaceHistory({
+    onFrame: readLayers,
     instance,
     snapshot,
     current: () => current.value,
@@ -726,7 +725,6 @@ export function useDojoWorkspace({
         roots.value.find((root) => root.id === file.id)?.entries ?? [];
       if (!items.some((item) => item.id === selected.value))
         choose(items[0]?.id ?? "");
-      readLayers();
     },
   });
   const sheetEdits = useLongSheetEdits<Layout>({
@@ -778,7 +776,6 @@ export function useDojoWorkspace({
       if (focus) locate(focus);
     } else choose(items[0]?.id ?? "");
     store.updateTab(file.id);
-    readLayers();
     if (departure) history.moved(departure.file, file);
     else history.record();
     sheetEdits.remeasureAfterLayout(layout);
@@ -1322,7 +1319,6 @@ export function useDojoWorkspace({
     choose("");
     store.updateTab(id);
     history.record();
-    readLayers();
   }
   async function deleteRoot(id: string) {
     const file = store.getTab(id);
@@ -1585,7 +1581,6 @@ export function useDojoWorkspace({
         if (!lf) throw new Error("请等待画布初始化");
         images.forEach((image, index) => insertPastedImage(lf, image, index));
         store.updateTab(destination);
-        readLayers();
         focusCanvas();
       }
     } catch (error) {
@@ -1613,7 +1608,6 @@ export function useDojoWorkspace({
     project,
     summary,
     layers,
-    readLayers,
     create,
     activate,
     saveEntry,

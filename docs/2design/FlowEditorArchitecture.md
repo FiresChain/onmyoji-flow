@@ -32,6 +32,10 @@
 - 通过 `useFlowCanvasInteraction(...)` 统一管理画布交互与 resize 接线清理。
 - 通过 `useFlowArrangeCommands(...)` 统一管理节点对齐/分布命令与按钮配置。
 
+### 独立版图层树
+
+`WorkspaceLayerTree` 使用 `gameLayerTree` 将实际图层按队伍、手位、候选、御魂和技能组织。分组依据是 `createGameTargets` 解析的来源和图层 ID。同名元素不按文字合并。分组与平铺共用原图层，展开和收起仅改变浏览状态，不写入画布分组或层级顺序。画布与图层树通过同一个图层 ID 同步选中，切换画布时按文件对象区分。历史快照更新后，图层树从当前快照读取内容。
+
 ### `src/components/flow/composables/useFlowEditorRuntime.ts`
 
 - 承担 LogicFlow 实例初始化：
