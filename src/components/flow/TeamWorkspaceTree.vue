@@ -12,8 +12,6 @@ export type WorkspaceRoot = {
     configGroup?: { id: string; title: string };
     canConfigure?: boolean;
     managed?: boolean;
-    edited?: boolean;
-    manual?: boolean;
     focusItem?: import("@/utils/guideLab/guideProject").GuideEntry["focusItem"];
   }[];
 };
@@ -38,7 +36,6 @@ import {
   FolderOpened,
   Link,
   Plus,
-  Tickets,
   Upload,
 } from "@element-plus/icons-vue";
 import { ElIcon } from "element-plus";
@@ -1026,6 +1023,7 @@ onBeforeUnmount(() => {
                       selectedRow(root, entry) ? 'true' : undefined
                     "
                     :title="entry.filename || entry.title"
+                    :aria-description="entry.range || undefined"
                     :aria-haspopup="canEditEntry(entry) ? 'menu' : undefined"
                     @pointerdown="pressEntry($event, root, entry)"
                     @touchstart.passive="
@@ -1039,23 +1037,14 @@ onBeforeUnmount(() => {
                       emit('edit', root.id, entry.id)
                     "
                   >
-                    <ElIcon><Tickets /></ElIcon>
-                    <span class="workspace-tree-name">{{ entry.title }}</span>
-                    <small
-                      v-if="entry.range"
-                      class="workspace-tree-badge"
-                      aria-hidden="true"
-                      >{{ entry.range }}</small
-                    >
-                    <small
-                      v-if="entry.edited"
-                      class="workspace-tree-badge"
+                    <span
+                      class="workspace-tree-name"
                       :title="
-                        entry.manual
-                          ? '手动创建的阵容'
-                          : '内容已修改，原二维码已隐藏'
+                        entry.range
+                          ? entry.title + ' · ' + entry.range
+                          : undefined
                       "
-                      >{{ entry.manual ? "手动" : "已改" }}</small
+                      >{{ entry.title }}</span
                     >
                   </button>
                 </div>

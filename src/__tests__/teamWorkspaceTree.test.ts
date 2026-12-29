@@ -799,7 +799,7 @@ describe("workspace long press", () => {
     await configs.get("button[aria-expanded]").trigger("click");
     expect(
       configs.findAll("[data-entry-row]").map((row) => row.text()),
-    ).toEqual(["第 1 组1", "原码配置2–7"]);
+    ).toEqual(["第 1 组", "原码配置"]);
 
     const requests = [
       { entryId: "battle-code", anchorId: "matchup", role: "battle" },
@@ -1017,11 +1017,14 @@ it("所有配置组共用同一层级，跟随成员高亮，打开组时定位�
   await branch.get("[data-group-row] button").trigger("click");
   const rows = () => branch.findAll("[data-entry-row]");
   expect(rows().map((row) => row.text())).toEqual([
-    "第 1 组1–5",
-    "第 2 组6–10",
-    "第 3 组11–14",
-    "阴阳师技能3 位",
+    "第 1 组",
+    "第 2 组",
+    "第 3 组",
+    "阴阳师技能",
   ]);
+  expect(
+    rows().map((row) => row.get("button").attributes("aria-description")),
+  ).toEqual(["1–5", "6–10", "11–14", "3 位"]);
   expect(branch.find("[data-entry-row] [aria-expanded]").exists()).toBe(false);
   expect(branch.text()).not.toContain("鬼吞");
   await branch.get('[title="第 2 组"]').trigger("click");
@@ -1030,7 +1033,7 @@ it("所有配置组共用同一层级，跟随成员高亮，打开组时定位�
   await branch.get('[title="第 2 组"]').trigger("dblclick");
   expect(wrapper.emitted("edit")).toEqual([["draft", "b5"]]);
   await wrapper.setProps({ selectedEntryId: "b6" });
-  expect(branch.get(".is-selected").text()).toBe("第 2 组6–10");
+  expect(branch.get(".is-selected").text()).toBe("第 2 组");
   await branch.get('[title="第 2 组"]').trigger("contextmenu");
   clickMenu("调整成员顺序");
   await nextTick();
@@ -1058,7 +1061,7 @@ it("所有配置组共用同一层级，跟随成员高亮，打开组时定位�
       },
     ],
   });
-  expect(branch.get(".is-selected").text()).toBe("第 1 组1–5");
+  expect(branch.get(".is-selected").text()).toBe("第 1 组");
   expect(rows()).toHaveLength(4);
 });
 
@@ -1091,7 +1094,10 @@ it("混合攻略的导入组和文字组共用条目节点，六人配置后连�
   });
   const group = wrapper.get('[data-group-role="config"]');
   const rows = group.findAll("[data-entry-row]");
-  expect(rows.map((row) => row.text())).toEqual(["导入配置1–6", "第 1 组7–11"]);
+  expect(rows.map((row) => row.text())).toEqual(["导入配置", "第 1 组"]);
+  expect(
+    rows.map((row) => row.get("button").attributes("aria-description")),
+  ).toEqual(["1–6", "7–11"]);
   for (const row of rows) {
     expect(row.get("button").attributes("aria-expanded")).toBeUndefined();
     await row.get("button").trigger("dblclick");

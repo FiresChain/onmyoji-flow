@@ -275,8 +275,6 @@ export function useDojoWorkspace({
             : undefined,
         canConfigure: hasLinkedBuild(e.source) && !hasDojoAlternatives(e),
         managed: true,
-        edited: e.edited,
-        manual: e.edited && !e.fingerprint && !e.qrModules,
       }));
       const ids = new Set(entries.map((e) => e.id));
       const legacy = dojo
