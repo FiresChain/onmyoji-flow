@@ -28,12 +28,8 @@ function makeSession(empty = false) {
     }),
   );
   const report = vi.fn();
-  const session = useSnapshotPreview(
-    state,
-    files,
-    capture,
-    report,
-    () => !empty,
+  const session = useSnapshotPreview(state, files, capture, report, () =>
+    empty ? [] : graph.nodes,
   );
   return { session, capture, report, first, cuts, state };
 }
@@ -77,6 +73,7 @@ it("uses the first nonempty tab when the editor is blank and exports its individ
   const { session, capture } = makeSession(true);
   await session.open();
   expect(capture).toHaveBeenCalledWith(graph);
+  expect(session.emptyActive.value).toBe(true);
   expect(session.selected.value).toEqual(["second"]);
   expect(session.paged.value).toBe(true);
   expect((await session.archive()).map((e) => e.name)).toEqual([

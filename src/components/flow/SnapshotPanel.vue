@@ -13,8 +13,8 @@ const props = defineProps<{
 defineEmits<{ download: []; archive: [] }>();
 const session = reactive(props.session);
 const multi = computed(() => session.multiple);
-const currentName = computed(
-  () => session.targets.find((tab) => tab.id === session.shown)?.name,
+const current = computed(() =>
+  session.targets.find((tab) => tab.id === session.shown),
 );
 const all = computed(() => session.selected.length === session.targets.length);
 const progress = computed(() => session.busy || "");
@@ -58,31 +58,40 @@ function selectAll() {
             @change="toggle(tab.id)"
             type="checkbox"
             :value="tab.id"
-            :aria-label="'导出 ' + tab.name"
+            :aria-label="'导出 ' + tab.label"
             :disabled="!!progress"
           />
           <button
             type="button"
-            :title="tab.name"
+            :title="tab.label"
             :aria-pressed="session.shown === tab.id"
             :disabled="!!progress"
             @click="session.preview(tab.id)"
           >
-            {{ tab.name }}
+            {{ tab.label }}
+            <small v-if="tab.scope">{{ tab.scope }}</small>
           </button>
         </div>
       </div>
     </aside>
     <div class="snapshot-main">
+      <div v-if="session.emptyActive" class="export-notice" role="status">
+        当前画布为空，预览和下载将使用其他画布。
+      </div>
       <SnapshotViewport
         :src="src"
         :alt="alt"
         :fit-page="session.paged || session.cover"
       >
         <template #toolbar>
-          <strong class="snapshot-name" :title="currentName">{{
-            currentName
-          }}</strong>
+          <div class="snapshot-scope">
+            <strong :title="current?.label">{{ current?.label }}</strong>
+            <span
+              >整张画布 ·
+              <template v-if="current?.scope">{{ current.scope }} · </template
+              >{{ session.count }} 张 PNG</span
+            >
+          </div>
         </template>
       </SnapshotViewport>
       <div class="snapshot-actions">
@@ -213,13 +222,35 @@ function selectAll() {
   height: 15px;
   flex-shrink: 0;
 }
-.snapshot-name {
+.export-tab small {
+  display: block;
+  margin-top: 2px;
+  color: var(--el-text-color-secondary);
+}
+.snapshot-scope {
+  display: flex;
+  align-items: baseline;
+  gap: 5px 10px;
+  flex-wrap: wrap;
+  min-width: 0;
+  color: var(--el-text-color-regular);
+  font-size: var(--flow-small, 12px);
+}
+.snapshot-scope strong {
+  color: var(--el-text-color-primary);
   font-size: 14px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   min-width: 0;
   max-width: min(400px, 100%);
+}
+.export-notice {
+  padding: 8px 12px;
+  background: var(--el-color-warning-light-9);
+  border-radius: var(--flow-radius, 5px);
+  line-height: 1.5;
+  font-size: 13px;
 }
 .snapshot-actions,
 .snapshot-navigation {
@@ -269,8 +300,11 @@ function selectAll() {
     flex-shrink: 0;
     max-width: 160px;
   }
-  .snapshot-name {
-    display: none;
+  .snapshot-main {
+    overflow: auto;
+  }
+  .snapshot-scope {
+    gap: 4px 8px;
   }
   .snapshot-actions,
   .snapshot-navigation {

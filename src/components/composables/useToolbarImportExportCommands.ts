@@ -403,10 +403,7 @@ export function useToolbarImportExportCommands(
       return withSnapshotGraph(graph, captureLogicFlowSnapshot);
     },
     (message) => showMessage("error", message),
-    () =>
-      getLogicFlowInstance(logicFlowScope)?.graphModel?.nodes?.some(
-        (n) => n.visible !== false && n.type !== "dynamic-group",
-      ) ?? true,
+    () => getLogicFlowInstance(logicFlowScope)?.graphModel?.nodes,
   );
   const prepareCapture = snapshot.open;
   const downloadPages = async () => {
@@ -416,16 +413,15 @@ export function useToolbarImportExportCommands(
     )
       return;
     await snapshot.run("打包", async () => {
+      const selection = snapshot.chosen.value;
       const entries = await snapshot.archive();
       if (!entries.length || !state.previewVisible) return;
       const archive = await exportSheetZip(entries);
-      if (!state.previewVisible) return;
+      if (!state.previewVisible || snapshot.chosen.value !== selection) return;
       const link = document.createElement("a");
       const url = URL.createObjectURL(archive);
       link.href = url;
-      link.download = sheetZipFilename(
-        snapshot.chosen.value.map((tab) => tab.name),
-      );
+      link.download = sheetZipFilename(selection.map((tab) => tab.name));
       link.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 30000);
     });
@@ -439,7 +435,7 @@ export function useToolbarImportExportCommands(
     if (snapshot.count.value <= 1) state.previewVisible = false;
   };
   const handleClose = (done: () => void) => {
-    state.previewImage = null;
+    snapshot.clear();
     done();
   };
 

@@ -6,6 +6,7 @@ import {
   shallowRef,
 } from "vue";
 import type { GraphDocument } from "@/ts/schema";
+import type { TeamOutput } from "@/types/guideDocument";
 import { sheetFilename, tabFileStem } from "@/utils/linkedPageExport";
 
 export type CapturedCanvas = {
@@ -14,26 +15,68 @@ export type CapturedCanvas = {
   continuous: boolean;
   cover: boolean;
 };
+type CanvasNode = {
+  type: string;
+  visible?: boolean;
+  properties?: { meta?: { teamCardId?: string; visible?: boolean } };
+};
 type CanvasFile = {
   id?: string;
   name?: string;
   label?: string;
   visible?: boolean;
   graphRawData?: unknown;
+  teamOutput?: TeamOutput;
 };
-type Target = { id: string; name: string; graph?: GraphDocument };
+type Target = {
+  id: string;
+  name: string;
+  label: string;
+  scope: string;
+  graph?: GraphDocument;
+};
+
+function visibleContent(node: CanvasNode) {
+  return (
+    node.type !== "dynamic-group" &&
+    node.visible !== false &&
+    node.properties?.meta?.visible !== false
+  );
+}
+
+function canvasScope(file: CanvasFile, live?: CanvasNode[]) {
+  const data = file.teamOutput;
+  if (data?.version === 3) {
+    const teams = data.matchups.reduce((n, row) => n + row.lineups.length, 0);
+    return [
+      teams && `${teams} 套翻牌`,
+      data.configs.length && `${data.configs.length} 组配装`,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  }
+  const graph = file.graphRawData as GraphDocument | undefined;
+  const cards = new Set(data?.entries.map((entry) => entry.id));
+  // Older workspaces can contain team cards only in the drawing.
+  for (const node of live ?? graph?.nodes ?? []) {
+    const id = node.properties?.meta?.teamCardId;
+    if (id) cards.add(id);
+  }
+  return cards.size ? `${cards.size} 队` : "";
+}
 
 export function useSnapshotPreview(
   state: { previewImage: string | null; previewVisible: boolean },
   files: { activeFileId: string; fileList: CanvasFile[] },
   capture: (graph?: GraphDocument) => Promise<CapturedCanvas | null>,
   report: (message: string) => void,
-  hasCurrent: () => boolean,
+  currentNodes: () => CanvasNode[] | undefined,
 ) {
   const targets = shallowRef<Target[]>([]);
   const selected = ref<string[]>([]);
   const shown = ref("");
   const output = shallowRef<CapturedCanvas>();
+  const emptyActive = ref(false);
   const index = ref(0);
   const busy = ref("");
   const cache = new Map<string, CapturedCanvas>();
@@ -52,6 +95,7 @@ export function useSnapshotPreview(
     cache.clear();
     release();
     output.value = undefined;
+    emptyActive.value = false;
     targets.value = [];
     selected.value = [];
     shown.value = "";
@@ -72,8 +116,11 @@ export function useSnapshotPreview(
     const cached = cache.get(target.id);
     if (cached) return cached;
     const turn = generation;
+    const { activeFileId, fileList } = files;
     const next = await capture(target.graph);
     if (!next || turn !== generation) return null;
+    if (files.activeFileId !== activeFileId || files.fileList !== fileList)
+      throw new Error("工作区已切换，请重新导出");
     cache.set(target.id, next);
     return next;
   }
@@ -95,10 +142,11 @@ export function useSnapshotPreview(
     }
   }
   async function applySelection(ids: string[], focus: string) {
+    const turn = generation;
     const target = targets.value.find((t) => t.id === focus);
     if (target && focus !== shown.value) {
       const next = await getOutput(target);
-      if (!next) return;
+      if (!next || turn !== generation) return;
       output.value = next;
       shown.value = focus;
       selectPage(0);
@@ -122,26 +170,38 @@ export function useSnapshotPreview(
     const turn = generation;
     await run("截图", async () => {
       const activeId = files.activeFileId;
-      const current = hasCurrent();
-      targets.value = files.fileList.flatMap((f) => {
-        if (!f.id || f.visible === false) return [];
-        const target = { id: f.id, name: f.label || f.name || "画布" };
+      const live = currentNodes();
+      const current = live?.some(visibleContent) ?? true;
+      const visible = files.fileList.filter((f) => f.visible !== false);
+      targets.value = visible.flatMap((f, index) => {
+        if (!f.id) return [];
+        const name = f.label || f.name || "画布";
+        const duplicate = visible.some(
+          (other) =>
+            other !== f && (other.label || other.name || "画布") === name,
+        );
+        const label = duplicate ? `${name}（标签 ${index + 1}）` : name;
+        const target = {
+          id: f.id,
+          name,
+          label,
+          scope: canvasScope(f, f.id === activeId ? live : undefined),
+        };
         if (f.id === activeId) return current ? [target] : [];
         const graph = f.graphRawData as GraphDocument | undefined;
-        if (
-          !graph?.nodes?.some(
-            (n) =>
-              n.type !== "dynamic-group" &&
-              n.properties?.meta?.visible !== false,
-          )
-        )
-          return [];
+        if (!graph?.nodes?.some(visibleContent)) return [];
         return [{ ...target, graph }];
       });
       if (current && !targets.value.some((t) => t.id === activeId))
-        targets.value.unshift({ id: activeId, name: "当前画布" });
+        targets.value.unshift({
+          id: activeId,
+          name: "当前画布",
+          label: "当前画布",
+          scope: "",
+        });
       if (!targets.value.length) throw new Error("没有可导出的画布");
       const first = current ? activeId : targets.value[0].id;
+      emptyActive.value = !current;
       await applySelection([first], first);
       if (turn === generation && output.value) state.previewVisible = true;
     });
@@ -173,6 +233,7 @@ export function useSnapshotPreview(
     clear,
     run,
     archive,
+    emptyActive,
     preview,
     check,
     selectPage,

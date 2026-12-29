@@ -278,4 +278,29 @@ onBeforeUnmount(() => observer?.disconnect());
     min-height: 44px;
   }
 }
+
+@media (max-width: 480px) {
+  .snapshot-zoom,
+  .zoom-step {
+    gap: 3px;
+  }
+  .snapshot-zoom {
+    justify-content: center;
+    margin-inline: auto;
+  }
+  .snapshot-zoom .el-button {
+    padding-inline: 3px;
+  }
+  .zoom-step output {
+    min-width: 5ch;
+    font-size: 12px;
+  }
+}
+
+@media (max-width: 340px) {
+  .zoom-step {
+    flex-basis: 100%;
+    justify-content: center;
+  }
+}
 </style>

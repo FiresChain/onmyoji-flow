@@ -215,7 +215,7 @@
       top="3vh"
       title="导出图片"
       :before-close="handleClose"
-      @closed="snapshot.clear()"
+      @closed="!state.previewVisible && snapshot.clear()"
     >
       <SnapshotPanel
         v-if="snapshot && state.previewImage"
