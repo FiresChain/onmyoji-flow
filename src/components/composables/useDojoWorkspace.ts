@@ -51,6 +51,8 @@ import { restoreCanvasTransform } from "./useToolbarCanvasRefresh";
 import { useWorkspaceHistory } from "./useWorkspaceHistory";
 import type { GameEditContext } from "@/types/gameWorkspace";
 import { prepareGameArtwork } from "@/utils/gameArtwork";
+import { contentTextSource } from "@/utils/guideContentText";
+import { readContentText, replaceContentText } from "@/utils/contentText";
 import { useLongContent } from "./useLongContent";
 import {
   collectLongPageEdits,
@@ -70,8 +72,11 @@ import {
   longSectionTarget,
   applyLongTextGeometry,
   beforeLongResize,
+  withLongHeight,
   changedLongSources,
   emptyLongText,
+  finishLongTextEvent,
+  collapsibleLongText,
   prefaceId,
   measureSectionEvent,
   type SectionTarget,
@@ -88,6 +93,7 @@ import { resolveTeamCodeFormation } from "@/utils/teamCodeProjection";
 import {
   workspaceProject,
   teamOutputFor,
+  teamOutputForContent,
   guideMergeBaseline,
 } from "@/utils/guideDocument";
 import {
@@ -208,7 +214,7 @@ function projectGraph(
             !!live &&
             hasGroupedLongConfigs(live),
         }).graph
-      : buildRegularGraph(project, images);
+      : buildRegularGraph(project, images, live);
   const origin = project.origin;
   if (origin) {
     const shift = (point: { x: number; y: number }) => {
@@ -638,7 +644,8 @@ export function useDojoWorkspace({
     }
     let output = teamOutputFor(next, file.teamOutput);
     next = workspaceProject(output);
-    const drawing = options.keepDrawing ? live : undefined;
+    const drawing =
+      options.keepDrawing || next.layout !== "dojo" ? live : undefined;
     let proposal = projectGraph(next, images, drawing, retainedCaptions);
     const reset =
       next.dojoLayout === "long" &&
@@ -857,6 +864,74 @@ export function useDojoWorkspace({
     checkConfigTeams(next);
     const layout = prepareLayout(file, next, { keepDrawing: true, gameEdit });
     applyLayout(layout);
+  }
+
+  // Copy-only changes use the live layer. A full template render here would
+  // also recompute fitted type sizes and overwrite older artwork.
+  function saveContentText(node: GraphNode, value: string) {
+    const file = current.value;
+    const lf = instance();
+    const model = lf?.getNodeModelById(node.id);
+    if (
+      !file ||
+      !lf ||
+      !model ||
+      busy.value ||
+      model.type !== "textNode" ||
+      !sameValue(model.properties.text, node.properties.text)
+    )
+      throw Error("这段文字已变化，请重新选择。");
+    const text = node.properties.text ?? { content: "", rich: false };
+    if (readContentText(text) === value) return;
+    const previous = project.value;
+    const source = file.teamOutput && contentTextSource(previous, node);
+    const next = source?.update(value);
+    let output = file.teamOutput;
+    if (output && next && next !== previous) {
+      // The new title can change the generated height before the browser
+      // measures it. Keep the displayed baseline for the first resize.
+      const baseline =
+        previous.layout === "dojo" &&
+        previous.dojoLayout === "long" &&
+        node.id === "dojo_long_page_heading" &&
+        !previous.longTextHeights?.heading
+          ? withLongHeight(next, node.id, model.height)
+          : next;
+      output = teamOutputForContent(baseline, output);
+    }
+    // Copies on other pages follow the shared source only if the author
+    // didn't give that page its own wording.
+    const changed = new Map([[node.id, replaceContentText(text, value)]]);
+    if (
+      source &&
+      next !== previous &&
+      (previous.layout === "cover" || previous.dojoLayout === "pages")
+    ) {
+      for (const item of lf.graphModel.nodes) {
+        if (item.id === node.id || item.type !== "textNode") continue;
+        if (previous.layout === "dojo" && !item.properties.meta?.dojoShared)
+          continue;
+        const field = contentTextSource(previous, item.getData() as GraphNode);
+        if (!field || field.key !== source.key) continue;
+        const old = item.properties.text;
+        if (old && readContentText(old) === source.value)
+          changed.set(item.id, replaceContentText(old, value));
+      }
+    }
+    history.record();
+    sheetEdits.measureBeforeCopy(model);
+    for (const [id, updated] of changed)
+      lf.setProperties(id, { text: updated });
+    if (output && output !== file.teamOutput) file.teamOutput = markRaw(output);
+    if (collapsibleLongText(node.id, model.properties.meta))
+      lf.graphModel.eventCenter.emit(finishLongTextEvent, { model });
+    store.updateTab(file.id);
+    // TextNode measures wrapping on the next Vue flush. Record the changed
+    // words and the resulting reflow together, exactly once.
+    void nextTick(() => {
+      if (file === current.value && lf.getNodeModelById(node.id) === model)
+        history.record();
+    });
   }
 
   function saveDojo(previous: DojoProject, next: DojoProject) {
@@ -1686,6 +1761,7 @@ export function useDojoWorkspace({
     detachLayer,
     saveDojo,
     saveGame,
+    saveContentText,
     generatedLayer,
     transfer,
     modeSwitchDisabledReason,

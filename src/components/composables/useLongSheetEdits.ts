@@ -113,6 +113,22 @@ export function useLongSheetEdits<T extends SheetLayout>({
     };
   };
 
+  // Generated box heights can differ from the browser by one pixel, or the
+  // author may have deliberately left breathing room. A copy edit that takes
+  // the same space should not move the rest of the guide.
+  const priorTextHeights = new WeakMap<LongModel, number>();
+  function measureBeforeCopy(model: LongModel) {
+    if (
+      project.value.dojoLayout !== "long" ||
+      (!longTextKey(model.id) &&
+        !longBodyText(model.id, model.properties?.meta))
+    )
+      return;
+    const heights = new Map([[model.id, -1]]);
+    instance()?.graphModel.eventCenter.emit(measureSectionEvent, { heights });
+    const previous = heights.get(model.id);
+    if (previous && previous > 0) priorTextHeights.set(model, previous);
+  }
   function finishLongText({ model }: { model: LongModel }) {
     if (!emptyLongText(model.properties?.text)) {
       // A layer can be selected and edited even when its empty row has no DOM.
@@ -307,6 +323,9 @@ export function useLongSheetEdits<T extends SheetLayout>({
     const key = longTextKey(model.id);
     const body = longBodyText(model.id, model.properties?.meta);
     if ((!key && !body) || handle?.model === model) return;
+    const before = priorTextHeights.get(model);
+    priorTextHeights.delete(model);
+    if (before === height && height > 0) return;
     const preface = key === "prefaceText";
     const lf = instance();
     const file = current.value;
@@ -421,6 +440,7 @@ export function useLongSheetEdits<T extends SheetLayout>({
 
   return {
     cancel,
+    measureBeforeCopy,
     dragging: () => !!handle,
     remeasureAfterLayout,
     overflows: audit.overflows,

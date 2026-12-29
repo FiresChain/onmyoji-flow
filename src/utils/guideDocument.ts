@@ -224,6 +224,18 @@ export function workspaceProject(output?: TeamOutput) {
   return view;
 }
 
+// An in-place copy edit does not redraw legacy conditional lineups. Keep
+// their merge baseline until the next actual regeneration of the drawing.
+export function teamOutputForContent(
+  project: DojoProject,
+  previous: TeamOutput,
+) {
+  const output = teamOutputFor(project, previous);
+  if (previous.version === 3 && previous.importInfo?.legacyNotes?.length)
+    rememberOldDrawing(output, previousDrawing(previous, project.guide));
+  return output;
+}
+
 /** Only one set of ordered records lives in the store and in exported files. */
 export function teamOutputFor(
   project: DojoProject,

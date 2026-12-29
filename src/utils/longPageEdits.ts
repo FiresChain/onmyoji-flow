@@ -13,6 +13,7 @@ import { getDynamicGroupChildIds } from "./graphSchema";
 
 const keys: readonly LongPageEditKey[] = [
   "authorAvatar",
+  "prefaceHeading",
   "prefaceText",
   ...longTextKeys.filter((key) => key !== "heading"),
 ];
@@ -23,6 +24,7 @@ const fieldNames: Record<LongPageEditKey, string> = {
   authorAvatar: "作者头像",
   authorName: "作者名字",
   authorBio: "作者简介",
+  prefaceHeading: "前言标题",
   prefaceText: "前言",
   counts: "数量说明",
   lineups: "翻牌阵容",

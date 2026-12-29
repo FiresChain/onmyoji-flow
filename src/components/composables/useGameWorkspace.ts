@@ -321,6 +321,27 @@ export function useGameWorkspace(
       return;
     }
   }
+  function edit(
+    action: Extract<GameEdit, { type: "text" }>,
+    origin: GameTarget,
+  ) {
+    const previous = project.value;
+    try {
+      const result = applyGameEdit(previous, origin, action);
+      workspace.saveGame(previous, result.project, {
+        target: origin,
+        edit: action,
+      });
+      return true;
+    } catch (cause) {
+      showMessage(
+        "error",
+        cause instanceof Error ? cause.message : "未能修改这套阵容。",
+        { nodeId: layer.value, entryId: origin.entryId },
+      );
+      return false;
+    }
+  }
   function save(previous: DojoProject, next: DojoProject) {
     if (disposed || previous !== project.value || busy.value)
       throw Error("画布或阵容已变更，请重新选择。");
@@ -429,6 +450,23 @@ export function useGameWorkspace(
       reveal();
     });
   }
+  function updateText(node: GraphNode, value: string) {
+    try {
+      if (!current.value || node.id !== fieldNode.value?.id)
+        throw Error("当前内容已切换，请重新选择。");
+      workspace.saveContentText(node, value);
+      readSelection();
+      return true;
+    } catch (cause) {
+      const message =
+        cause instanceof Error ? cause.message : "文字保存失败，已保留原稿。";
+      showMessage("error", message, {
+        nodeId: layer.value || undefined,
+        entryId: target.value?.entryId,
+      });
+      return false;
+    }
+  }
   onMounted(() => {
     const lf = instance();
     lf?.on(EventType.NODE_CLICK, physicalClick);
@@ -457,6 +495,11 @@ export function useGameWorkspace(
     inConfiguration,
     project,
     save,
+    fieldNode,
+    directContent,
+    hasContentEditor,
+    updateText,
+    edit,
     target,
     suitPicker,
     chooseSuit,

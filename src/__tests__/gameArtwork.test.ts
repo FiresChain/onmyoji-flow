@@ -1,3 +1,7 @@
+import { dreamFlightId } from "@/configs/originals";
+import { readContentText } from "@/utils/contentText";
+import { buildRegularGraph } from "@/utils/regularWorkspaceGraph";
+import { newDojoEntry } from "@/utils/teamEntryEdit";
 import { beforeAll, expect, it, vi } from "vitest";
 import { loadAssetCatalog } from "@/configs/assetCatalog";
 import type { GraphDocument, GraphNode } from "@/ts/schema";
@@ -9,7 +13,7 @@ import type {
 } from "@/types/gameWorkspace";
 import { buildDojoGraph } from "@/utils/dojoGraph";
 import { mergeDojoGraph } from "@/utils/dojoMerge";
-import { projectFromGuide } from "@/utils/dojoProject";
+import { emptyRegular, projectFromGuide } from "@/utils/dojoProject";
 import { prepareGameArtwork } from "@/utils/gameArtwork";
 import { applyGameEdit } from "@/utils/gameEdits";
 import { createGameTargets } from "@/utils/gameTargets";
@@ -231,4 +235,74 @@ it("解绑时与来源同值的名称不再跟随换人，头像仍正常更新"
     layer(project, previous, name).properties.text,
   );
   expect(kept.properties.meta?.independentContent).toBe(true);
+});
+
+it("主动更新操作时保留原富文本排版，其他对局正文不变", () => {
+  const { project, target, other } = guide();
+  const previous = buildDojoGraph(project).graph;
+  const live = structuredClone(previous);
+  const text = { entryId: target.entryId, field: "operations" as const };
+  const edited = layer(project, live, text);
+  edited.x += 14;
+  edited.properties.style.textStyle.fontSize = 31;
+  edited.properties.text = {
+    content: "<p><strong>手改打法</strong></p>",
+    rich: true,
+  };
+  const updated = apply(project, previous, live, {
+    target,
+    edit: {
+      type: "text",
+      field: "operations",
+      value: "保留控制技能\n再标记首领",
+    },
+  });
+  const rendered = layer(updated.next, updated.merged, text);
+  expect(rendered.x).toBe(layer(updated.next, updated.proposal, text).x + 14);
+  expect(rendered.properties.style.textStyle.fontSize).toBe(31);
+  expect(rendered.properties.text).toEqual({
+    content: "<p><strong>保留控制技能<br>再标记首领</strong></p>",
+    rich: true,
+  });
+  const otherText = { ...text, entryId: other.entryId };
+  expect(
+    layer(updated.next, updated.merged, otherText).properties.text,
+  ).toEqual(layer(project, previous, otherText).properties.text);
+});
+
+it("清空手调说明保留原图层和位移，未使用过说明的画布不增加空图层", () => {
+  const entry = { ...newDojoEntry("battle", "先手"), operation: "先手控制" };
+  const project = { ...emptyRegular(), theme: dreamFlightId, entries: [entry] };
+  const before = buildRegularGraph(project, new Map());
+  const live = structuredClone(before);
+  const note = live.nodes.find((n) => n.id.endsWith("_page_notes"))!;
+  note.x = note.x! + 12;
+  note.properties.text = {
+    rich: true,
+    content: "<p><strong>先手控制</strong></p>",
+  };
+  const target = {
+    entryId: entry.id,
+    lineupId: entry.id,
+    field: "operations" as const,
+  };
+  const edit = {
+    type: "text" as const,
+    field: "operations" as const,
+    value: "",
+  };
+  const { project: next } = applyGameEdit(project, target, edit);
+  const proposed = buildRegularGraph(next, new Map(), live);
+  const prepared = prepareGameArtwork(project, next, before, live, proposed, {
+    target,
+    edit,
+  });
+  const result = mergeDojoGraph(prepared.previous, prepared.live, proposed);
+  const saved = result.nodes.find((n) => n.id === note.id)!;
+  expect(readContentText(saved.properties.text)).toBe("");
+  expect(saved.x).toBe(note.x);
+  expect(next.entries[0].operation).toBe("");
+  expect(
+    buildRegularGraph(next, new Map()).nodes.some((n) => n.id === note.id),
+  ).toBe(false);
 });

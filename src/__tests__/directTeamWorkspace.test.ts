@@ -1277,6 +1277,7 @@ it("固定的思吞祸题图随首张分页，长图独有的作者、前言和�
   const find = (key: string) =>
     graph.nodes.find((n) => n.id.endsWith("_page_" + key))!;
   const preface = { content: "<p><strong>开篇说明</strong></p>", rich: true };
+  find("prefaceHeading").properties.text!.content = "本期前言";
   find("prefaceText").properties.text = preface;
   find("authorBio").properties.text = {
     content: "<p>手写简介</p>",
@@ -1314,6 +1315,7 @@ it("固定的思吞祸题图随首张分页，长图独有的作者、前言和�
   expect(find("authorName").x).toBe(authorX);
   expect(find("authorAvatar").properties.image!.url).toBe(avatar);
   expect(find("authorBio").properties.text!.content).toBe("<p>手写简介</p>");
+  expect(find("prefaceHeading").properties.text!.content).toBe("本期前言");
   expect(find("prefaceText").properties.text).toEqual(preface);
   expect(find("footer").properties.text!.content).toBe("结尾文字");
   expect(find("footer").properties.style.textStyle?.fontSize).toBe(36);

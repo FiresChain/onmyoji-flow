@@ -277,9 +277,10 @@ export function showsRegularQr(project: DojoProject) {
 export function buildRegularGraph(
   project: DojoProject,
   qrImages: ReadonlyMap<string, string>,
+  live?: GraphDocument,
 ): GraphDocument {
   if (isRegularLongContent(project)) {
-    const pages = buildDreamFlight(project, qrImages);
+    const pages = buildDreamFlight(project, qrImages, live);
     for (const entry of project.entries) {
       validateTemplateGraph({
         nodes: pages.nodes.filter(

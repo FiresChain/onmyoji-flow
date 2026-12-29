@@ -932,7 +932,7 @@ watch(
               </div>
             </template>
             <template
-              v-if="elementBinding && games.view.value && games.target.value"
+              v-if="elementBinding && games.hasContentEditor.value"
               #game-panel
             >
               <GameInspector

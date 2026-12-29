@@ -37,6 +37,7 @@ import {
   type TeamEntryDraft,
 } from "./teamEntryEdit";
 import {
+  cleanTeamText,
   createTeamCodePortraitResolver,
   resolveTeamCodeFormation,
 } from "./teamCodeProjection";
@@ -45,6 +46,9 @@ type TextLineup = GuideMatchup["base"][number];
 type TextPick = { name: string; key: string | null };
 type BuildChoice = GameBuildChoice & { entryId: string; textIndex?: number };
 type Assets = ReturnType<typeof guideEditorAssets>;
+
+const sameJson = (left: unknown, right: unknown) =>
+  JSON.stringify(left) === JSON.stringify(right);
 
 function uniqueIndex<T>(items: readonly T[], matches: (item: T) => boolean) {
   const first = items.findIndex(matches);
@@ -321,8 +325,8 @@ export function getGameLineup(
 function editPicks<T>(
   picks: T[],
   index: number,
-  edit: GameEdit,
-  replacement: (change: GameEdit) => T,
+  edit: Extract<GameEdit, { type: "replace" }>,
+  replacement: (change: Extract<GameEdit, { type: "replace" }>) => T,
   same: (first: T, second: T) => boolean,
 ): { picks: T[]; index: number } | undefined {
   const next = picks.slice();
@@ -421,7 +425,28 @@ function editTextMatchup(
   const base = matchup.base.slice();
   const next = { ...matchup, base };
   const lineupTarget = { ...target, lineupId: keys[index] };
+  if (edit.type === "text" && edit.field !== "label") {
+    const value = edit.value.trim();
+    if (edit.field === "condition") {
+      if (value === matchup.condition) return { project, target };
+      next.condition = value;
+    } else {
+      const lines = value
+        .split(/\r?\n/u)
+        .map((line) => line.trim())
+        .filter(Boolean);
+      if (sameJson(lines, matchup.operations)) return { project, target };
+      next.operations = lines;
+    }
+    return saveTextProject(project, context, next, keys, lineupTarget);
+  }
   if (!current) throw new Error("找不到要编辑的阵容。");
+  if (edit.type === "text") {
+    const label = edit.value.trim();
+    if (label === (current.label ?? "")) return { project, target };
+    base[index] = { ...current, label };
+    return saveTextProject(project, context, next, keys, lineupTarget);
+  }
   const slot = target.slot;
   if (
     slot === undefined ||
@@ -589,6 +614,40 @@ function editCode(
 ): GameUpdate {
   const { entry, isBattle } = context;
   const lineupTarget = { ...target, entryId: entry.id, lineupId: entry.id };
+  if (edit.type === "text") {
+    const value = cleanTeamText(edit.value);
+    const draft = createTeamEntryDraft(entry);
+    if (
+      project.layout !== "dojo" &&
+      edit.field === "operations" &&
+      draft.operation === undefined
+    ) {
+      if (value === draft.source.formation.teamDescription)
+        return { project, target };
+      draft.source.formation.teamDescription = value;
+    } else {
+      const field =
+        edit.field === "label"
+          ? "title"
+          : edit.field === "condition"
+            ? "scene"
+            : "operation";
+      const current =
+        draft[field] ??
+        (field === "operation" ? draft.source.formation.teamDescription : "");
+      if (value === current) return { project, target };
+      draft[field] = value;
+    }
+    const saved = applyTeamEntryDraft(entry, draft);
+    if (sameJson(saved, entry)) return { project, target };
+    return {
+      project: {
+        ...project,
+        entries: project.entries.map((row) => (row === entry ? saved : row)),
+      },
+      target: lineupTarget,
+    };
+  }
   const draft = createTeamEntryDraft(entry);
   const { source } = draft;
   const slot = target.slot;

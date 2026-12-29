@@ -45,7 +45,13 @@ export interface GameLineupView {
 }
 
 export type GameBuildChoice = BuildChoice & { heroId?: number };
-export type GameEdit = { type: "replace"; name: string; buildKey?: string };
+export type GameEdit =
+  | { type: "replace"; name: string; buildKey?: string }
+  | {
+      type: "text";
+      field: "label" | "condition" | "operations";
+      value: string;
+    };
 export type GameEditContext = {
   target: GameTarget;
   edit: GameEdit | { type: "equipment"; assetNodeId?: string };

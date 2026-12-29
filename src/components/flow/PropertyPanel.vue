@@ -457,6 +457,7 @@ onBeforeUnmount(() => {
 }
 
 .panel-header h3 {
+  flex: none;
   margin: 0;
   font-size: var(--flow-heading, 14px);
   font-weight: 600;

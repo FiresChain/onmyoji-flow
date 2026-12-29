@@ -54,6 +54,7 @@ const normalizeTextHtml = (rawText: any): string => {
 
   if (rawText && typeof rawText === "object") {
     const content = typeof rawText.content === "string" ? rawText.content : "";
+    if (rawText.rich === false && content === "") return "<p><br></p>";
     if (!content.trim()) return DEFAULT_HTML;
     return rawText.rich === false ? `<p>${escapeHtml(content)}</p>` : content;
   }

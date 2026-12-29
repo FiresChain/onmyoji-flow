@@ -41,6 +41,17 @@ function layerRole(node: GraphNode) {
   return suffix?.[0] ?? node.properties.meta?.name;
 }
 
+function isExplicitTextEdit(
+  layer: GameTarget,
+  { target, edit }: GameEditContext,
+) {
+  return (
+    edit.type === "text" &&
+    layer.field === edit.field &&
+    (layer.lineupId === undefined || layer.lineupId === target.lineupId)
+  );
+}
+
 function conflict(node: GraphNode): never {
   const name = node.properties.meta?.name || "未命名图层";
   throw new Error(
@@ -52,6 +63,7 @@ function syncLayerContent(
   previous: GraphNode,
   live: GraphNode,
   proposal: GraphNode,
+  explicitTextEdit: boolean,
   preserveName: boolean,
 ) {
   const before = previous.properties;
@@ -85,7 +97,7 @@ function syncLayerContent(
   // A deliberately overridden caption is display-only. The three-way
   // merge retains it until the author chooses to follow the member again.
   if (preserveName && editedText !== oldText) return live;
-  if (editedText !== oldText) conflict(live);
+  if (!explicitTextEdit && editedText !== oldText) conflict(live);
   return {
     ...live,
     properties: { ...current, text: replaceContentText(current.text, newText) },
@@ -215,6 +227,7 @@ export function prepareGameArtwork(
       pair.former.node,
       node,
       pair.next,
+      isExplicitTextEdit(pair.former.target, context),
       context.edit.type === "replace" &&
         pair.former.target.field === "name" &&
         !!pair.former.target.slot,

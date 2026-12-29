@@ -62,6 +62,7 @@ export type LongDisplayMode = "both" | "icons" | "text";
 export type LongTextKey = (typeof longTextKeys)[number];
 export type LongPageEditKey =
   | Exclude<LongTextKey, "heading">
+  | "prefaceHeading"
   | "prefaceText"
   | "authorAvatar";
 export type LongPageEdit = {

@@ -173,7 +173,15 @@ function noteMarkup(value: string) {
 export function buildDreamFlight(
   project: DojoProject,
   images: ReadonlyMap<string, string>,
+  live?: GraphDocument,
 ): GraphDocument {
+  // Clearing the words should leave the existing text layer available for
+  // refilling, without allocating blank rows for teams that never had notes.
+  const retainedNotes = new Set(
+    live?.nodes
+      .filter((n) => n.type === "textNode" && n.id.endsWith("_page_notes"))
+      .map((n) => n.id),
+  );
   const settings = project.regular ?? {};
   const wide = project.layout === "cover",
     W = wide ? 1680 : 1080;
@@ -720,7 +728,22 @@ export function buildDreamFlight(
       project.showQr &&
       !project.presentation.rules?.hidden?.includes("qr") &&
       images.get(entry.id);
-    if (!qr && !speed && !masterText && !badges.length && !description)
+    const emptyNote =
+      !description &&
+      settings.tactics !== false &&
+      (project.presentation.mode === "original" ||
+        !project.presentation.rules?.hidden?.includes("note")) &&
+      retainedNotes.has(
+        "regular_dream_" + encodeURIComponent(entry.id) + "_page_notes",
+      );
+    if (
+      !qr &&
+      !speed &&
+      !masterText &&
+      !badges.length &&
+      !description &&
+      !emptyNote
+    )
       return cursor;
     const unit = entry.qrModules;
     const size = qr
@@ -770,7 +793,7 @@ export function buildDreamFlight(
       dh: number,
       indent = 0,
     ) {
-      if (value)
+      if (value || (key === "notes" && emptyNote))
         text(
           key,
           name,
@@ -842,6 +865,8 @@ export function buildDreamFlight(
         11,
       );
     }
+    if (!qr && !speed && !masterText && !badges.length && emptyNote)
+      return cursor - (wide ? 16 : 12);
     return cursor + height + (below ? 12 + size : 0);
   }
   function drawPaper(y: number, h: number) {

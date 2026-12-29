@@ -1,14 +1,26 @@
 import type { GraphNode } from "@/ts/schema";
 import type { DojoProject } from "@/types/dojo";
 import { projectTextGuide } from "./dojoTextProjection";
+import { parseGuideDraft, type GuideDraft } from "./guideLab/draft";
 import type { GuideProject } from "./guideLab/guideProject";
 import { isRegularLongContent } from "./longContent";
+import { cleanTeamText } from "./teamCodeProjection";
 
 type TextSource = {
   key: string;
   label: string;
   value: string;
+  update: (value: string) => DojoProject;
 };
+
+function validateDraft(draft: GuideDraft) {
+  parseGuideDraft(draft, {
+    projectRefs: true,
+    expandedLineups: true,
+    preserveMasterRows: true,
+  });
+  return draft;
+}
 
 function isDojoTitle(project: DojoProject, node: GraphNode) {
   const guide = project.guide;
@@ -79,6 +91,16 @@ function textGuideField(
       key: `onmyoji.${owner}.when`,
       label: "适用场景",
       value: row.when,
+      update(value) {
+        const when = cleanTeamText(value);
+        if (when === row.when) return project;
+        const onmyoji = draft.onmyoji.slice();
+        onmyoji[index] = { ...row, when };
+        return {
+          ...project,
+          guide: { ...guide, draft: validateDraft({ ...draft, onmyoji }) },
+        };
+      },
     };
   }
 
@@ -97,6 +119,26 @@ function textGuideField(
       key: `build.${owner}.notes`,
       label: "配装备注",
       value: original,
+      update(value) {
+        const text = cleanTeamText(value);
+        if (text === original) return project;
+        const edited = text
+          .split("\n")
+          .map((line) => line.trim())
+          .filter(Boolean);
+        let next = 0;
+        const notes = row.notes.flatMap((note) => {
+          if (requirements.has(note)) return [note];
+          return next < edited.length ? [edited[next++]] : [];
+        });
+        notes.push(...edited.slice(next));
+        const builds = draft.builds.slice();
+        builds[index] = { ...row, notes };
+        return {
+          ...project,
+          guide: { ...guide, draft: validateDraft({ ...draft, builds }) },
+        };
+      },
     };
   }
 
@@ -113,6 +155,19 @@ function textGuideField(
     key: `unresolved.${id}`,
     label: "待核实",
     value: draft.unresolved[index],
+    update(value) {
+      const text = cleanTeamText(value);
+      if (text === draft.unresolved[index]) return project;
+      // Empty text cannot survive draft validation. Keep the row identity until
+      // it is explicitly removed through a guide action.
+      if (!text) throw new Error("待核实事项需要填写文字。");
+      const unresolved = draft.unresolved.slice();
+      unresolved[index] = text;
+      return {
+        ...project,
+        guide: { ...guide, draft: validateDraft({ ...draft, unresolved }) },
+      };
+    },
   };
 }
 
@@ -136,6 +191,21 @@ export function contentTextSource(
         guide && node.id === `guide_${guide.id}_cover_page_title`
           ? guide.draft.title
           : project.title,
+      update(value) {
+        const title = cleanTeamText(value);
+        if (title === project.title && (!guide || guide.draft.title === title))
+          return project;
+        return {
+          ...project,
+          title,
+          ...(guide && {
+            guide: {
+              ...guide,
+              draft: validateDraft({ ...guide.draft, title }),
+            },
+          }),
+        };
+      },
     };
   }
 
@@ -153,6 +223,10 @@ export function contentTextSource(
         key: "note",
         label: "封面副标题",
         value: project.note,
+        update: (value) => {
+          const note = cleanTeamText(value);
+          return note === project.note ? project : { ...project, note };
+        },
       };
     }
     return;
@@ -174,6 +248,10 @@ export function contentTextSource(
         key,
         label: field === "title" ? "攻略标题" : "副标题",
         value: project[key],
+        update: (value) => {
+          const text = cleanTeamText(value);
+          return text === project[key] ? project : { ...project, [key]: text };
+        },
       };
     }
     case "author":
@@ -189,6 +267,19 @@ export function contentTextSource(
         key: `author.${key}`,
         label: field === "author" ? "作者署名" : "作者简介",
         value: content[key],
+        update(value) {
+          const text = cleanTeamText(value);
+          if (text === content[key]) return project;
+          if (!author && field === "author")
+            return { ...project, byline: text || undefined };
+          return {
+            ...project,
+            regular: {
+              ...project.regular,
+              authorContent: { ...content, [key]: text },
+            },
+          };
+        },
       };
     }
     case "preface":
@@ -198,6 +289,15 @@ export function contentTextSource(
         key,
         label: field === "preface" ? "前言" : "页尾文字",
         value: project.regular?.[key] ?? "",
+        update: (value) => {
+          const text = cleanTeamText(value);
+          return text === (project.regular?.[key] ?? "")
+            ? project
+            : {
+                ...project,
+                regular: { ...project.regular, [key]: text || undefined },
+              };
+        },
       };
     }
   }
