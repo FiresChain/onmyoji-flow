@@ -414,6 +414,37 @@ describe("DojoPresetPanel", () => {
     source: newDojoEntry("battle", "先手队").source,
   };
 
+  it("倚梦飞行允许已修改阵容继续开关原码", async () => {
+    const { wrapper, button } = render({
+      ...emptyRegular(),
+      theme: "builtin-dream-flight",
+      showQr: false,
+      entries: [{ ...battle, fingerprint: "source", edited: true }],
+    });
+    await button("篇末").trigger("click");
+    const qr = wrapper.get('[role="switch"][aria-label="显示阵容码"]');
+    expect(qr.attributes("disabled")).toBeUndefined();
+    await qr.trigger("click");
+    expect(wrapper.emitted("change")).toEqual([[{ showQr: true }]]);
+
+    const project = wrapper.props("project");
+    await wrapper.setProps({
+      project: {
+        ...project,
+        showQr: true,
+        presentation: {
+          ...project.presentation,
+          rules: { hidden: ["note", "qr"] },
+        },
+      },
+    });
+    expect(qr.attributes("aria-checked")).toBe("false");
+    await qr.trigger("click");
+    expect(wrapper.emitted("change")?.[1]).toMatchObject([
+      { showQr: true, presentation: { rules: { hidden: ["note"] } } },
+    ]);
+  });
+
   const emptyResult = (): LinkedResult => ({
     configs: [],
     battles: [],
@@ -736,7 +767,6 @@ describe("DojoPresetPanel", () => {
     await wrapper.setProps({ result });
     const code = wrapper.get<HTMLInputElement>('[aria-label="阵容码"]');
     expect(code.element.disabled).toBe(false);
-    expect(code.attributes("title")).toContain("重新导入原图");
     expect(
       wrapper.find('[role="switch"][aria-label="显示阵容码"]').exists(),
     ).toBe(false);
@@ -754,7 +784,14 @@ describe("DojoPresetPanel", () => {
       project: { ...project, entries: [{ ...battle, edited: true }] },
     });
     expect(code.element.disabled).toBe(true);
-    expect(code.element.closest("li")?.textContent).toContain("暂无内容");
+    await wrapper.setProps({
+      project: {
+        ...project,
+        entries: [{ ...battle, edited: true, fingerprint: "source" }],
+      },
+    });
+    expect(code.element.disabled).toBe(false);
+
     const builds = wrapper.get<HTMLInputElement>('[aria-label="御魂配置"]');
     expect(builds.element.disabled).toBe(true);
   });

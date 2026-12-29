@@ -106,21 +106,6 @@ function finish() {
     </header>
     <div class="config-body">
       <template v-if="target.kind === 'team' && team">
-        <p
-          v-if="
-            !target.entry.edited ||
-            target.entry.fingerprint ||
-            target.entry.qrModules
-          "
-          class="code-warning"
-        >
-          {{ team.title }} ·
-          {{
-            target.entry.edited
-              ? "此组已修改，原二维码已隐藏。"
-              : "修改成员、御魂或技能后，保存时将隐藏本组的原二维码。"
-          }}
-        </p>
         <TeamEntryFields
           :draft="team"
           role="config"
@@ -258,15 +243,6 @@ summary {
 }
 details[open] summary {
   margin-bottom: 10px;
-}
-.code-warning {
-  border-radius: 6px;
-  color: var(--draft-warning);
-  background: var(--draft-warning-soft);
-  padding: 8px 12px;
-  margin: 0;
-  font-size: 13px;
-  overflow-wrap: anywhere;
 }
 @media (max-width: 700px) {
   .config-dialog {

@@ -369,10 +369,9 @@ describe("buildRegularGraph", () => {
       images,
     );
     expect(
-      changed.nodes.some(
-        (n) => n.properties.templateBinding?.kind === "teamQr",
-      ),
-    ).toBe(false);
+      changed.nodes.find((n) => n.properties.templateBinding?.kind === "teamQr")
+        ?.properties.image?.url,
+    ).toBe(qr);
     expect(
       changed.nodes.map((n) => n.properties.text?.content).join(""),
     ).not.toMatch(/满3技能|180/);

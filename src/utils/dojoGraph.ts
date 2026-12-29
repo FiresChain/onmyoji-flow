@@ -127,14 +127,10 @@ export function buildDojoGraph(
   const images = new Map<LinkedGroup, { url: string; modules?: number }>();
   for (const group of [...result.battles, ...result.configs]) {
     const entry = entries.get(group.entryId!);
-    if (!entry || entry.edited || group.alternatives) continue;
+    if (!entry) continue;
     const url = project.showQr ? qrImages?.get(entry.id) : undefined;
-    // A hidden appendix can keep its authored captions and positions without
-    // embedding its codes in the saved artwork.
-    if (
-      url ||
-      (continuous && !project.showQr && retainedCaptions?.has(entry.id))
-    )
+    // Keep authored captions for codes that are hidden or unavailable.
+    if (url || (continuous && retainedCaptions?.has(entry.id)))
       images.set(group, { url: url ?? "", modules: entry.qrModules });
   }
 

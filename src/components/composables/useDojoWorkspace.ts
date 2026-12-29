@@ -10,6 +10,7 @@ import {
 import { confirmFlowAction } from "@/utils/flowConfirm";
 import { getLogicFlowInstance, type LogicFlowScope } from "@/ts/useLogicFlow";
 import { useGlobalMessage } from "@/ts/useGlobalMessage";
+import type { EditorProblem } from "@/ts/useEditorProblems";
 import type { useFilesStore } from "@/ts/useStore";
 import type { GraphDocument, GraphNode } from "@/ts/schema";
 import {
@@ -27,7 +28,10 @@ import {
 } from "@/configs/originals";
 import { defaultPvpTheme, getPvpTheme } from "@/configs/pvpThemes";
 import { DEFAULT_TEAM_TEMPLATE_ID } from "@/configs/teamTemplates";
-import { buildRegularGraph } from "@/utils/regularWorkspaceGraph";
+import {
+  buildRegularGraph,
+  showsRegularQr,
+} from "@/utils/regularWorkspaceGraph";
 import {
   buildDojoGraph,
   hasGroupedLongConfigs,
@@ -70,7 +74,7 @@ import {
 } from "@/utils/longSectionCanvas";
 import { refreshResizedAnchors } from "@/utils/nodeGeometry";
 import { mergeDojoGraph, sameValue, type ThemeEdit } from "@/utils/dojoMerge";
-import { createDojoSources } from "@/utils/dojoSources";
+import { createDojoSources, dojoQrUrl } from "@/utils/dojoSources";
 import {
   emptyDojo,
   emptyRegular,
@@ -118,6 +122,8 @@ const graphOf = (file?: { graphRawData?: unknown }) =>
   (file?.graphRawData as GraphDocument) ?? emptyGraph();
 const sourceId = (node: GraphNode) =>
   node.properties?.meta?.dojoEntryId ?? node.properties?.meta?.teamCardId;
+const showsQr = (project: DojoProject) =>
+  project.layout === "dojo" ? project.showQr : showsRegularQr(project);
 const cleanLabel = (value: string) => value.replace(/<[^>]*>/g, "").trim();
 function ordinaryEntries(graph: GraphDocument) {
   const cards = new Map<string, string>();
@@ -253,6 +259,53 @@ export function useDojoWorkspace({
   const progress = ref("");
   const failures = ref<string[]>([]);
   const sources = createDojoSources();
+  const qrProblems = computed<EditorProblem[]>(() => {
+    const p = project.value;
+    if (!showsQr(p) || !p.entries.length) return [];
+    const graph = graphOf(current.value);
+    const images = sources.urls(p, graph, false);
+    const codes = new Map<string, string>();
+    const content = new Map<string, string>();
+    for (const node of graph.nodes) {
+      const id = sourceId(node);
+      const meta = node.properties.meta;
+      if (!id || meta?.visible === false) continue;
+      if (dojoQrUrl(node)) codes.set(id, node.id);
+      else if (
+        !meta?.dojoShared &&
+        node.type !== "dynamic-group" &&
+        !content.has(id)
+      )
+        content.set(id, node.id);
+    }
+    const problems: EditorProblem[] = [];
+    for (const entry of p.entries) {
+      const { id, title } = entry;
+      const nodeId = codes.get(id);
+      if (nodeId && (entry.edited || hasDojoAlternatives(entry))) {
+        problems.push({
+          id: `qr-edited-${id}`,
+          entryId: id,
+          nodeId,
+          severity: "warning",
+          message: `「${title}」的原二维码可能与当前阵容不同`,
+          hint: "扫码得到的是原阵容。",
+        });
+      } else if (!images.has(id) && (entry.fingerprint || entry.qrModules)) {
+        problems.push({
+          id: `qr-missing-${id}`,
+          entryId: id,
+          nodeId: content.get(id),
+          severity: "warning",
+          message: `「${title}」缺少原二维码`,
+          hint: entry.fingerprint
+            ? "重新粘贴原阵容码或二维码可以补回。"
+            : "此阵容会照常显示和导出。",
+        });
+      }
+    }
+    return problems;
+  });
   const decode = createTeamCodeBatchDecoder();
   let pending: AbortController | undefined;
   let confirmingPresentation = false;
@@ -516,7 +569,6 @@ export function useDojoWorkspace({
     file: WorkspaceFile,
     next: DojoProject,
     options: {
-      moving?: boolean;
       keepDrawing?: boolean;
       resize?: { id: string; y?: number };
       previousImages?: ReadonlyMap<string, string>;
@@ -534,10 +586,11 @@ export function useDojoWorkspace({
       }),
     );
     // Compare edits against the grouped layout when loading an older long image.
+    const previousImages = previous ? sources.urls(previous, live) : new Map();
     const previousGraph = previous
       ? projectGraph(
           previous,
-          options.previousImages ?? sources.urls(previous, live),
+          options.previousImages ?? previousImages,
           live,
           retainedCaptions,
         )
@@ -546,32 +599,8 @@ export function useDojoWorkspace({
       const area = bounds(live);
       if (area) next.origin = { x: area.left, y: Math.ceil(area.bottom + 24) };
     }
-    const images = sources.urls(next, live);
-    const needsImages = next.entries.some(
-      (e) => !e.edited && !images.has(e.id),
-    );
-    const requiresQr =
-      (next.layout !== "cover" || isRegularLongContent(next)) &&
-      next.showQr &&
-      (next.layout === "dojo" ||
-        (next.customTemplate
-          ? next.customTemplate.graph.nodes.some(
-              (n) => n.properties.templateBinding?.kind === "teamQr",
-            )
-          : !!next.theme));
-    if (
-      requiresQr &&
-      needsImages &&
-      previous?.layout === "cover" &&
-      !isRegularLongContent(previous) &&
-      (next.layout === "portrait" || isRegularLongContent(next))
-    )
-      next.showQr = false;
-    const missingQr = requiresQr && next.showQr && needsImages;
-    if (missingQr && !options.moving && !previous?.showQr)
-      throw new Error(
-        "部分原码未随画布保存，请重新导入对应的原图来恢复二维码。",
-      );
+    if (previous) sources.carry(previous, next, previousImages);
+    const images = sources.urls(next);
     // Older long sheets had a visible notice but no preface switch. Preserve
     // it as a hidden, editable preface on the first explicit layout change.
     const notice =
@@ -658,7 +687,7 @@ export function useDojoWorkspace({
     }
     if (pendingContent) placeLongContent(graph, pendingContent, next.theme);
     validateGraph(graph);
-    return { file, previous, live, next, output, graph, missingQr };
+    return { file, previous, live, next, output, graph };
   }
 
   function validateGraph(graph: GraphDocument) {
@@ -918,10 +947,8 @@ export function useDojoWorkspace({
       if (!plan) return;
       // Read the source first. It may hold the only embedded copy of a QR.
       const departure =
-        from === to
-          ? undefined
-          : prepareLayout(from, plan.source, { moving: true });
-      const arrival = prepareLayout(to, plan.destination, { moving: true });
+        from === to ? undefined : prepareLayout(from, plan.source);
+      const arrival = prepareLayout(to, plan.destination);
       if (departure) {
         if (active === from.id) history.record(departure.live);
         if (active === to.id) history.record(arrival.live);
@@ -971,11 +998,6 @@ export function useDojoWorkspace({
       }
       pasteNew.value = false;
       applyLayout(arrival, plan.moving.id, { departure });
-      if (arrival.missingQr)
-        showMessage(
-          "info",
-          "阵容已移动。缺少原码的条目暂不显示二维码，可重新粘贴原图补回。",
-        );
       focusCanvas();
     } catch (error) {
       if (
@@ -1628,6 +1650,7 @@ export function useDojoWorkspace({
     roots,
     content,
     history,
+    qrProblems,
     textOverflows: sheetEdits.overflows,
     selected,
     busy,

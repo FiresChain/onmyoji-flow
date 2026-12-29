@@ -247,9 +247,7 @@ describe("工作区阵容编辑", () => {
     expect(dialog.get('[data-slot="1"] img').attributes("src")).toContain(
       "102.png",
     );
-    expect(dialog.get('[role="status"]').text()).toContain(
-      "画布会隐藏原码二维码",
-    );
+    expect(dialog.text()).not.toContain("隐藏原码二维码");
     await apply();
     const [[saved]] = wrapper.emitted<[DojoEntry]>("apply")!;
     expect(saved.edited).toBe(true);

@@ -1217,31 +1217,46 @@ function codeGallery(
     return [{ group, label, image, isBattle: i < data.battles.length }];
   });
   if (!codes.length) return y;
-  y = chapter(
-    c,
-    t,
-    y,
-    "codes",
-    "阵容码",
-    options.longTextHeights?.codes,
-    options.longEdition !== "article" ||
-      options.longDetails?.codesTitle !== false,
+  let visibleBottom = y;
+  const available = codes.filter(({ image }) => !!image.url);
+  c.withVisibility(available.length > 0, () => {
+    y = chapter(
+      c,
+      t,
+      y,
+      "codes",
+      "阵容码",
+      options.longTextHeights?.codes,
+      options.longEdition !== "article" ||
+        options.longDetails?.codesTitle !== false,
+    );
+  });
+  const maxModules = Math.max(
+    ...(available.length ? available : codes).map(
+      ({ image }) => image.modules ?? 81,
+    ),
   );
-  const maxModules = Math.max(...codes.map(({ image }) => image.modules ?? 81));
   const columns = Math.min(
     3,
     Math.max(1, Math.floor(width / (maxModules * 3 + 28))),
   );
   const pitch = Math.floor(width / columns);
-  // Preserve the order of the guide, keeping configuration codes on their
-  // own rows. Balance a trailing set of four into two pairs.
+  // Keep the original order within each kind. Retained captions for missing
+  // codes sit in hidden rows outside the visible appendix.
   const rows: (typeof codes)[] = [];
-  for (const battle of [true, false]) {
-    const section = codes.filter((item) => item.isBattle === battle);
-    while (section.length)
-      rows.push(
-        section.splice(0, columns === 3 && section.length === 4 ? 2 : columns),
+  for (const shown of [true, false]) {
+    for (const battle of [true, false]) {
+      const section = codes.filter(
+        ({ image, isBattle }) => !!image.url === shown && isBattle === battle,
       );
+      while (section.length)
+        rows.push(
+          section.splice(
+            0,
+            columns === 3 && section.length === 4 ? 2 : columns,
+          ),
+        );
+    }
   }
   for (const row of rows) {
     const items = row.map(({ group, image, label, isBattle }) => {
@@ -1269,7 +1284,7 @@ function codeGallery(
       const { side, font, h } = items[j];
       if (image.url)
         c.qr(y + (rowSize - side) / 2, image, { center, size: side });
-      c.withVisibility(h > 0, () =>
+      c.withVisibility(!!image.url && h > 0, () =>
         c.text(
           "qrCaption",
           "阵容码标题",
@@ -1286,8 +1301,9 @@ function codeGallery(
       );
     });
     y += rowSize + labelHeight + 48;
+    if (row[0].image.url) visibleBottom = y;
   }
-  return y;
+  return visibleBottom;
 }
 
 export function createDojoLongPage(

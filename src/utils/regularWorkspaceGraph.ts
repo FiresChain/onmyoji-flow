@@ -262,6 +262,18 @@ function applyBuiltinVisibility(
   }
 }
 
+export function showsRegularQr(project: DojoProject) {
+  if (!project.showQr || project.presentation.rules?.hidden?.includes("qr"))
+    return false;
+  if (isRegularLongContent(project)) return true;
+  if (project.layout === "cover") return false;
+  return project.customTemplate
+    ? project.customTemplate.graph.nodes.some(
+        (node) => node.properties.templateBinding?.kind === "teamQr",
+      )
+    : !!project.theme;
+}
+
 export function buildRegularGraph(
   project: DojoProject,
   qrImages: ReadonlyMap<string, string>,
@@ -284,6 +296,7 @@ export function buildRegularGraph(
     ReturnType<typeof createBuiltinTeamTemplates>
   >();
   let top = 0;
+  const showQr = showsRegularQr(project);
   for (const entry of project.entries) {
     const formation = resolveTeamCodeFormation(entry.source);
     const data: TeamTemplateData = {
@@ -317,7 +330,7 @@ export function buildRegularGraph(
       teamDescription: entry.operation ?? formation.teamDescription,
       teamName: cleanTeamText(entry.title) || formation.teamName,
       teamCode: "",
-      teamQr: project.showQr ? qrImages.get(entry.id) : undefined,
+      teamQr: showQr ? qrImages.get(entry.id) : undefined,
     };
     const origins = new Map<string, string>();
     let layout = "portrait";

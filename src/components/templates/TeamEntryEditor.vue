@@ -6,7 +6,6 @@ import {
   applyTeamEntryDraft,
   createTeamEntryDraft,
   teamEntryDraftError,
-  teamEntrySourceChanged,
   teamEntryDraftChanged,
 } from "@/utils/teamEntryEdit";
 const props = defineProps<{
@@ -16,9 +15,6 @@ const props = defineProps<{
 const emit = defineEmits<{ apply: [entry: DojoEntry]; close: [] }>();
 
 const draft = ref(createTeamEntryDraft(props.entry));
-const sourceChanged = computed(() =>
-  teamEntrySourceChanged(props.entry, draft.value),
-);
 const changed = computed(() => teamEntryDraftChanged(props.entry, draft.value));
 const validation = computed(() =>
   teamEntryDraftError(props.entry, draft.value),
@@ -45,17 +41,6 @@ function apply() {
       <div class="entry-editor-footer">
         <p v-if="error || validation" class="entry-editor-error" role="alert">
           {{ error || validation }}
-        </p>
-        <p v-else role="status">
-          {{
-            entry.edited && !entry.fingerprint && !entry.qrModules
-              ? "手动创建的阵容没有游戏二维码。"
-              : entry.edited
-                ? "此阵容已修改，原码二维码已隐藏。"
-                : sourceChanged
-                  ? "应用修改后，画布会隐藏原码二维码。"
-                  : "修改阵容数据后，画布会隐藏原码二维码。"
-          }}
         </p>
         <div>
           <el-button @click="emit('close')">取消</el-button>
@@ -91,7 +76,7 @@ function apply() {
 .entry-editor-footer {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 10px;
 }
 .entry-editor-footer p {

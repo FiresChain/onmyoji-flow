@@ -718,7 +718,6 @@ export function buildDreamFlight(
     }
     const qr =
       project.showQr &&
-      !entry.edited &&
       !project.presentation.rules?.hidden?.includes("qr") &&
       images.get(entry.id);
     if (!qr && !speed && !masterText && !badges.length && !description)

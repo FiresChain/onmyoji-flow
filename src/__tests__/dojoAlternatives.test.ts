@@ -83,7 +83,7 @@ function config(id: string, suit: number, bound = false) {
   return applyTeamEntryDraft(entry, draft);
 }
 
-it("重开后保留合法候选与分组，编辑候选或技能会使原码失效", () => {
+it("重开后保留合法候选与分组，编辑候选或技能会标记原码有差异", () => {
   const entry = battle("battle");
   delete entry.edited;
   const draft = createTeamEntryDraft(entry);
@@ -163,8 +163,9 @@ it("旧版长图和分页展示同手的多套配装与阴阳师候选，保留�
       (node) => node.properties.meta?.dojoEntryId === lineup.id,
     );
     expect(
-      own.some((node) => node.properties.templateBinding?.kind === "teamQr"),
-    ).toBe(false);
+      own.find((node) => node.properties.templateBinding?.kind === "teamQr")
+        ?.properties.image?.url,
+    ).toBe("data:image/png;base64,qr");
     if (dojoLayout === "long") {
       const table = graph.nodes.find(
         (node) => node.properties.text?.content === "御魂配置",

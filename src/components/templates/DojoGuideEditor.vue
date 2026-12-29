@@ -43,7 +43,6 @@ import {
   newDojoEntry,
   teamEntryDraftChanged,
   teamEntryDraftError,
-  teamEntrySourceChanged,
 } from "@/utils/teamEntryEdit";
 import { hasLinkedBuild } from "@/utils/linkedTeams";
 
@@ -492,15 +491,6 @@ const changed = computed(
     rows.length !== props.project.entries.length ||
     text.changed.value,
 );
-const hiddenQr = computed(
-  () =>
-    rows.filter(
-      (row) =>
-        !row.entry.edited &&
-        row.changed.value &&
-        teamEntrySourceChanged(row.entry, row.draft),
-    ).length,
-);
 function select(row: Row) {
   if (row.entry.role === "battle") showGroup("team:" + row.group);
   else showConfig(codeConfigs.value.find((c) => c.row === row)?.key ?? "");
@@ -786,9 +776,6 @@ const canSave = computed(
       >
         {{ validation || error }}
       </p>
-      <p v-else-if="hiddenQr" role="status" class="qr-info">
-        保存后将隐藏 {{ hiddenQr }} 个已修改阵容的原码二维码。
-      </p>
       <div class="footer-actions">
         <button
           v-if="inputDraft || text.hasEntries.value"
@@ -845,11 +832,6 @@ const canSave = computed(
 }
 .content-heading button {
   flex: none;
-}
-.qr-info {
-  color: var(--draft-muted);
-  font-size: 13px;
-  margin: 0;
 }
 .draft-source {
   color: var(--draft-muted);

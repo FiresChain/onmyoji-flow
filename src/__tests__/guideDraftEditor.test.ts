@@ -836,9 +836,10 @@ it("从配置码打开时定位对应筛选和成员，仍可切换整份攻略�
     expect(
       panel.querySelector(".build-card[aria-pressed=true]")?.textContent,
     ).toContain("#302");
-    expect(panel.querySelector(".code-warning")).toBeNull();
     await editCard("#302");
-    expect(panel.querySelector(".code-warning")?.textContent).toContain("次套");
+    expect(panel.querySelector(".config-dialog h3")?.textContent).toBe(
+      "编辑御魂配置",
+    );
     await click("关闭配置编辑");
     expect(panel.querySelector(".build-position")?.textContent?.trim()).toBe(
       "2",

@@ -883,6 +883,12 @@ it("重开无二维码封面后可移入竖版，补原图会直接显示二维�
     showQr: true,
   });
   expect(visibleQr()).toBe(false);
+  expect(flow.qrProblems.value).toEqual([
+    expect.objectContaining({
+      entryId,
+      message: expect.stringContaining("缺少原二维码"),
+    }),
+  ]);
   const restore = flow.pasteInputs(target, undefined, [clipboardCode]);
   await vi.waitFor(() => expect(choices.prompt.value?.missing).toBe(1));
   choices.answer("restore");
@@ -892,7 +898,7 @@ it("重开无二维码封面后可移入竖版，补原图会直接显示二维�
   expect(decode).toHaveBeenCalledOnce();
 });
 
-it("修改阵容数据后只隐藏该条的原码，重开后再导入原码仍按最初的数据解码", async () => {
+it("修改阵容后仍保留原码并警告，重开后再导入原码仍按最初的数据解码", async () => {
   const id = store.activeFileId;
   await flow.importSources(id, undefined, ["#TA#first", "#TA#second"]);
   const [a, b] = flow.project.value.entries;
@@ -902,14 +908,25 @@ it("修改阵容数据后只隐藏该条的原码，重开后再导入原码仍�
         n.properties.meta?.teamCardId === id &&
         n.properties.templateBinding?.kind === "teamQr",
     )?.properties.image?.url;
-  expect(qr(a.id)).toBeTruthy();
+  const original = qr(a.id);
+  expect(original).toBeTruthy();
   flow.saveEntry({ ...a, title: "编辑标题" });
   expect(qr(a.id)).toBeTruthy();
   const source = JSON.parse(JSON.stringify(a.source));
   source.formation.teamDescription = "先标记对方一速";
   flow.saveEntry({ ...a, source, edited: true });
-  expect(qr(a.id)).toBeFalsy();
+  expect(qr(a.id)).toBe(original);
   expect(qr(b.id)).toBeTruthy();
+  expect(flow.qrProblems.value).toEqual([
+    expect.objectContaining({
+      entryId: a.id,
+      message: expect.stringContaining("可能与当前阵容不同"),
+    }),
+  ]);
+  flow.configure({ showQr: false });
+  expect(flow.qrProblems.value).toHaveLength(0);
+  flow.configure({ showQr: true });
+  expect(qr(a.id)).toBe(original);
   expect(JSON.stringify(graph)).toContain("先标记对方一速");
   const payload = JSON.parse(
     JSON.stringify({
@@ -925,7 +942,7 @@ it("修改阵容数据后只隐藏该条的原码，重开后再导入原码仍�
   expect(decode).toHaveBeenCalledTimes(3);
   expect(flow.project.value.entries).toHaveLength(3);
   expect(flow.project.value.entries[2].source).not.toEqual(source);
-  expect(qr(a.id)).toBeFalsy();
+  expect(qr(a.id)).toBe(original);
 });
 
 it("旧斗技画布迁入通用攻略，重开后可同步、追加阵容码并保留手动图层", async () => {
@@ -1023,7 +1040,7 @@ it("旧斗技画布迁入通用攻略，重开后可同步、追加阵容码并�
   expect(flow.summary.value?.battles).toHaveLength(2);
 });
 
-it("道馆整份编辑只提交一次，配装失败或旧草稿都不覆盖画布，原码单独失效", async () => {
+it("道馆整份编辑只提交一次，配装失败或旧草稿都不覆盖画布，编辑后仍保留原码", async () => {
   const id = store.activeFileId;
   await flow.switchMode(id);
   await flow.importSources(id, "battle", ["#TA#first", "#TA#second"]);
@@ -1075,10 +1092,13 @@ it("道馆整份编辑只提交一次，配装失败或旧草稿都不覆盖画�
   expect(editors.error.value).toBe("");
   expect(editors.selection.value).toBeUndefined();
   expect(flow.summary.value?.matched).toBe(2);
-  expect(qr(a.id)).toBeFalsy();
+  expect(qr(a.id)).toBeTruthy();
   expect(qr(b.id)).toBeTruthy();
   expect(flow.project.value.entries[1].source).toBe(b.source);
   expect(flow.project.value.entries[2].edited).toBe(true);
+  expect(
+    flow.qrProblems.value.map(({ entryId, message }) => [entryId, message]),
+  ).toEqual([[a.id, expect.stringContaining("可能与当前阵容不同")]]);
   expect(() => flow.saveDojo(previous, previous)).toThrow("已变更");
   expect(flow.project.value.title).toBe("突破速查");
   expect(decode).toHaveBeenCalledTimes(2);

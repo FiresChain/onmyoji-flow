@@ -58,9 +58,6 @@ function selectTheme(id: string) {
 const configGroupCount = computed(
   () => configBlocks(withGuideOrder(props.project)).length,
 );
-const editedCount = computed(
-  () => props.project.entries.filter((e) => e.edited).length,
-);
 const legacyCover = computed(
   () =>
     props.project.layout === "cover" && !isRegularLongContent(props.project),
@@ -335,8 +332,6 @@ const displayModes: [LongDisplayMode, string][] = [
 ];
 const detailsId = "dojo-section-" + getCurrentInstance()?.uid;
 const expanded = ref<Section>();
-const qrHint =
-  "开启时二维码图片会随画布保存。隐藏后重开需重新导入原图才能恢复。";
 
 const sectionHasContent = computed<Record<Section, boolean>>(() => {
   const result = props.result;
@@ -357,9 +352,7 @@ const sectionHasContent = computed<Record<Section, boolean>>(() => {
     );
   const anyContent =
     lineups || !!configs.length || skills || !!result?.unresolved?.length;
-  const eligibleEntries = new Set(
-    importedEntries.value.filter(({ edited }) => !edited).map(({ id }) => id),
-  );
+  const eligibleEntries = new Set(importedEntries.value.map(({ id }) => id));
   return {
     cover: anyContent,
     description: anyContent,
@@ -369,8 +362,7 @@ const sectionHasContent = computed<Record<Section, boolean>>(() => {
     builds,
     skills,
     codes: [...battles, ...configs].some(
-      ({ entryId, alternatives }) =>
-        entryId && eligibleEntries.has(entryId) && !alternatives,
+      ({ entryId }) => entryId && eligibleEntries.has(entryId),
     ),
     footer: anyContent,
   };
@@ -511,13 +503,7 @@ async function toggleSection(section: Section, event: Event) {
 }
 
 function available(key: string) {
-  if (
-    basic.value ||
-    (key === "showQr" &&
-      editedCount.value &&
-      editedCount.value === props.project.entries.length)
-  )
-    return false;
+  if (basic.value) return false;
   if (custom.value)
     return (
       key === "showQr" &&
@@ -548,6 +534,28 @@ function showSwitch(region: DisplayRegion, key: (typeof switches)[number][0]) {
     (region === "notes" && key === "showSpeed") ||
     (region === "end" && key === "showQr")
   );
+}
+// A custom template may have hidden the QR in its display rules. Let the
+// explicit switch reflect and override that preference without changing the template.
+const qrHiddenByRule = computed(
+  () => !dojo.value && props.project.presentation.rules?.hidden?.includes("qr"),
+);
+function updateSwitch(key: (typeof switches)[number][0], value: boolean) {
+  if (key !== "showQr" || !value || !qrHiddenByRule.value) {
+    emit("change", { [key]: value });
+    return;
+  }
+  const { presentation } = props.project;
+  emit("change", {
+    showQr: true,
+    presentation: {
+      ...presentation,
+      rules: normalizeGuideRules({
+        ...presentation.rules,
+        hidden: presentation.rules?.hidden?.filter((field) => field !== "qr"),
+      }),
+    },
+  });
 }
 function updateCodeDescription(visible: boolean) {
   const presentation = props.project.presentation;
@@ -748,7 +756,6 @@ function update(
                     :disabled="
                       disabled || (!!result && !sectionHasContent[section])
                     "
-                    :title="section === 'codes' ? qrHint : undefined"
                     @change="toggleSection(section, $event)"
                   />
                   <button
@@ -931,9 +938,6 @@ function update(
             </ul>
           </div>
         </div>
-        <div v-if="editedCount" class="dojo-summary">
-          {{ editedCount }} 份手动创建或已修改的阵容不显示二维码。
-        </div>
         <div
           v-for="region in longGuide ? [] : displayRegions"
           :key="region.key"
@@ -966,19 +970,27 @@ function update(
                 )"
                 :key="key"
                 class="preset-row"
-                :title="key === 'showQr' ? qrHint : undefined"
               >
                 <span>{{ label }}</span>
                 <el-switch
                   :aria-label="label"
                   :disabled="disabled || !available(key)"
-                  :model-value="available(key) && project[key]"
-                  @change="emit('change', { [key]: $event })"
+                  :model-value="
+                    available(key) &&
+                    project[key] &&
+                    !(key === 'showQr' && qrHiddenByRule)
+                  "
+                  @change="updateSwitch(key, $event === true)"
                   size="small"
                 />
               </div>
               <label
-                v-if="part === 'end' && project.showQr && available('showQr')"
+                v-if="
+                  part === 'end' &&
+                  project.showQr &&
+                  !qrHiddenByRule &&
+                  available('showQr')
+                "
                 class="preset-row"
                 >阵容码位置
                 <select

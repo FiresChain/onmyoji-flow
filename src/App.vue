@@ -257,6 +257,10 @@ function appendGuide(draft: GuideDraft, original?: string) {
   closePanels();
 }
 
+const problems = computed(() => [
+  ...workspace.qrProblems.value,
+  ...feedback.problems.value,
+]);
 function locateProblem(issue: EditorProblem) {
   if (issue.action === "backup") {
     filesStore.exportSavedWorkspace();
@@ -775,7 +779,7 @@ watch(
             :history-controls="workspace.history.controls"
             :text-overflows="workspace.textOverflows.value"
             :problem-scope="workspace.current.value"
-            :problems="feedback.problems.value"
+            :problems="problems"
             :problem-status="problemStatus"
             @open-problems="(drawer || floatingProperties) && closePanels()"
             @locate-problem="locateProblem"
