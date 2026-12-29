@@ -24,6 +24,8 @@ export function dojoQrUrl(node: GraphNode) {
     return url;
 }
 
+// The in-memory cache belongs to one store. Imported JSON never consults a
+// previous workspace's cache, even when a file reuses the same entry IDs.
 export function createDojoSources() {
   const images = shallowReactive(
     new WeakMap<object, { fingerprint?: string; url: string }>(),
@@ -36,43 +38,21 @@ export function createDojoSources() {
     images.set(toRaw(entry.source), { fingerprint: entry.fingerprint, url });
   }
   async function lookup(entries: DojoEntry[], code: string) {
-    if (!entries.length) return;
+    if (!entries.length) return [];
     const fingerprint = await digest(code);
-    return entries.find(
-      (entry) => !entry.edited && entry.fingerprint === fingerprint,
-    );
+    return entries.filter((entry) => entry.fingerprint === fingerprint);
   }
-  async function append(
-    current: DojoEntry[],
-    inputs: DojoInput[],
-    restoreExisting = false,
-  ) {
+  async function append(current: DojoEntry[], inputs: DojoInput[]) {
     const entries = [...current];
-    let restored = 0;
-    let first: string | undefined;
     for (const input of inputs) {
       const code = input.code.trim();
       const fingerprint = await digest(code);
-      // A regular canvas may use several cards based on the same code.
-      // A hidden QR reattached after reloading must not create an extra card.
-      const stored = current.filter(
-        (e) => !e.edited && e.fingerprint === fingerprint,
-      );
-      if (stored.length && restoreExisting) {
-        const url = image(stored[0]) ?? (await createTeamCodeQr(code)).url;
-        for (const row of stored) remember(row, url);
-        first ??= stored[0].id;
-        restored++;
-        continue;
-      }
       const { url, modules } = await createTeamCodeQr(code);
       const entry = { ...dojoEntry(input), fingerprint, qrModules: modules };
       entries.push(entry);
-      first ??= entry.id;
       remember(entry, url);
-      for (const row of stored) remember(row, url);
     }
-    return { entries, restored, first };
+    return { entries };
   }
   function urls(project: DojoProject, graph?: GraphDocument, cache = true) {
     const output = new Map<string, string>();
@@ -112,12 +92,51 @@ export function createDojoSources() {
       // Edits can replace the projection while retaining the same original code.
       if (
         url &&
-        entry.fingerprint &&
-        entry.fingerprint === prior?.fingerprint &&
+        prior &&
+        (entry.fingerprint || entry.qrModules) &&
+        entry.fingerprint === prior.fingerprint &&
         !image(entry)
       )
         remember(entry, url);
     }
   }
-  return { append, urls, lookup, carry };
+  // Visible QR images already travel with their canvas nodes. Only write
+  // detached PNGs, scoped to the exact entry and original-code fingerprint.
+  function hiddenImages(project: DojoProject, graph: GraphDocument) {
+    const saved: Record<string, string> = {};
+    const drawn = new Set<string>();
+    for (const node of graph.nodes) {
+      const meta = node.properties?.meta;
+      const id = meta?.dojoEntryId ?? meta?.teamCardId;
+      if (id && dojoQrUrl(node)) drawn.add(id);
+    }
+    for (const entry of project.entries) {
+      if (drawn.has(entry.id)) continue;
+      const url = image(entry);
+      if (url) saved[`${entry.id}:${entry.fingerprint ?? ""}`] = url;
+    }
+    return Object.keys(saved).length ? saved : undefined;
+  }
+
+  function restoreHidden(
+    project: DojoProject,
+    saved: unknown,
+    graph: GraphDocument,
+  ) {
+    if (!saved || typeof saved !== "object" || Array.isArray(saved)) return;
+    const drawn = urls(project, graph);
+    for (const entry of project.entries) {
+      if (drawn.has(entry.id) || (!entry.fingerprint && !entry.qrModules))
+        continue;
+      const key = `${entry.id}:${entry.fingerprint ?? ""}`;
+      const url = (saved as Record<string, unknown>)[key];
+      if (
+        typeof url === "string" &&
+        /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(url)
+      )
+        remember(entry, url);
+    }
+  }
+
+  return { append, urls, lookup, carry, hiddenImages, restoreHidden };
 }

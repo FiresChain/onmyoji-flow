@@ -74,7 +74,7 @@ import {
 } from "@/utils/longSectionCanvas";
 import { refreshResizedAnchors } from "@/utils/nodeGeometry";
 import { mergeDojoGraph, sameValue, type ThemeEdit } from "@/utils/dojoMerge";
-import { createDojoSources, dojoQrUrl } from "@/utils/dojoSources";
+import { dojoQrUrl } from "@/utils/dojoSources";
 import {
   emptyDojo,
   emptyRegular,
@@ -93,8 +93,8 @@ import {
 } from "@/utils/guideOrder";
 import { planTeamTransfer } from "@/utils/teamTransfer";
 import type {
-  DojoInput,
   DojoEntry,
+  DojoInput,
   DojoProject,
   TeamTransfer,
 } from "@/types/dojo";
@@ -225,9 +225,8 @@ type Candidate = {
   filename: string;
   code: string;
   original?: File;
-  existing?: DojoEntry;
+  existing: DojoEntry[];
   duplicate: boolean;
-  missing: boolean;
 };
 
 type WorkspaceOptions = {
@@ -258,7 +257,7 @@ export function useDojoWorkspace({
   const busy = ref(false);
   const progress = ref("");
   const failures = ref<string[]>([]);
-  const sources = createDojoSources();
+  const sources = store.teamSources;
   const qrProblems = computed<EditorProblem[]>(() => {
     const p = project.value;
     if (!showsQr(p) || !p.entries.length) return [];
@@ -298,9 +297,7 @@ export function useDojoWorkspace({
           nodeId: content.get(id),
           severity: "warning",
           message: `「${title}」缺少原二维码`,
-          hint: entry.fingerprint
-            ? "重新粘贴原阵容码或二维码可以补回。"
-            : "此阵容会照常显示和导出。",
+          hint: "此阵容会照常显示和导出。",
         });
       }
     }
@@ -571,7 +568,6 @@ export function useDojoWorkspace({
     options: {
       keepDrawing?: boolean;
       resize?: { id: string; y?: number };
-      previousImages?: ReadonlyMap<string, string>;
       themeEdits?: Set<ThemeEdit>;
       removedLayers?: string[];
       regularContent?: ReadonlySet<ContentKind>;
@@ -588,12 +584,7 @@ export function useDojoWorkspace({
     // Compare edits against the grouped layout when loading an older long image.
     const previousImages = previous ? sources.urls(previous, live) : new Map();
     const previousGraph = previous
-      ? projectGraph(
-          previous,
-          options.previousImages ?? previousImages,
-          live,
-          retainedCaptions,
-        )
+      ? projectGraph(previous, previousImages, live, retainedCaptions)
       : emptyGraph();
     if (!hasProjectContent(previous) && !next.origin) {
       const area = bounds(live);
@@ -1387,37 +1378,12 @@ export function useDojoWorkspace({
     else configure(settings);
     if (!fromPreset) showTree();
   }
-  async function intake(
-    inputs: DojoInput[],
-    signal: AbortSignal,
-    restore: boolean,
-  ) {
+  async function intake(inputs: DojoInput[], signal: AbortSignal) {
     const file = current.value;
     const prior = project.value;
-    // A transferred entry may have no embedded QR after a reload. Compare
-    // against what was available before reattaching it, not the updated cache.
-    const previousImages = sources.urls(prior, graphOf(file));
-    const { entries, restored, first } = await sources.append(
-      prior.entries,
-      inputs,
-      restore,
-    );
+    const { entries } = await sources.append(prior.entries, inputs);
     if (signal.aborted || current.value !== file || project.value !== prior)
       return false;
-    const refreshImages =
-      prior.showQr &&
-      (prior.layout !== "cover" || isRegularLongContent(prior)) &&
-      prior.entries.some((e) => !e.edited && !previousImages.has(e.id));
-    if (restored && restored === inputs.length) {
-      if (refreshImages && file)
-        applyLayout(
-          prepareLayout(file, { ...prior, entries }, { previousImages }),
-          first,
-        );
-      else if (first) locate(first);
-      showMessage("info", "原码已恢复，没有重复添加阵容");
-      return true;
-    }
     const fresh = entries.slice(prior.entries.length);
     const focus =
       (prior.layout === "dojo"
@@ -1425,16 +1391,12 @@ export function useDojoWorkspace({
         : undefined
       )?.id ?? fresh[0]?.id;
     if (!file) return false;
-    applyLayout(
-      prepareLayout(file, { ...prior, entries }, { previousImages }),
-      focus,
-    );
+    applyLayout(prepareLayout(file, { ...prior, entries }), focus);
     focusCanvas();
     if (inputs.length > 1 || failures.value.length)
       showMessage(
         "success",
         `已添加 ${fresh.length} 张阵容码` +
-          (restored ? `，恢复 ${restored} 张原码` : "") +
           (failures.value.length ? `，${failures.value.length} 张未导入` : ""),
       );
     return true;
@@ -1473,9 +1435,6 @@ export function useDojoWorkspace({
     };
     const seen = new Set<string>();
     try {
-      const attached = newCanvas
-        ? new Map<string, string>()
-        : sources.urls(initialProject, graphOf(start));
       // Inspect all codes locally before asking once for the whole batch.
       for (const [i, input] of inputs.entries()) {
         if (!isCurrent()) return;
@@ -1507,17 +1466,14 @@ export function useDojoWorkspace({
           )
             throw new Error("请使用游戏中的 #TA# 阵容码或对应的二维码");
           const existing = newCanvas
-            ? undefined
+            ? []
             : await sources.lookup(initialProject.entries, code);
-          const missing =
-            !!existing && !attached.has(existing.id) && !seen.has(code);
           candidates.push({
             code,
             filename,
             original,
             existing,
-            duplicate: !!existing || seen.has(code),
-            missing,
+            duplicate: !!existing.length || seen.has(code),
           });
           seen.add(code);
         } catch (error) {
@@ -1534,30 +1490,28 @@ export function useDojoWorkspace({
               count: candidates.length,
               duplicates,
               hasImage: candidates.every((c) => !!c.original),
-              title: candidates[0].existing?.title,
-              missing: candidates.filter((c) => c.missing).length,
+              title: candidates[0].existing[0]?.title,
             },
             clipboard,
             signal,
           )
         : "image";
       if (action === "cancel" || !isCurrent()) return;
-      const restore = action === "skip" || action === "restore";
-      const chosen = candidates.filter(
-        (c) => !restore || !c.duplicate || c.missing,
-      );
       const cache = new Map<string, Record<string, unknown>>();
       let corrected = 0;
-      for (const [i, item] of chosen.entries()) {
+      for (const [i, item] of candidates.entries()) {
         if (!isCurrent()) return;
         const { filename, code, original, existing } = item;
         if (action === "image" && original) {
           pictures.push(original);
           continue;
         }
-        progress.value = `正在导入 ${i + 1} / ${chosen.length}`;
+        progress.value = `正在导入 ${i + 1} / ${candidates.length}`;
         try {
-          const cached = existing?.source ?? cache.get(code);
+          const cached =
+            existing.find(
+              (entry) => !entry.edited && !hasDojoAlternatives(entry),
+            )?.source ?? cache.get(code);
           const source =
             cached ??
             (await decode(code, {
@@ -1618,11 +1572,10 @@ export function useDojoWorkspace({
         store.updateTab(destination);
         focusCanvas();
       } else if (loaded.length) {
-        if (!(await intake(loaded, signal, restore))) return;
+        if (!(await intake(loaded, signal))) return;
         if (corrected)
           showMessage("info", `${corrected} 张码没有开启配装，已放入翻牌码`);
-      } else if (action === "skip" && !chosen.length)
-        showMessage("info", `已跳过 ${duplicates} 个重复阵容码`);
+      }
       if (
         images.length &&
         store.activeFileId === destination &&

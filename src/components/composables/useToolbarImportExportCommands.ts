@@ -58,6 +58,7 @@ interface ToolbarFilesStoreLike {
   addGraphTab?: (graph: object, name: string) => string;
   updateTab: (id?: string) => void;
   exportData: () => void;
+  workspaceDocument: () => RootDocument;
   prepareImport: (data: unknown) => () => void;
   fileList: ToolbarFileItem[];
   activeFileId: string;
@@ -478,17 +479,11 @@ export function useToolbarImportExportCommands(
 
     setTimeout(() => {
       try {
-        const activeName =
-          filesStore.fileList.find(
-            (file) => file.id === filesStore.activeFileId,
-          )?.name || "";
-        const dataObj = {
-          schemaVersion: 1,
-          fileList: filesStore.fileList,
-          activeFileId: filesStore.activeFileId,
-          activeFile: activeName,
-        };
-        state.previewDataContent = JSON.stringify(dataObj, null, 2);
+        state.previewDataContent = JSON.stringify(
+          filesStore.workspaceDocument(),
+          null,
+          2,
+        );
         state.showDataPreviewDialog = true;
       } catch (error) {
         console.error("生成预览数据失败:", error);

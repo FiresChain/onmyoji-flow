@@ -316,7 +316,7 @@ describe("buildDojoGraph", () => {
     const edited = applyTeamEntryDraft(battle, draft);
     expect(edited.source).toBe(battle.source);
     expect(edited.edited).toBeUndefined();
-    expect(await cache.lookup([edited], code)).toBe(edited);
+    expect(await cache.lookup([edited], code)).toEqual([edited]);
     expect(
       cache
         .urls({ ...project, entries: [edited] }, { nodes: [], edges: [] })
@@ -372,7 +372,7 @@ describe("buildDojoGraph", () => {
     });
   });
 
-  it("相同原码可用于不同的翻牌策略，隐藏码重开后补回原图不会新增或覆盖策略", async () => {
+  it("同码多套策略重开后按条目显示各自原码", async () => {
     const code = "#TA#battle-dojo";
     const input = {
       ...first,
@@ -401,15 +401,16 @@ describe("buildDojoGraph", () => {
     });
     const reloaded = createDojoSources();
     expect(reloaded.urls(restored, graph).size).toBe(0);
-    expect(await reloaded.lookup(restored.entries, code)).toEqual(entries[1]);
-    expect(
-      await reloaded.lookup(restored.entries, "#TA#different"),
-    ).toBeUndefined();
-    const attached = await reloaded.append(restored.entries, [input], true);
-    expect(attached.entries).toEqual(entries);
-    expect(attached.restored).toBe(1);
+    expect(await reloaded.lookup(restored.entries, code)).toEqual(
+      entries.slice(1),
+    );
+    expect(await reloaded.lookup(restored.entries, "#TA#different")).toEqual(
+      [],
+    );
+    const hidden = cache.hiddenImages({ ...project, entries }, graph);
+    reloaded.restoreHidden(restored, JSON.parse(JSON.stringify(hidden)), graph);
     const urls = reloaded.urls(restored, graph);
-    expect(urls.size).toBe(2);
+    expect(urls.size).toBe(3);
     expect(urls.get(entries[1].id)).toBe(urls.get(entries[2].id));
     const visible = buildDojoGraph({ ...restored, showQr: true }, urls).graph;
     expect(createDojoSources().urls(restored, visible)).toEqual(urls);

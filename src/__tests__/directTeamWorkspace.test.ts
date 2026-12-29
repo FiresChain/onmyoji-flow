@@ -174,6 +174,7 @@ beforeEach(async () => {
 });
 afterEach(() => {
   dispose();
+  store.$dispose();
   destroyLogicFlowInstance(scope);
   vi.unstubAllGlobals();
 });
@@ -564,11 +565,12 @@ it("先在本地决定是否只贴图片，记住首次偏好后不再扫描图�
   expect(store.getTab()?.isDefaultName).toBe(true);
   expect(useTeamPasteChoices().settings.mode).toBe("image");
 });
-it("同画布重复粘贴允许取消、仅贴原图或再次生成，重复偏好独立且不误用到纯文字", async () => {
+it("同画布重复导入每次询问，取消不改原稿，新增时只追加一队", async () => {
   const id = store.activeFileId;
   scan.mockResolvedValue(clipboardCode);
   await flow.pasteInputs(id, undefined, [clipboardCode]);
   const first = graph;
+  const original = flow.project.value.entries[0];
   const paste = flow.pasteInputs(id, undefined, [clipboardImage]);
   await vi.waitFor(() =>
     expect(choices.prompt.value).toMatchObject({
@@ -577,31 +579,25 @@ it("同画布重复粘贴允许取消、仅贴原图或再次生成，重复偏�
       duplicates: 1,
     }),
   );
-  choices.answer("cancel", true);
+  choices.answer("cancel");
   await paste;
   expect(graph).toBe(first);
-  expect(choices.settings.repeat).toBe("ask");
-  const image = flow.pasteInputs(id, undefined, [clipboardImage]);
-  await vi.waitFor(() => expect(choices.prompt.value).toBeDefined());
-  choices.answer("image", true);
-  await image;
-  await flow.pasteInputs(id, undefined, [clipboardImage]);
-  expect(attach).toHaveBeenCalledTimes(2);
-  expect(choices.settings.mode).toBe("auto");
   const text = flow.pasteInputs(id, undefined, [clipboardCode]);
-  await vi.waitFor(() => expect(choices.prompt.value?.hasImage).toBe(false));
-  choices.answer("convert", true);
+  await vi.waitFor(() => expect(choices.prompt.value?.duplicates).toBe(1));
+  choices.answer("convert");
   await text;
-  expect(choices.settings.repeat).toBe("convert");
   expect(flow.project.value.entries).toHaveLength(2);
+  expect(flow.project.value.entries[0]).toEqual(original);
+  expect(flow.project.value.entries[1].id).not.toBe(original.id);
   expect(decode).toHaveBeenCalledOnce();
 });
-it("批次内和已有的重复码一次确认，默认跳过时仅解码新码", async () => {
+it("批次内和已有的重复码只确认一次，取消整批或按顺序全部新增", async () => {
   const id = store.activeFileId;
   await flow.switchMode(id);
   await flow.pasteInputs(id, undefined, [clipboardCode]);
   const next = clipboardCode + "AAAA";
-  const load = flow.importSources(id, undefined, [clipboardCode, next, next]);
+  const batch = [clipboardCode, next, next];
+  const load = flow.importSources(id, undefined, batch);
   await vi.waitFor(() =>
     expect(choices.prompt.value).toMatchObject({
       batch: true,
@@ -609,16 +605,20 @@ it("批次内和已有的重复码一次确认，默认跳过时仅解码新码"
       duplicates: 2,
     }),
   );
-  expect(decode).toHaveBeenCalledOnce();
-  choices.answer("skip");
+  choices.answer("cancel");
   await load;
-  expect(decode).toHaveBeenCalledTimes(2);
-  expect(flow.project.value.entries).toHaveLength(2);
-  const all = flow.importSources(id, undefined, [next, next]);
+  expect(decode).toHaveBeenCalledOnce();
+  expect(flow.project.value.entries).toHaveLength(1);
+  const all = flow.importSources(id, undefined, batch);
   await vi.waitFor(() => expect(choices.prompt.value?.duplicates).toBe(2));
   choices.answer("convert");
   await all;
-  expect(flow.project.value.entries).toHaveLength(4);
+  const entries = flow.project.value.entries;
+  expect(entries).toHaveLength(4);
+  expect(new Set(entries.map((e) => e.id)).size).toBe(4);
+  expect(entries[1].fingerprint).toBe(entries[0].fingerprint);
+  expect(entries[2].fingerprint).not.toBe(entries[0].fingerprint);
+  expect(entries[3].fingerprint).toBe(entries[2].fingerprint);
   expect(decode).toHaveBeenCalledTimes(2);
 });
 it("跨画布不判重，切走会取消正在等待选择的导入", async () => {
@@ -637,31 +637,58 @@ it("跨画布不判重，切走会取消正在等待选择的导入", async () =
   expect(flow.project.value.entries).toHaveLength(1);
   expect(choices.prompt.value).toBeUndefined();
 });
-it("隐藏二维码重开后可以只恢复原码，不复制队伍", async () => {
+async function reopenLocalWorkspace() {
   const id = store.activeFileId;
-  flow.configure({ showQr: false });
+  vi.useFakeTimers();
+  try {
+    store.updateTab();
+    vi.advanceTimersByTime(1100);
+  } finally {
+    vi.useRealTimers();
+  }
+  expect(store.saveWarning).toBe("");
+  await store.initializeWithPrompt();
+  expect(store.activeFileId).toBe(id);
+  graph = JSON.parse(JSON.stringify(store.getTab()?.graphRawData));
+}
+
+it("隐藏二维码的 JSON 重开仍可显示，旧稿缺码时重复新增不会回填原队", async () => {
+  const id = store.activeFileId;
+  flow.configure({ theme: dreamFlightId, showQr: false });
   await flow.pasteInputs(id, undefined, [clipboardCode]);
-  const doc = JSON.parse(
-    JSON.stringify({
-      fileList: store.fileList,
-      schemaVersion: "1.0.0",
-      activeFileId: id,
-    }),
-  );
-  store.importData(doc);
-  const restore = flow.pasteInputs(id, undefined, [clipboardCode]);
-  await vi.waitFor(() => expect(choices.prompt.value?.missing).toBe(1));
-  choices.answer("restore");
-  await restore;
+  const entry = flow.project.value.entries[0];
+  const payload = JSON.stringify(store.workspaceDocument());
+  expect(payload).not.toContain(clipboardCode);
+  const doc = JSON.parse(payload);
+  const file = doc.fileList[0];
+  const url = file.qrImages[`${entry.id}:${entry.fingerprint}`];
+  expect(url).toMatch(/^data:image\/png;base64,/);
+  expect(JSON.stringify(file.graphRawData)).not.toContain(url);
+  expect(store.importData(doc)).toBe(true);
+  expect(flow.project.value.showQr).toBe(false);
+  expect(flow.qrProblems.value).toHaveLength(0);
   flow.configure({ showQr: true });
-  expect(flow.project.value.entries).toHaveLength(1);
-  expect(
-    graph.nodes.some(
-      (n) =>
-        n.properties.templateBinding?.kind === "teamQr" &&
-        n.properties.image?.url,
-    ),
-  ).toBe(true);
+  expect(graph.nodes.some((n) => n.properties.image?.url === url)).toBe(true);
+  expect(store.workspaceDocument().fileList[0].qrImages).toBeUndefined();
+  delete file.qrImages;
+  expect(store.importData(doc)).toBe(true);
+  graph = file.graphRawData;
+  flow.configure({ showQr: true });
+  expect(flow.qrProblems.value).toMatchObject([{ entryId: entry.id }]);
+  const again = flow.pasteInputs(id, undefined, [clipboardCode]);
+  await vi.waitFor(() => expect(choices.prompt.value?.duplicates).toBe(1));
+  choices.answer("convert");
+  await again;
+  expect(flow.project.value.entries).toHaveLength(2);
+  expect(flow.qrProblems.value).toMatchObject([{ entryId: entry.id }]);
+  const codes = graph.nodes.filter(
+    (n) =>
+      n.properties.templateBinding?.kind === "teamQr" &&
+      n.properties.image?.url,
+  );
+  expect(codes.map((n) => n.properties.meta?.teamCardId)).toEqual([
+    flow.project.value.entries[1].id,
+  ]);
   expect(decode).toHaveBeenCalledOnce();
 });
 
@@ -852,7 +879,7 @@ it("配置码拖到翻牌码再拖回时即时更新道馆匹配", async () => {
   expect(decode).toHaveBeenCalledTimes(2);
 });
 
-it("重开无二维码封面后可移入竖版，补原图会直接显示二维码并保持目标预设", async () => {
+it("重开无码封面 JSON 后跨画布移至竖版仍能显示原码", async () => {
   const target = store.activeFileId;
   flow.configure({ layout: "portrait", theme: "builtin-sakura", showQr: true });
   flow.create(false);
@@ -860,14 +887,9 @@ it("重开无二维码封面后可移入竖版，补原图会直接显示二维�
   flow.configure({ layout: "cover" });
   await flow.pasteInputs(source, undefined, [clipboardCode]);
   const entryId = flow.project.value.entries[0].id;
-  const doc = JSON.parse(
-    JSON.stringify({
-      fileList: store.fileList,
-      schemaVersion: "1.0.0",
-      activeFileId: source,
-    }),
-  );
-  store.importData(doc);
+  expect(
+    store.importData(JSON.parse(JSON.stringify(store.workspaceDocument()))),
+  ).toBe(true);
   const visibleQr = () =>
     graph.nodes.some(
       (n) =>
@@ -882,23 +904,13 @@ it("重开无二维码封面后可移入竖版，补原图会直接显示二维�
     theme: "builtin-sakura",
     showQr: true,
   });
-  expect(visibleQr()).toBe(false);
-  expect(flow.qrProblems.value).toEqual([
-    expect.objectContaining({
-      entryId,
-      message: expect.stringContaining("缺少原二维码"),
-    }),
-  ]);
-  const restore = flow.pasteInputs(target, undefined, [clipboardCode]);
-  await vi.waitFor(() => expect(choices.prompt.value?.missing).toBe(1));
-  choices.answer("restore");
-  await restore;
+  expect(flow.qrProblems.value).toHaveLength(0);
   expect(visibleQr()).toBe(true);
   expect(flow.project.value.entries).toHaveLength(1);
   expect(decode).toHaveBeenCalledOnce();
 });
 
-it("修改阵容后仍保留原码并警告，重开后再导入原码仍按最初的数据解码", async () => {
+it("隐藏原码后修改阵容仍能显示原来两张码，支持撤销、JSON 往返和独立解码", async () => {
   const id = store.activeFileId;
   await flow.importSources(id, undefined, ["#TA#first", "#TA#second"]);
   const [a, b] = flow.project.value.entries;
@@ -908,41 +920,60 @@ it("修改阵容后仍保留原码并警告，重开后再导入原码仍按最�
         n.properties.meta?.teamCardId === id &&
         n.properties.templateBinding?.kind === "teamQr",
     )?.properties.image?.url;
-  const original = qr(a.id);
-  expect(original).toBeTruthy();
+  const originalA = qr(a.id);
+  const originalB = qr(b.id);
+  expect(originalA).toBeTruthy();
+  expect(originalB).toBeTruthy();
+  expect(originalA).not.toBe(originalB);
   flow.saveEntry({ ...a, title: "编辑标题" });
-  expect(qr(a.id)).toBeTruthy();
+  expect(qr(a.id)).toBe(originalA);
+  expect(flow.qrProblems.value).toEqual([]);
+  flow.history.open(store.getTab(id)!);
+  flow.configure({ showQr: false });
   const source = JSON.parse(JSON.stringify(a.source));
+  replaceTeamEntryMember(source, 1, null);
   source.formation.teamDescription = "先标记对方一速";
   flow.saveEntry({ ...a, source, edited: true });
-  expect(qr(a.id)).toBe(original);
-  expect(qr(b.id)).toBeTruthy();
+  expect(flow.qrProblems.value).toHaveLength(0);
+  flow.history.controls.undo();
+  expect(flow.project.value.entries[0].edited).toBeUndefined();
+  flow.history.controls.redo();
+  expect(flow.project.value.entries[0].edited).toBe(true);
+  await reopenLocalWorkspace();
+  expect(flow.project.value.showQr).toBe(false);
+  expect(JSON.stringify(store.fileList)).not.toContain(originalA);
+  flow.configure({ showQr: true });
+  expect(qr(a.id)).toBe(originalA);
+  expect(qr(b.id)).toBe(originalB);
   expect(flow.qrProblems.value).toEqual([
     expect.objectContaining({
       entryId: a.id,
+      nodeId: graph.nodes.find((n) => n.properties.image?.url === originalA)
+        ?.id,
       message: expect.stringContaining("可能与当前阵容不同"),
     }),
   ]);
-  flow.configure({ showQr: false });
-  expect(flow.qrProblems.value).toHaveLength(0);
-  flow.configure({ showQr: true });
-  expect(qr(a.id)).toBe(original);
   expect(JSON.stringify(graph)).toContain("先标记对方一速");
-  const payload = JSON.parse(
-    JSON.stringify({
-      schemaVersion: CURRENT_SCHEMA_VERSION,
-      fileList: store.fileList,
-      activeFileId: id,
-      activeFile: store.getTab(id)?.name,
-    }),
-  );
+  flow.configure({ showQr: false });
+  const payload = JSON.parse(JSON.stringify(store.workspaceDocument()));
   expect(store.importData(payload)).toBe(true);
   expect(flow.project.value.entries[0].edited).toBe(true);
-  await flow.importSources(id, undefined, ["#TA#first"]);
+  flow.configure({ showQr: true });
+  expect(qr(a.id)).toBe(originalA);
+  expect(qr(b.id)).toBe(originalB);
+  expect(flow.qrProblems.value).toMatchObject([{ entryId: a.id }]);
+  expect(JSON.stringify(graph)).toContain("先标记对方一速");
+  expect(decode).toHaveBeenCalledTimes(2);
+
+  const duplicate = flow.importSources(id, undefined, ["#TA#first"]);
+  await vi.waitFor(() => expect(choices.prompt.value?.duplicates).toBe(1));
+  choices.answer("convert");
+  await duplicate;
   expect(decode).toHaveBeenCalledTimes(3);
   expect(flow.project.value.entries).toHaveLength(3);
   expect(flow.project.value.entries[2].source).not.toEqual(source);
-  expect(qr(a.id)).toBe(original);
+  expect(qr(a.id)).toBe(originalA);
+  expect(qr(flow.project.value.entries[2].id)).toBe(originalA);
 });
 
 it("旧斗技画布迁入通用攻略，重开后可同步、追加阵容码并保留手动图层", async () => {
@@ -2261,7 +2292,7 @@ it("旧道馆原位修改文字沿用原版式，首次全量重排后仍可重�
   );
 });
 
-it("关闭长图阵容码保留手写题注，码图不落入隐藏后的工作区", async () => {
+it("长图隐藏二维码后本机和 JSON 重开均保留原码与手写题注", async () => {
   await flow.switchMode(store.activeFileId);
   flow.configure({ showQr: true });
   await flow.importSources(store.activeFileId, "battle", ["#TA#battle"]);
@@ -2283,9 +2314,21 @@ it("关闭长图阵容码保留手写题注，码图不落入隐藏后的工作�
   });
   expect(graph.nodes[0].properties.style.height).toBeLessThan(full);
   await flow.configure({ theme: "builtin-ink" });
+  await reopenLocalWorkspace();
+  expect(qr()).toBeUndefined();
   flow.configure({ showQr: true });
   expect(qr()?.properties.image?.url).toBe(image);
   expect(caption().properties).toMatchObject({ text, meta: { visible: true } });
+
+  flow.configure({ showQr: false });
+  const saved = JSON.parse(JSON.stringify(store.workspaceDocument()));
+  expect(store.importData(saved)).toBe(true);
+  graph = saved.fileList[0].graphRawData;
+  expect(qr()).toBeUndefined();
+  flow.configure({ showQr: true });
+  expect(qr()?.properties.image?.url).toBe(image);
+  expect(caption().properties).toMatchObject({ text, meta: { visible: true } });
+  expect(flow.project.value.entries).toHaveLength(1);
 });
 
 it("整页超过排版上限时保留输入文本与旧纸高，缩短后可在原位恢复排版", async () => {

@@ -63,6 +63,7 @@ interface ToolbarTestContext {
   filesStore: {
     updateTab: ReturnType<typeof vi.fn>;
     exportData: ReturnType<typeof vi.fn>;
+    workspaceDocument: ReturnType<typeof vi.fn>;
     prepareImport: ReturnType<typeof vi.fn>;
     addGraphTab: ReturnType<typeof vi.fn>;
     fileList: Array<{ id: string; name: string; graphRawData?: GraphDocument }>;
@@ -104,6 +105,7 @@ const createContext = (
   const filesStore = {
     updateTab: vi.fn(),
     exportData: vi.fn(),
+    workspaceDocument: vi.fn(),
     prepareImport: vi.fn(() => vi.fn()),
     addGraphTab: vi.fn(),
     fileList: [
@@ -297,34 +299,32 @@ describe("useToolbarImportExportCommands", () => {
     expect(names).toEqual(replace ? [] : ["new title"]);
   });
 
-  it("previews the latest canvas edits", () => {
+  it("previews the same workspace document as the JSON download, including hidden codes", () => {
     const context = createContext();
-    context.filesStore.updateTab.mockImplementation(() => {
-      context.filesStore.fileList[1].name = "updated canvas";
-    });
+    const data = {
+      schemaVersion: "1.0.0",
+      activeFile: "updated canvas",
+      activeFileId: "file-b",
+      fileList: [
+        {
+          id: "file-b",
+          name: "updated canvas",
+          qrImages: { "team:original": "data:image/png;base64,YQ==" },
+        },
+      ],
+    };
+    context.filesStore.workspaceDocument.mockReturnValue(data);
     context.commands.handlePreviewData();
     vi.runAllTimers();
     expect(context.state.showDataPreviewDialog).toBe(true);
-    expect(JSON.parse(context.state.previewDataContent)).toEqual({
-      schemaVersion: 1,
-      activeFileId: "file-b",
-      activeFile: "updated canvas",
-      fileList: [
-        { id: "file-a", name: "alpha" },
-        { id: "file-b", name: "updated canvas" },
-      ],
-    });
+    expect(JSON.parse(context.state.previewDataContent)).toEqual(data);
   });
 
   it("handlePreviewData keeps serialize-failure error behavior", () => {
     const context = createContext();
-    context.filesStore.fileList = [
-      {
-        id: "file-c",
-        name: "gamma",
-        payload: BigInt(1),
-      } as unknown as { id: string; name: string },
-    ];
+    context.filesStore.workspaceDocument.mockReturnValue({
+      fileList: [{ payload: BigInt(1) }],
+    });
 
     context.commands.handlePreviewData();
 

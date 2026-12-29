@@ -1276,14 +1276,6 @@ function update(
             <option value="image">仅粘贴图片</option>
           </select>
         </label>
-        <label class="preset-row"
-          >当前画布重复
-          <select v-model="pasteChoices.settings.repeat" :disabled="disabled">
-            <option value="ask">每次询问</option>
-            <option value="convert">再次生成阵容</option>
-            <option value="image">仅粘贴图片</option>
-          </select>
-        </label>
       </section>
     </div>
     <el-dialog

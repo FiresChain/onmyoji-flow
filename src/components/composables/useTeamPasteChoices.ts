@@ -1,18 +1,12 @@
 import { reactive, shallowRef, watch } from "vue";
 
-export type TeamPasteAction =
-  | "convert"
-  | "image"
-  | "skip"
-  | "restore"
-  | "cancel";
+export type TeamPasteAction = "convert" | "image" | "cancel";
 export interface TeamPastePrompt {
   count: number;
   duplicates: number;
   hasImage: boolean;
   batch: boolean;
   title?: string;
-  missing: number;
 }
 
 const storageKey = "onmyoji-flow.team-paste.v1";
@@ -25,14 +19,9 @@ function preferences() {
   }
   return reactive<{
     mode: "auto" | "ask" | "image";
-    repeat: "ask" | "convert" | "image";
   }>({
     mode:
       stored?.mode === "ask" || stored?.mode === "image" ? stored.mode : "auto",
-    repeat:
-      stored?.repeat === "convert" || stored?.repeat === "image"
-        ? stored.repeat
-        : "ask",
   });
 }
 
@@ -54,10 +43,10 @@ export function useTeamPasteChoices() {
     if (
       remember &&
       !current.batch &&
+      !current.duplicates &&
       (action === "convert" || action === "image")
     ) {
-      if (current.duplicates) settings.repeat = action;
-      else settings.mode = action === "convert" ? "auto" : "image";
+      settings.mode = action === "convert" ? "auto" : "image";
     }
     complete(action);
   }
@@ -68,14 +57,8 @@ export function useTeamPasteChoices() {
     signal: AbortSignal,
   ): Promise<TeamPasteAction> {
     if (signal.aborted) return Promise.resolve("cancel");
-    const { duplicates, batch, hasImage } = info;
-    if (!duplicates && (!clipboard || settings.mode !== "ask"))
+    if (!info.duplicates && (!clipboard || settings.mode !== "ask"))
       return Promise.resolve("convert");
-    if (duplicates && !batch && !info.missing) {
-      if (settings.repeat === "convert") return Promise.resolve("convert");
-      if (settings.repeat === "image" && hasImage)
-        return Promise.resolve("image");
-    }
     return new Promise((resolve) => {
       const abort = () => answer("cancel");
       complete = (action) => {

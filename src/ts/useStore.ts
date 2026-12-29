@@ -7,6 +7,7 @@ import {
   teamOutputFor,
   workspaceProject,
 } from "@/utils/guideDocument";
+import { createDojoSources } from "@/utils/dojoSources";
 import { hasProjectContent } from "@/utils/dojoProject";
 import { downloadWorkspace, useWorkspaceStorage } from "./workspaceStorage";
 import { useGlobalMessage } from "./useGlobalMessage";
@@ -15,6 +16,7 @@ import {
   CURRENT_SCHEMA_VERSION,
   formatRootDocumentValidationErrors,
   migrateToV1,
+  type GraphDocument,
   RootDocument,
   validateRootDocumentV1,
 } from "./schema";
@@ -103,6 +105,7 @@ function workspaceInput(data: any) {
 export const useFilesStore = defineStore("files", () => {
   let { showMessage } = useGlobalMessage();
   const storage = useWorkspaceStorage();
+  const teamSources = markRaw(createDojoSources());
   let rendered:
     | {
         id: string;
@@ -172,6 +175,12 @@ export const useFilesStore = defineStore("files", () => {
         if (!protectLocal) throw Error("阵容或攻略数据无法完整读取");
         storage.protect("部分阵容或攻略未能完整读取，已保留原存档。");
       }
+      if (teamOutput)
+        teamSources.restoreHidden(
+          workspaceProject(teamOutput),
+          source?.qrImages ?? (protectLocal ? source?.localQr : undefined),
+          graphRawData,
+        );
       // Old files did not record renames. Infer defaults only for blank canvases.
       const legacyBlank =
         !graphRawData.nodes.length &&
@@ -290,17 +299,28 @@ export const useFilesStore = defineStore("files", () => {
     }
   };
 
-  // 导出数据（同时携带 activeFile 与 activeFileId 以兼容旧版）
+  // Preview, download and autosave all serialize the same portable document.
+  function workspaceDocument(): PersistedRoot {
+    const files = fileList.value.map((file) => {
+      if (!file.teamOutput) return file;
+      const qrImages = teamSources.hiddenImages(
+        workspaceProject(file.teamOutput),
+        file.graphRawData as GraphDocument,
+      );
+      return qrImages ? { ...file, qrImages } : file;
+    });
+    return {
+      schemaVersion: CURRENT_SCHEMA_VERSION,
+      fileList: files as PersistedRoot["fileList"],
+      activeFileId: activeFileId.value || undefined,
+      activeFile: resolveActiveNameById(fileList.value, activeFileId.value),
+    };
+  }
+
   const exportData = () => {
     try {
       syncLogicFlowDataToStore(activeFileId.value, { requireReadable: true });
-      const activeName = findById(activeFileId.value)?.name || "";
-      const payload: PersistedRoot = {
-        schemaVersion: CURRENT_SCHEMA_VERSION,
-        fileList: fileList.value as any,
-        activeFileId: activeFileId.value || undefined,
-        activeFile: activeName || resolveActiveNameById(fileList.value),
-      };
+      const payload = workspaceDocument();
       validateRootDocumentOrThrow(payload, "export");
       const text = JSON.stringify(payload, null, 2);
       const receipt = `已请求浏览器下载工作区 JSON。当前画布「${payload.activeFile}」，共 ${payload.fileList.length} 个画布，格式 v${payload.schemaVersion}。`;
@@ -406,17 +426,8 @@ export const useFilesStore = defineStore("files", () => {
   };
 
   const persistState = () => {
-    const state: PersistedRoot = {
-      schemaVersion: CURRENT_SCHEMA_VERSION,
-      fileList: fileList.value as any,
-      activeFileId: activeFileId.value || undefined,
-      activeFile:
-        findById(activeFileId.value)?.name ||
-        resolveActiveNameById(fileList.value, activeFileId.value),
-    };
-    // fileList stays reactive while the write is debounced. Validate the
-    // actual snapshot being written, including edits made during that delay.
     storage.save(() => {
+      const state = workspaceDocument();
       const validation = validateRootDocumentV1(state);
       if (!validation.valid) {
         storage.protect("工作区数据未通过校验，已保留原存档。");
@@ -722,8 +733,10 @@ export const useFilesStore = defineStore("files", () => {
   }
 
   return {
+    teamSources,
     prepareImport,
     importData: importImmediately,
+    workspaceDocument,
     exportData,
 
     initializeWithPrompt,

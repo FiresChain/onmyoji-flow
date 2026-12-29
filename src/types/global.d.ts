@@ -16,6 +16,8 @@ declare namespace NodeJS {
 }
 
 interface FlowFile {
+  /** Original QR PNGs not already present on the canvas. */
+  qrImages?: Record<string, string>;
   teamOutput?: import("./guideDocument").TeamOutput;
   id?: string;
   name: string;
