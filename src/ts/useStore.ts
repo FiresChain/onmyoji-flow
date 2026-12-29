@@ -248,24 +248,24 @@ export const useFilesStore = defineStore("files", () => {
   };
 
   // 导入数据（兼容旧格式 activeFile/name）
-  const importData = (data: any) => {
-    try {
-      const { root, sources } = workspaceInput(data);
-      const normalized = normalizeList(root.fileList, sources);
-      const resolvedActiveId = resolvePreferredActiveId(normalized, {
-        activeFileId: (data as any).activeFileId ?? root.activeFileId,
-        activeFile: (data as any).activeFile ?? root.activeFile,
-      });
-      validateRootDocumentOrThrow(
-        {
-          schemaVersion: root.schemaVersion || CURRENT_SCHEMA_VERSION,
-          fileList: normalized as any,
-          activeFile: resolveActiveNameById(normalized, resolvedActiveId),
-          activeFileId: resolvedActiveId || undefined,
-        },
-        "import",
-      );
+  const prepareImport = (data: any) => {
+    const { root, sources } = workspaceInput(data);
+    const normalized = normalizeList(root.fileList, sources);
+    const resolvedActiveId = resolvePreferredActiveId(normalized, {
+      activeFileId: (data as any).activeFileId ?? root.activeFileId,
+      activeFile: (data as any).activeFile ?? root.activeFile,
+    });
+    validateRootDocumentOrThrow(
+      {
+        schemaVersion: root.schemaVersion || CURRENT_SCHEMA_VERSION,
+        fileList: normalized as any,
+        activeFile: resolveActiveNameById(normalized, resolvedActiveId),
+        activeFileId: resolvedActiveId || undefined,
+      },
+      "import",
+    );
 
+    function importData() {
       // 导入装载属于初始化路径，不经过运行时切换入口
       storage.cancel();
       rendered = undefined;
@@ -273,6 +273,12 @@ export const useFilesStore = defineStore("files", () => {
       setActiveFileForBootstrap(resolvedActiveId);
       persistState();
       showMessage("success", "数据导入成功");
+    }
+    return importData;
+  };
+  const importImmediately = (data: unknown) => {
+    try {
+      prepareImport(data)();
       return true;
     } catch (error) {
       console.error("Failed to import file", error);
@@ -713,7 +719,8 @@ export const useFilesStore = defineStore("files", () => {
   }
 
   return {
-    importData,
+    prepareImport,
+    importData: importImmediately,
     exportData,
 
     initializeWithPrompt,

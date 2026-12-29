@@ -63,7 +63,7 @@ interface ToolbarTestContext {
   filesStore: {
     updateTab: ReturnType<typeof vi.fn>;
     exportData: ReturnType<typeof vi.fn>;
-    importData: ReturnType<typeof vi.fn>;
+    prepareImport: ReturnType<typeof vi.fn>;
     addGraphTab: ReturnType<typeof vi.fn>;
     fileList: Array<{ id: string; name: string; graphRawData?: GraphDocument }>;
     activeFileId: string;
@@ -104,7 +104,7 @@ const createContext = (
   const filesStore = {
     updateTab: vi.fn(),
     exportData: vi.fn(),
-    importData: vi.fn(),
+    prepareImport: vi.fn(() => vi.fn()),
     addGraphTab: vi.fn(),
     fileList: [
       { id: "file-a", name: "alpha" },
@@ -385,7 +385,7 @@ describe("useToolbarImportExportCommands", () => {
     expect(context.state.showImportDialog).toBe(false);
     expect(context.importSource.value).toBe("json");
     expect(context.teamCodeInput.value).toBe("#TA#DIRTY");
-    expect(context.filesStore.importData).not.toHaveBeenCalled();
+    expect(context.filesStore.prepareImport).not.toHaveBeenCalled();
     expect(context.refreshLogicFlowCanvas).not.toHaveBeenCalled();
     expect(context.showMessage).toHaveBeenCalledWith("error", "文件格式错误");
     expect(input.value).toBe("");
@@ -401,7 +401,7 @@ describe("useToolbarImportExportCommands", () => {
     context.commands.triggerJsonFileImport();
 
     expect(context.state.showImportDialog).toBe(false);
-    expect(context.filesStore.importData).not.toHaveBeenCalled();
+    expect(context.filesStore.prepareImport).not.toHaveBeenCalled();
     expect(context.refreshLogicFlowCanvas).not.toHaveBeenCalled();
     expect(context.showMessage).not.toHaveBeenCalled();
     expect(input.value).toBe("");
@@ -419,7 +419,7 @@ describe("useToolbarImportExportCommands", () => {
       "warning",
       "请先粘贴阵容码",
     );
-    expect(context.filesStore.importData).not.toHaveBeenCalled();
+    expect(context.filesStore.prepareImport).not.toHaveBeenCalled();
     expect(context.state.importingTeamCode).toBe(false);
   });
 
@@ -473,7 +473,7 @@ describe("useToolbarImportExportCommands", () => {
     context.state.showImportDialog = true;
     await context.commands.handleTeamCodeImport();
     expect(convertTeamCodeToRootDocument).toHaveBeenCalledWith("#TA#CODE");
-    expect(context.filesStore.importData).not.toHaveBeenCalled();
+    expect(context.filesStore.prepareImport).not.toHaveBeenCalled();
     expect(context.filesStore.updateTab).toHaveBeenCalledOnce();
     const nodes = lf.render.mock.calls[0][0].nodes;
     expect(nodes[0]).toEqual({ ...live, zIndex: 7 });
@@ -506,7 +506,7 @@ describe("useToolbarImportExportCommands", () => {
       },
       "第二套",
     );
-    expect(context.filesStore.importData).not.toHaveBeenCalled();
+    expect(context.filesStore.prepareImport).not.toHaveBeenCalled();
   });
 
   it("passes validation through to the decoder", async () => {
@@ -753,7 +753,7 @@ describe("useToolbarImportExportCommands", () => {
     await context.commands.handleTeamCodeImport();
 
     expect(convertTeamCodeToRootDocument).toHaveBeenCalledWith("#TA#BROKEN");
-    expect(context.filesStore.importData).not.toHaveBeenCalled();
+    expect(context.filesStore.prepareImport).not.toHaveBeenCalled();
     expect(context.refreshLogicFlowCanvas).not.toHaveBeenCalled();
     expect(context.state.importingTeamCode).toBe(false);
     expect(context.state.showImportDialog).toBe(true);

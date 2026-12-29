@@ -1,3 +1,4 @@
+import { confirmFlowAction } from "@/utils/flowConfirm";
 import { useSnapshotPreview, type CapturedCanvas } from "./useSnapshotPreview";
 import type { WatermarkSource } from "./useToolbarDialogState";
 import { getLogicFlowInstance, type LogicFlowScope } from "@/ts/useLogicFlow";
@@ -57,7 +58,7 @@ interface ToolbarFilesStoreLike {
   addGraphTab?: (graph: object, name: string) => string;
   updateTab: (id?: string) => void;
   exportData: () => void;
-  importData: (data: unknown) => boolean | void;
+  prepareImport: (data: unknown) => () => void;
   fileList: ToolbarFileItem[];
   activeFileId: string;
 }
@@ -527,11 +528,41 @@ export function useToolbarImportExportCommands(
       const file = target.files?.[0];
       if (file) {
         const reader = new FileReader();
-        reader.onload = (loadEvent) => {
+        const originalList = filesStore.fileList;
+        reader.onerror = () => showMessage("error", "工作区文件读取失败");
+        reader.onload = async (loadEvent) => {
           try {
             const readerTarget = loadEvent.target as FileReader;
-            const data = JSON.parse(readerTarget.result as string);
-            if (filesStore.importData(data) === false) return;
+            const applyImport = filesStore.prepareImport(
+              JSON.parse(readerTarget.result as string),
+            );
+            const hasContent = (graph?: unknown) => {
+              const drawing = graph as GraphDocument | undefined;
+              return !!(drawing?.nodes?.length || drawing?.edges?.length);
+            };
+            if (originalList !== filesStore.fileList) return;
+            const live = getLogicFlowInstance(logicFlowScope)?.graphModel;
+            if (
+              originalList.length > 1 ||
+              originalList.some(
+                (tab) => tab.teamOutput || hasContent(tab.graphRawData),
+              ) ||
+              hasContent(live)
+            ) {
+              try {
+                await confirmFlowAction({
+                  title: "替换当前工作区？",
+                  message: "导入会替换当前所有画布和撤销记录。",
+                  action: "替换并导入",
+                  cancel: "取消",
+                  destructive: true,
+                });
+              } catch {
+                return;
+              }
+              if (originalList !== filesStore.fileList) return;
+            }
+            applyImport();
             refreshLogicFlowCanvas("LogicFlow 画布已重新渲染（导入数据）");
           } catch (error) {
             console.error("Failed to import file", error);
