@@ -30,6 +30,7 @@ import {
   type TeamBatchEntry,
 } from "@/utils/teamCardLayout";
 import type LogicFlow from "@logicflow/core";
+import { EventType } from "@logicflow/core";
 import {
   isOutputPaper,
   isVisibleOutputPaper,
@@ -440,11 +441,35 @@ export function useToolbarImportExportCommands(
     done();
   };
 
-  const handleExport = () => {
-    filesStore.updateTab();
-    setTimeout(() => {
-      filesStore.exportData();
-    }, 2000);
+  const handleExport = async () => {
+    const { fileList, activeFileId } = filesStore;
+    const flow = getLogicFlowInstance(logicFlowScope);
+    const surface = ".onmyoji-flow-app, .yys-editor-embed";
+    const editor = flow?.container?.closest(surface);
+    const focused = editor?.ownerDocument.activeElement;
+    const hasFocusedEditor =
+      focused instanceof HTMLElement &&
+      focused.closest(surface) === editor &&
+      focused.matches(
+        "input, textarea, select, [contenteditable]:not([contenteditable=false])",
+      );
+    const editingCanvasText = flow?.graphModel?.textEditElement;
+    if (hasFocusedEditor || editingCanvasText) {
+      if (hasFocusedEditor) focused.blur();
+      // LogicFlow's inline text and label tools commit on a canvas click.
+      if (editingCanvasText)
+        flow.graphModel.eventCenter.emit(EventType.BLANK_CLICK, {});
+      // Read after blur/composition and canvas edit handlers finish this turn.
+      await nextTick();
+      if (
+        filesStore.fileList !== fileList ||
+        filesStore.activeFileId !== activeFileId
+      ) {
+        showMessage("warning", "工作区或画布已切换，请重新导出 JSON");
+        return;
+      }
+    }
+    filesStore.exportData();
   };
 
   const handlePreviewData = () => {

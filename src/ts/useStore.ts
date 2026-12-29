@@ -284,6 +284,7 @@ export const useFilesStore = defineStore("files", () => {
   // 导出数据（同时携带 activeFile 与 activeFileId 以兼容旧版）
   const exportData = () => {
     try {
+      syncLogicFlowDataToStore(activeFileId.value, { requireReadable: true });
       const activeName = findById(activeFileId.value)?.name || "";
       const payload: PersistedRoot = {
         schemaVersion: CURRENT_SCHEMA_VERSION,
@@ -292,11 +293,11 @@ export const useFilesStore = defineStore("files", () => {
         activeFile: activeName || resolveActiveNameById(fileList.value),
       };
       validateRootDocumentOrThrow(payload, "export");
-      downloadWorkspace(
-        JSON.stringify(payload, null, 2),
-        "onmyoji-flow-files.json",
-      );
-      showMessage("success", "数据导出成功");
+      const text = JSON.stringify(payload, null, 2);
+      const receipt = `已请求浏览器下载工作区 JSON。当前画布「${payload.activeFile}」，共 ${payload.fileList.length} 个画布，格式 v${payload.schemaVersion}。`;
+      persistState();
+      downloadWorkspace(text, "onmyoji-flow-files.json");
+      showMessage("success", receipt);
     } catch (error) {
       console.error("导出数据失败:", error);
       showMessage("error", "数据导出失败");
@@ -675,7 +676,10 @@ export const useFilesStore = defineStore("files", () => {
     }
   }
 
-  function syncLogicFlowDataToStore(fileId?: string) {
+  function syncLogicFlowDataToStore(
+    fileId?: string,
+    { requireReadable = false } = {},
+  ) {
     const file = findById(fileId || activeFileId.value);
     if (!file) return false;
     // Rapid tab switches may skip a post-render watcher altogether. Only
@@ -687,7 +691,10 @@ export const useFilesStore = defineStore("files", () => {
     const owner = getLogicFlowInstance(boundLogicFlowScope.value ?? undefined);
     if (!owner || (rendered && rendered.owner !== owner)) return false;
     const canvas = readCanvas(owner);
-    if (!canvas) return false;
+    if (!canvas) {
+      if (requireReadable) throw new Error("无法读取当前画布");
+      return false;
+    }
     if (!rendered) {
       // Embedded editors manage their rendering outside the app tab watcher.
       Object.assign(file, canvas);

@@ -18,6 +18,7 @@ const logicFlowMocks = vi.hoisted(() => ({
   getNodeModelById: vi.fn(() => ({ zIndex: 1 })),
 }));
 const logicFlowScopeMock = vi.hoisted(() => Symbol("test-logic-flow-scope"));
+const showMessageMock = vi.hoisted(() => vi.fn());
 
 const createSampleRootDocument = () => ({
   schemaVersion: "1.0.0",
@@ -77,7 +78,7 @@ vi.mock("element-plus", () => ({
 
 vi.mock("../ts/useGlobalMessage", () => ({
   useGlobalMessage: () => ({
-    showMessage: vi.fn(),
+    showMessage: showMessageMock,
   }),
 }));
 
@@ -103,6 +104,69 @@ describe("useFilesStore 数据操作测试", () => {
     expect(store.fileList[0].name).toBe("画布 1");
     expect(store.fileList[0].type).toBe("FLOW");
     expect(logicFlowMocks.getGraphRawData).not.toHaveBeenCalled();
+  });
+
+  it("downloads the edited workspace before switching canvas and importing another draft", async () => {
+    const store = useFilesStore();
+    store.initializeWithPrompt();
+    const original = createSampleRootDocument();
+    expect(store.importData(original)).toBe(true);
+    store.markCanvasRendered("file-1");
+    const title = {
+      id: "title-node",
+      type: "textNode",
+      x: 10,
+      y: 10,
+      properties: { text: { content: "<p>最后输入的标题</p>", rich: true } },
+    };
+    const liveGraph = { nodes: [title], edges: [] };
+    logicFlowMocks.getGraphRawData
+      .mockReturnValueOnce(liveGraph)
+      .mockReturnValueOnce(liveGraph);
+    const createObjectURL = vi.fn((_blob: Blob) => "blob:backup");
+    vi.stubGlobal(
+      "URL",
+      class extends URL {
+        static createObjectURL = createObjectURL;
+        static revokeObjectURL = vi.fn();
+      },
+    );
+    const filenames: string[] = [];
+    const click = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(function (this: HTMLAnchorElement) {
+        filenames.push(this.download);
+      });
+    try {
+      store.exportData();
+      store.setActiveFile("file-2");
+      expect(
+        store.importData({ ...original, fileList: [original.fileList[0]] }),
+      ).toBe(true);
+
+      expect(filenames).toEqual(["onmyoji-flow-files.json"]);
+      const downloaded = JSON.parse(
+        await createObjectURL.mock.calls[0][0].text(),
+      );
+      expect(downloaded.schemaVersion).toBe("1.0.0");
+      expect(downloaded.activeFileId).toBe("file-1");
+      expect(downloaded.activeFile).toBe("File 1");
+      expect(downloaded.fileList.map(({ id }) => id)).toEqual([
+        "file-1",
+        "file-2",
+      ]);
+      expect(downloaded.fileList[0].graphRawData.nodes[0]).toMatchObject(title);
+      expect(downloaded.fileList[1].graphRawData.nodes[0].id).toBe(
+        "target-node",
+      );
+      expect(showMessageMock).toHaveBeenCalledWith(
+        "success",
+        expect.stringContaining("当前画布「File 1」，共 2 个画布"),
+      );
+    } finally {
+      click.mockRestore();
+      vi.unstubAllGlobals();
+    }
   });
 
   it("initializeWithPrompt 从 localStorage 恢复时不应触发 LogicFlow 数据回写", () => {

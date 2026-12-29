@@ -258,21 +258,47 @@ describe("useToolbarImportExportCommands", () => {
     });
   });
 
-  it("exports and previews the latest canvas edits", () => {
+  it.each([
+    { name: "exports the committed title", replace: false },
+    {
+      name: "avoids exporting a replacement with the same active ID",
+      replace: true,
+    },
+  ])("$name when finishing the focused editor", async ({ replace }) => {
     const context = createContext();
-    context.filesStore.updateTab.mockImplementation(() => {
-      context.filesStore.fileList[1].name = "exported canvas";
+    const editor = document.createElement("div");
+    editor.className = "onmyoji-flow-app";
+    const input = document.createElement("input");
+    editor.append(input);
+    document.body.append(editor);
+    onTestFinished(() => editor.remove());
+    vi.mocked(getLogicFlowInstance).mockReturnValueOnce({
+      container: editor,
+    } as unknown as ReturnType<typeof getLogicFlowInstance>);
+    input.addEventListener("blur", () => {
+      queueMicrotask(() => {
+        context.filesStore.fileList[1].name = input.value;
+        if (replace)
+          context.filesStore.fileList = [{ id: "file-b", name: "other draft" }];
+      });
     });
-    const exportedNames: string[] = [];
+    input.focus();
+    input.value = "new title";
+    const names: string[] = [];
     context.filesStore.exportData.mockImplementation(() => {
-      exportedNames.push(context.filesStore.fileList[1].name);
+      const active = context.filesStore.fileList.find(
+        (file) => file.id === context.filesStore.activeFileId,
+      );
+      names.push(active.name);
     });
 
-    context.commands.handleExport();
-    vi.runAllTimers();
+    await context.commands.handleExport();
 
-    expect(exportedNames).toEqual(["exported canvas"]);
+    expect(names).toEqual(replace ? [] : ["new title"]);
+  });
 
+  it("previews the latest canvas edits", () => {
+    const context = createContext();
     context.filesStore.updateTab.mockImplementation(() => {
       context.filesStore.fileList[1].name = "updated canvas";
     });
