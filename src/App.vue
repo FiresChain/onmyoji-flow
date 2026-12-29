@@ -24,7 +24,7 @@ import {
 } from "@/utils/teamCodeClipboard";
 import {
   ArrowLeft,
-  ArrowRight,
+  Close,
   Cpu,
   FolderOpened,
   Grid,
@@ -50,7 +50,6 @@ import {
 import { migrateGraphData } from "@/utils/nodeMigration";
 import { renderSavedGraph } from "@/utils/renderSavedGraph";
 import { restoreCanvasTransform } from "@/components/composables/useToolbarCanvasRefresh";
-import { useSafeI18n } from "@/ts/useSafeI18n";
 import { useEditorProblems, type EditorProblem } from "@/ts/useEditorProblems";
 
 import { getAssetDataSource } from "@/configs/assetCatalog";
@@ -84,7 +83,6 @@ const filesStore = useFilesStore();
 const feedback = useEditorProblems(filesStore);
 const { showMessage } = feedback;
 filesStore.bindLogicFlowScope(logicFlowScope, showMessage);
-const { t } = useSafeI18n();
 const toolbar = ref<InstanceType<typeof Toolbar>>();
 provide(
   "flow-design-tab",
@@ -118,6 +116,10 @@ function revealDockedProperties() {
   propertiesCollapsed.value = false;
   return true;
 }
+function showInspector() {
+  revealDockedProperties();
+  openProperties();
+}
 const inspectField = (nodeId: string) => {
   revealDockedProperties();
   openProperties();
@@ -143,9 +145,6 @@ const {
 } = sidebar;
 const propertiesOpen = computed(() =>
   floatingProperties.value ? overlayOpen.value : !propertiesCollapsed.value,
-);
-const propertyToggleLabel = computed(() =>
-  t(propertiesOpen.value ? "flow.property.collapse" : "flow.property.expand"),
 );
 const aiMounted = ref(shelf.value === "ai");
 watch(shelf, (key) => {
@@ -476,7 +475,9 @@ onMounted(async () => {
     propertiesObserver.observe(body);
   }
   const lf = getLogicFlowInstance(logicFlowScope);
-  lf?.on(EventType.NODE_CLICK, openProperties);
+  // Canvas gestures select and position layers. Content is edited in the inspector.
+  lf?.updateEditConfig({ textEdit: false });
+  lf?.on(EventType.NODE_CLICK, showInspector);
   lf?.on(EventType.BLANK_CLICK, hideProperties);
   lf?.on(EventType.GRAPH_RENDERED, hideProperties);
   rememberCanvasSettings(logicFlowScope);
@@ -500,7 +501,7 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   propertiesObserver?.disconnect();
   const lf = getLogicFlowInstance(logicFlowScope);
-  lf?.off(EventType.NODE_CLICK, openProperties);
+  lf?.off(EventType.NODE_CLICK, showInspector);
   lf?.off(EventType.BLANK_CLICK, hideProperties);
   lf?.off(EventType.GRAPH_RENDERED, hideProperties);
   document.removeEventListener("paste", onWorkspacePaste);
@@ -797,20 +798,27 @@ watch(
             :enable-label="false"
           >
             <template #property-toggle>
-              <div v-if="!drawer || !sidebarOpen" class="property-toggle-edge">
-                <button
-                  type="button"
-                  class="property-toggle"
-                  :aria-expanded="propertiesOpen"
-                  :aria-label="propertyToggleLabel"
-                  :title="propertyToggleLabel"
-                  @click="toggleProperties"
-                >
-                  <el-icon :size="15" aria-hidden="true">
-                    <ArrowRight v-if="propertiesOpen" /><ArrowLeft v-else />
-                  </el-icon>
-                </button>
-              </div>
+              <button
+                v-if="!propertiesOpen && (!drawer || !sidebarOpen)"
+                type="button"
+                class="open-inspector"
+                aria-label="展开属性"
+                title="展开属性"
+                @click="showInspector"
+              >
+                <el-icon><ArrowLeft /></el-icon>
+              </button>
+            </template>
+            <template #property-header>
+              <button
+                type="button"
+                class="close-inspector"
+                aria-label="收起属性"
+                title="收起属性"
+                @click="toggleProperties"
+              >
+                <el-icon><Close /></el-icon>
+              </button>
             </template>
           </FlowEditor>
         </div>
@@ -923,38 +931,52 @@ watch(
   min-height: 0;
   overflow-y: auto;
 }
-/* The zero-width anchor follows the divider as either sidebar is resized. */
-.property-toggle-edge {
-  display: block;
-  position: relative;
-  z-index: 21;
-  flex: 0 0 0;
-  align-self: stretch;
-}
-.property-toggle {
-  position: absolute;
-  top: 50%;
-  right: -5px;
-  transform: translateY(-50%);
-  display: grid;
-  place-items: center;
-  width: 20px;
-  height: 52px;
-  border-radius: 6px 0 0 6px;
-  padding: 0;
-  border: 0;
-  background: var(--fc-tint, var(--el-color-primary-light-9, #ecf5ff));
-  color: var(--fc-accent, #409eff);
-  cursor: pointer;
-}
 .properties-collapsed :deep(.property-panel) {
   display: none;
 }
-.properties-collapsed .property-toggle {
-  right: 0;
+.open-inspector {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--el-text-color-regular);
+  background: transparent;
+  border: 0;
+  border-radius: var(--flow-radius, 5px);
+  font: inherit;
+  font-size: var(--flow-small, 12px);
+  padding: 5px 8px;
+  cursor: pointer;
 }
-.property-toggle:is(:hover, :focus-visible) {
-  background: color-mix(in srgb, currentColor 12%, var(--fc-tint, #ecf5ff));
+.open-inspector:hover {
+  color: var(--el-color-primary);
+  background: var(--el-color-primary-light-9);
+}
+.open-inspector {
+  align-self: flex-start;
+  flex: none;
+  margin: 9px 4px;
+  padding: 8px 4px;
+  font-size: 15px;
+  background: var(--el-bg-color);
+  border: 1px solid var(--el-border-color-light);
+  pointer-events: auto;
+}
+.close-inspector {
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  background: transparent;
+  color: var(--el-text-color-secondary);
+  border: 0;
+  border-radius: 4px;
+  margin-left: auto;
+  width: 28px;
+  height: 28px;
+  font-size: 15px;
+}
+.close-inspector:hover {
+  background: var(--el-fill-color-light);
+  color: var(--el-color-primary);
 }
 .properties-overlay :deep(.property-dock) {
   display: flex;
@@ -966,11 +988,7 @@ watch(
 .properties-overlay :deep(.property-panel) {
   max-width: min(85vw, 100cqw);
   height: auto !important;
-  margin-bottom: 32px;
   box-shadow: 0 4px 14px #1c31421f;
-  pointer-events: auto;
-}
-.properties-overlay .property-toggle {
   pointer-events: auto;
 }
 @media (max-width: 1120px) {

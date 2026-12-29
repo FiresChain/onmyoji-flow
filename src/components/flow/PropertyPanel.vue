@@ -40,13 +40,14 @@ const props = withDefaults(
   defineProps<{
     height?: string;
     node?: GraphNode | null;
+    initialWidth?: number;
     previewTeamTemplate?: (id: string) => void;
   }>(),
   { height: "100%", node: null },
 );
 
 const selectedNode = computed(() => props.node);
-const panelWidth = ref(DEFAULT_PANEL_WIDTH);
+const panelWidth = ref(props.initialWidth ?? DEFAULT_PANEL_WIDTH);
 const isResizing = ref(false);
 const panelStyle = computed(() => ({
   height: props.height,
@@ -291,6 +292,7 @@ onBeforeUnmount(() => {
     ></div>
     <div class="panel-header">
       <h3>{{ t("flow.property.title") }}</h3>
+      <slot name="header" />
     </div>
 
     <p v-if="!selectedNode" class="no-selection">

@@ -177,7 +177,10 @@
         :node="selectedNode"
         :preview-team-template="previewTeamTemplate"
         :lf="lf"
-      />
+        :initial-width="$slots['property-header'] ? 360 : undefined"
+      >
+        <template #header><slot name="property-header" /></template>
+      </PropertyPanel>
     </div>
   </div>
 </template>
