@@ -932,16 +932,13 @@ onBeforeUnmount(() => {
             v-if="!root.entries.length"
             class="workspace-tree-empty"
             type="button"
-            title="双击导入阵容码"
-            aria-label="导入阵容码或二维码"
-            aria-haspopup="menu"
+            title="导入阵容码"
             :disabled="busy"
             @touchstart.passive="pressMenu($event, { root })"
             @keydown="onRowKey($event, { root })"
-            @click="$event.detail === 0 && chooseImport(root)"
-            @dblclick="chooseImport(root)"
+            @click="$event.detail < 2 && chooseImport(root)"
           >
-            粘贴阵容码或二维码
+            粘贴阵容码
           </button>
           <template v-if="root.dojo || root.entries.length">
             <div
@@ -1415,6 +1412,10 @@ onBeforeUnmount(() => {
 
   .workspace-tree-label {
     min-height: 34px;
+  }
+
+  .workspace-tree-empty {
+    min-height: 44px;
   }
 }
 </style>

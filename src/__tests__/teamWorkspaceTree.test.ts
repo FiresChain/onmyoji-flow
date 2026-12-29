@@ -277,7 +277,7 @@ describe("TeamWorkspaceTree", () => {
     expect(wrapper.emitted("open")).toEqual([["normal"]]);
   });
 
-  it("uses the empty-canvas hint as a double-click and keyboard import shortcut", async () => {
+  it("opens one file chooser on the first click of the empty hint and supports keyboard activation", async () => {
     const wrapper = render("empty");
     const picker = wrapper.get<HTMLInputElement>("input[type=file]");
     const open = vi.spyOn(picker.element, "click").mockImplementation(() => {});
@@ -286,10 +286,10 @@ describe("TeamWorkspaceTree", () => {
     hint.element.dispatchEvent(
       new MouseEvent("click", { bubbles: true, detail: 1 }),
     );
+    expect(open).toHaveBeenCalledOnce();
     hint.element.dispatchEvent(
       new MouseEvent("click", { bubbles: true, detail: 2 }),
     );
-    expect(open).not.toHaveBeenCalled();
     await hint.trigger("dblclick");
     expect(open).toHaveBeenCalledOnce();
     await hint.trigger("click");
