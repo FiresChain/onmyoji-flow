@@ -42,6 +42,12 @@
             :config-snap-grid-enabled="resolvedEmbedConfig.grid"
             :config-snapline-enabled="resolvedEmbedConfig.snapline"
             :config-keyboard-enabled="resolvedEmbedConfig.keyboard"
+            :problem-scope="filesStore.getTab(filesStore.activeFileId)"
+            :problems="feedback.problems.value"
+            @locate-problem="
+              flowEditorRef?.focusProblem($event.nodeId, $event.entryId)
+            "
+            @clear-problems="feedback.clear"
             @graph-data-change="handleGraphDataChange"
           />
         </div>
@@ -105,6 +111,7 @@ import Toolbar from "./components/Toolbar.vue";
 import ComponentsPanel from "./components/flow/ComponentsPanel.vue";
 import DialogManager from "./components/DialogManager.vue";
 import { useFilesStore } from "@/ts/useStore";
+import { useEditorProblems } from "@/ts/useEditorProblems";
 import { useSafeI18n } from "@/ts/useSafeI18n";
 import {
   createLogicFlowScope,
@@ -344,7 +351,8 @@ const localPinia = createPinia();
 setActivePinia(localPinia);
 const logicFlowScope = provideLogicFlowScope(createLogicFlowScope());
 const filesStore = useFilesStore(localPinia);
-filesStore.bindLogicFlowScope(logicFlowScope);
+const feedback = useEditorProblems(filesStore);
+filesStore.bindLogicFlowScope(logicFlowScope, feedback.showMessage);
 
 const ensureElementPlusInstalled = () => {
   const instance = getCurrentInstance();

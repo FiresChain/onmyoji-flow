@@ -20,8 +20,6 @@ import {
 } from "./schema";
 import { normalizeGraphRawDataSchema } from "@/utils/graphSchema";
 
-const { showMessage } = useGlobalMessage();
-
 const DEFAULT_FIRST_TAB_NAME = "画布 1";
 const DEFAULT_TAB_NAME_PATTERN = /^(?:File|画布|道馆|攻略) [1-9]\d*$/;
 
@@ -103,6 +101,7 @@ function workspaceInput(data: any) {
 }
 
 export const useFilesStore = defineStore("files", () => {
+  let { showMessage } = useGlobalMessage();
   const storage = useWorkspaceStorage();
   let rendered:
     | {
@@ -123,7 +122,11 @@ export const useFilesStore = defineStore("files", () => {
 
   const boundLogicFlowScope = ref<LogicFlowScope | null>(null);
 
-  const bindLogicFlowScope = (scope?: LogicFlowScope) => {
+  const bindLogicFlowScope = (
+    scope?: LogicFlowScope,
+    report?: typeof showMessage,
+  ) => {
+    if (report) showMessage = report;
     boundLogicFlowScope.value = scope ?? null;
   };
 

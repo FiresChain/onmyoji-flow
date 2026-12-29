@@ -1,17 +1,8 @@
-import { ElMessage } from "element-plus";
+import { useProblemSink } from "./useEditorProblems";
 
+// Keep the command interface shared by the standalone and embedded editors.
+// Feedback stays in the originating editor, never in a body-level toast.
 export function useGlobalMessage() {
-  const showMessage = (
-    type: "success" | "warning" | "info" | "error",
-    message: string,
-  ) => {
-    ElMessage({
-      type,
-      message,
-    });
-  };
-
-  return {
-    showMessage,
-  };
+  const sink = useProblemSink();
+  return { showMessage: sink?.showMessage ?? (() => {}) };
 }

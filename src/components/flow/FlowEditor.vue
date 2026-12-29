@@ -1,239 +1,173 @@
 <template>
   <div class="editor-layout onmyoji-flow-editor" :style="{ height }">
     <!-- 中间流程图区域 -->
-    <div
-      ref="flowHostRef"
-      class="flow-container"
-      :class="{ 'snapline-disabled': !snaplineEnabled }"
-    >
-      <div class="flow-controls" @keydown.esc="closeArrangePanel">
-        <div class="viewport-toolbar">
-          <button
-            class="canvas-button canvas-icon"
-            type="button"
-            :title="t('flowEditor.controls.zoomOut')"
-            :aria-label="t('flowEditor.controls.zoomOut')"
-            @click="lf?.zoom(false)"
-          >
-            <ZoomOut aria-hidden="true" />
-          </button>
-          <button
-            class="canvas-button zoom-value"
-            type="button"
-            :title="t('flowEditor.controls.resetZoom')"
-            :aria-label="`${t('flowEditor.controls.resetZoom')} (${zoomPercent}%)`"
-            @click="lf?.resetZoom()"
-          >
-            {{ zoomPercent }}%
-          </button>
-          <button
-            class="canvas-button canvas-icon"
-            type="button"
-            :title="t('flowEditor.controls.zoomIn')"
-            :aria-label="t('flowEditor.controls.zoomIn')"
-            @click="lf?.zoom(true)"
-          >
-            <ZoomIn aria-hidden="true" />
-          </button>
-          <button
-            class="canvas-button canvas-icon"
-            type="button"
-            :title="t('flowEditor.controls.fit')"
-            :aria-label="t('flowEditor.controls.fit')"
-            @click="lf?.fitView(48, 24)"
-          >
-            <FullScreen aria-hidden="true" />
-          </button>
-          <span class="toolbar-divider" aria-hidden="true"></span>
-          <button
-            class="canvas-button canvas-icon"
-            type="button"
-            :title="t('flowEditor.controls.undo')"
-            :aria-label="t('flowEditor.controls.undo')"
-            :disabled="!(historyControls?.canUndo ?? canUndo)"
-            @click="historyControls ? historyControls.undo() : lf?.undo()"
-          >
-            <RefreshLeft aria-hidden="true" />
-          </button>
-          <button
-            class="canvas-button canvas-icon"
-            type="button"
-            :title="t('flowEditor.controls.redo')"
-            :aria-label="t('flowEditor.controls.redo')"
-            :disabled="!(historyControls?.canRedo ?? canRedo)"
-            @click="historyControls ? historyControls.redo() : lf?.redo()"
-          >
-            <RefreshRight aria-hidden="true" />
-          </button>
-          <span class="toolbar-divider" aria-hidden="true"></span>
-          <button
-            ref="arrangeToggleRef"
-            class="canvas-button canvas-icon"
-            type="button"
-            :title="arrangeLabel"
+    <div class="canvas-workspace">
+      <div
+        ref="flowHostRef"
+        class="flow-container"
+        :class="{ 'snapline-disabled': !snaplineEnabled }"
+      >
+        <div class="flow-controls" @keydown.esc="closeArrangePanel">
+          <div class="viewport-toolbar">
+            <button
+              class="canvas-button canvas-icon"
+              type="button"
+              :title="t('flowEditor.controls.zoomOut')"
+              :aria-label="t('flowEditor.controls.zoomOut')"
+              @click="lf?.zoom(false)"
+            >
+              <ZoomOut aria-hidden="true" />
+            </button>
+            <button
+              class="canvas-button zoom-value"
+              type="button"
+              :title="t('flowEditor.controls.resetZoom')"
+              :aria-label="`${t('flowEditor.controls.resetZoom')} (${zoomPercent}%)`"
+              @click="lf?.resetZoom()"
+            >
+              {{ zoomPercent }}%
+            </button>
+            <button
+              class="canvas-button canvas-icon"
+              type="button"
+              :title="t('flowEditor.controls.zoomIn')"
+              :aria-label="t('flowEditor.controls.zoomIn')"
+              @click="lf?.zoom(true)"
+            >
+              <ZoomIn aria-hidden="true" />
+            </button>
+            <button
+              class="canvas-button canvas-icon"
+              type="button"
+              :title="t('flowEditor.controls.fit')"
+              :aria-label="t('flowEditor.controls.fit')"
+              @click="lf?.fitView(48, 24)"
+            >
+              <FullScreen aria-hidden="true" />
+            </button>
+            <span class="toolbar-divider" aria-hidden="true"></span>
+            <button
+              class="canvas-button canvas-icon"
+              type="button"
+              :title="t('flowEditor.controls.undo')"
+              :aria-label="t('flowEditor.controls.undo')"
+              :disabled="!(historyControls?.canUndo ?? canUndo)"
+              @click="historyControls ? historyControls.undo() : lf?.undo()"
+            >
+              <RefreshLeft aria-hidden="true" />
+            </button>
+            <button
+              class="canvas-button canvas-icon"
+              type="button"
+              :title="t('flowEditor.controls.redo')"
+              :aria-label="t('flowEditor.controls.redo')"
+              :disabled="!(historyControls?.canRedo ?? canRedo)"
+              @click="historyControls ? historyControls.redo() : lf?.redo()"
+            >
+              <RefreshRight aria-hidden="true" />
+            </button>
+            <span class="toolbar-divider" aria-hidden="true"></span>
+            <button
+              ref="arrangeToggleRef"
+              class="canvas-button canvas-icon"
+              type="button"
+              :title="arrangeLabel"
+              :aria-label="arrangeLabel"
+              :aria-expanded="arrangePanelOpen"
+              @click="arrangePanelOpen = !arrangePanelOpen"
+            >
+              <Operation aria-hidden="true" />
+            </button>
+          </div>
+          <div
+            v-if="arrangePanelOpen"
+            class="arrange-panel"
+            role="group"
             :aria-label="arrangeLabel"
-            :aria-expanded="arrangePanelOpen"
-            @click="arrangePanelOpen = !arrangePanelOpen"
           >
-            <Operation aria-hidden="true" />
-          </button>
+            <div v-if="!canvasSettingsInToolbar" class="control-row">
+              <label class="control-toggle">
+                <input type="checkbox" v-model="selectionEnabled" />
+                <span>{{ t("flowEditor.controls.selection") }}</span>
+              </label>
+              <label class="control-toggle">
+                <input type="checkbox" v-model="snapGridEnabled" />
+                <span>{{ t("flowEditor.controls.snapGrid") }}</span>
+              </label>
+              <label class="control-toggle">
+                <input type="checkbox" v-model="snaplineEnabled" />
+                <span>{{ t("flowEditor.controls.snapline") }}</span>
+              </label>
+            </div>
+            <div class="control-row arrange-status">
+              <span class="control-hint">{{
+                t("flowEditor.controls.selectedCount", { count: selectedCount })
+              }}</span>
+              <button
+                class="canvas-button control-button"
+                type="button"
+                @click="showAllNodes"
+              >
+                {{ t("flowEditor.controls.showAll") }}
+              </button>
+            </div>
+            <div class="arrange-section">
+              <div class="control-label">
+                {{ t("flowEditor.controls.align") }}
+              </div>
+              <div class="control-buttons">
+                <button
+                  v-for="btn in alignmentButtons"
+                  :key="btn.key"
+                  class="canvas-button control-button"
+                  type="button"
+                  :disabled="selectedCount < 2"
+                  @click="() => alignSelected(btn.key)"
+                >
+                  {{ t(btn.labelKey) }}
+                </button>
+              </div>
+            </div>
+            <div class="arrange-section">
+              <div class="control-label">
+                {{ t("flowEditor.controls.distribute") }}
+              </div>
+              <div class="control-buttons">
+                <button
+                  v-for="btn in distributeButtons"
+                  :key="btn.key"
+                  class="canvas-button control-button"
+                  type="button"
+                  :disabled="selectedCount < 3"
+                  @click="() => distributeSelected(btn.key)"
+                >
+                  {{ t(btn.labelKey) }}
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
         <div
-          v-if="arrangePanelOpen"
-          class="arrange-panel"
-          role="group"
-          :aria-label="arrangeLabel"
-        >
-          <div v-if="!canvasSettingsInToolbar" class="control-row">
-            <label class="control-toggle">
-              <input type="checkbox" v-model="selectionEnabled" />
-              <span>{{ t("flowEditor.controls.selection") }}</span>
-            </label>
-            <label class="control-toggle">
-              <input type="checkbox" v-model="snapGridEnabled" />
-              <span>{{ t("flowEditor.controls.snapGrid") }}</span>
-            </label>
-            <label class="control-toggle">
-              <input type="checkbox" v-model="snaplineEnabled" />
-              <span>{{ t("flowEditor.controls.snapline") }}</span>
-            </label>
-          </div>
-          <div class="control-row arrange-status">
-            <span class="control-hint">{{
-              t("flowEditor.controls.selectedCount", { count: selectedCount })
-            }}</span>
-            <button
-              class="canvas-button control-button"
-              type="button"
-              @click="showAllNodes"
-            >
-              {{ t("flowEditor.controls.showAll") }}
-            </button>
-          </div>
-          <div class="arrange-section">
-            <div class="control-label">
-              {{ t("flowEditor.controls.align") }}
-            </div>
-            <div class="control-buttons">
-              <button
-                v-for="btn in alignmentButtons"
-                :key="btn.key"
-                class="canvas-button control-button"
-                type="button"
-                :disabled="selectedCount < 2"
-                @click="() => alignSelected(btn.key)"
-              >
-                {{ t(btn.labelKey) }}
-              </button>
-            </div>
-          </div>
-          <div class="arrange-section">
-            <div class="control-label">
-              {{ t("flowEditor.controls.distribute") }}
-            </div>
-            <div class="control-buttons">
-              <button
-                v-for="btn in distributeButtons"
-                :key="btn.key"
-                class="canvas-button control-button"
-                type="button"
-                :disabled="selectedCount < 3"
-                @click="() => distributeSelected(btn.key)"
-              >
-                {{ t(btn.labelKey) }}
-              </button>
-            </div>
-          </div>
-        </div>
+          class="container"
+          ref="containerRef"
+          :style="{ height: '100%' }"
+          @contextmenu="keepContextMenuInCanvas"
+        ></div>
+        <TeamCardActions
+          v-if="selectedNode?.properties?.meta?.teamCardId"
+          :key="selectedNode.properties.meta.teamCardId"
+          :card-id="selectedNode.properties.meta.teamCardId"
+          @change="onTeamCardChange"
+        />
       </div>
-      <div
-        class="container"
-        ref="containerRef"
-        :style="{ height: '100%' }"
-        @contextmenu="keepContextMenuInCanvas"
-      ></div>
-      <div class="problems-dock">
-        <div class="problems-dock-bar">
-          <button
-            class="canvas-button problems-tab"
-            type="button"
-            :aria-expanded="problemsPanelOpen"
-            @click="problemsPanelOpen = !problemsPanelOpen"
-          >
-            <Warning aria-hidden="true" />
-            {{ t("flowEditor.problems.tab") }}
-            <span
-              class="problems-badge"
-              :class="{ 'has-warnings': problemCount > 0 }"
-              >{{ problemCount }}</span
-            >
-          </button>
-          <TeamCardActions
-            v-if="selectedNode?.properties?.meta?.teamCardId"
-            :key="selectedNode.properties.meta.teamCardId"
-            :card-id="selectedNode.properties.meta.teamCardId"
-            @change="onTeamCardChange"
-          />
-        </div>
-        <div v-if="problemsPanelOpen" class="problems-panel">
-          <div class="problems-header">
-            <span>{{
-              t(
-                textOverflows?.length
-                  ? "flowEditor.problems.canvas"
-                  : "flowEditor.problems.header",
-              )
-            }}</span>
-            <span>{{
-              t("flowEditor.problems.count", {
-                count: problemCount,
-              })
-            }}</span>
-          </div>
-          <div v-if="!problemCount" class="problems-empty">
-            {{ t("flowEditor.problems.empty") }}
-          </div>
-          <div v-else class="problems-list">
-            <button
-              v-for="issue in textOverflows"
-              :key="'overflow-' + issue.id"
-              type="button"
-              class="problem-item"
-              @click="inspectOverflow(issue.id)"
-            >
-              <span class="problem-severity">{{
-                t("flowEditor.problems.text")
-              }}</span>
-              <span class="problem-content">
-                <span class="problem-message">{{
-                  t("flowEditor.problems.clipped", {
-                    name: issue.name || t("flowEditor.problems.text"),
-                  })
-                }}</span>
-                <span class="problem-meta">{{ issue.excerpt }}</span>
-              </span>
-            </button>
-            <button
-              v-for="(warning, index) in groupRuleWarnings"
-              :key="warning.id || `${warning.groupId}-${warning.code}-${index}`"
-              class="problem-item"
-              type="button"
-              @click="locateProblemNode(warning)"
-            >
-              <span class="problem-severity">
-                {{ warning.severity.toUpperCase() }}
-              </span>
-              <span class="problem-content">
-                <span class="problem-message">{{ warning.message }}</span>
-                <span class="problem-meta">
-                  {{ warning.groupName || warning.groupId }} ·
-                  {{ warning.ruleId }}
-                </span>
-              </span>
-            </button>
-          </div>
-        </div>
-      </div>
+      <ProblemsDock
+        ref="problemsDock"
+        :status-host="problemStatus"
+        :problems="editorProblems"
+        :scope="problemScope"
+        @open="emit('open-problems')"
+        @clear="emit('clear-problems')"
+      />
     </div>
     <div v-if="showPropertyPanel" class="property-dock">
       <slot name="property-toggle" />
@@ -264,7 +198,6 @@ import {
   Operation,
   RefreshLeft,
   RefreshRight,
-  Warning,
   ZoomIn,
   ZoomOut,
 } from "@element-plus/icons-vue";
@@ -281,6 +214,7 @@ import "@logicflow/core/es/index.css";
 import "@logicflow/extension/es/index.css";
 
 import PropertyPanel from "./PropertyPanel.vue";
+import ProblemsDock, { type DockProblem } from "./ProblemsDock.vue";
 import TeamCardActions from "../templates/TeamCardActions.vue";
 import { useFlowArrangeCommands } from "./composables/useFlowArrangeCommands";
 import { useFlowCanvasInteraction } from "./composables/useFlowCanvasInteraction";
@@ -288,6 +222,7 @@ import { useFlowEditorRuntime } from "./composables/useFlowEditorRuntime";
 import { useFlowGroupRuleOrchestrator } from "./composables/useFlowGroupRuleOrchestrator";
 import { useFlowLayerCommands } from "./composables/useFlowLayerCommands";
 import { useGlobalMessage } from "@/ts/useGlobalMessage";
+import type { EditorProblem } from "@/ts/useEditorProblems";
 import { destroyLogicFlowInstance, useLogicFlowScope } from "@/ts/useLogicFlow";
 import {
   normalizePropertiesWithStyle,
@@ -301,6 +236,8 @@ import {
 import { useSafeI18n } from "@/ts/useSafeI18n";
 import type { WorkspaceHistoryControls } from "@/components/composables/useWorkspaceHistory";
 import type { LongTextOverflow } from "@/utils/longSectionCanvas";
+import { renderedNodeId } from "@/ts/useNodeAppearance";
+import { getProblemTargetCandidateIds } from "@/utils/problemTarget";
 
 const MOVE_STEP = 2;
 const MOVE_STEP_LARGE = 10;
@@ -317,6 +254,9 @@ const props = withDefaults(
     canvasSettingsInToolbar?: boolean;
     historyControls?: WorkspaceHistoryControls;
     textOverflows?: LongTextOverflow[];
+    problems?: EditorProblem[];
+    problemScope?: object;
+    problemStatus?: HTMLElement;
   }>(),
   {
     enableLabel: false,
@@ -329,6 +269,9 @@ const props = withDefaults(
 const emit = defineEmits<{
   "graph-data-change": [data: GraphData];
   "inspect-overflow": [id: string];
+  "locate-problem": [problem: EditorProblem];
+  "clear-problems": [];
+  "open-problems": [];
 }>();
 
 const flowHostRef = ref<HTMLElement | null>(null);
@@ -342,19 +285,13 @@ const { selectionEnabled, snapGridEnabled, snaplineEnabled } =
   useCanvasSettings();
 const { showMessage } = useGlobalMessage();
 const { t } = useSafeI18n();
+const host = getCurrentInstance();
 
 // 当前选中节点
 const selectedNode = ref<any>(null);
 const arrangePanelOpen = ref(false);
 const arrangeToggleRef = ref<HTMLButtonElement | null>(null);
-const problemsPanelOpen = ref(false);
-const problemCount = computed(
-  () => groupRuleWarnings.value.length + (props.textOverflows?.length ?? 0),
-);
-function inspectOverflow(id: string) {
-  problemsPanelOpen.value = false;
-  emit("inspect-overflow", id);
-}
+const problemsDock = ref<InstanceType<typeof ProblemsDock>>();
 const zoomPercent = ref(100);
 const canUndo = ref(false);
 const canRedo = ref(false);
@@ -376,6 +313,56 @@ const {
   selectedNode,
   showMessage,
 });
+const editorProblems = computed<DockProblem[]>(() => {
+  const overflows: DockProblem[] = (props.textOverflows ?? []).map((issue) => ({
+    id: `overflow:${issue.id}`,
+    severity: "warning",
+    message: [issue.name, t("flowEditor.problems.clipped")]
+      .filter(Boolean)
+      .join(" · "),
+    hint: [t("flowEditor.problems.overflowHint"), issue.excerpt]
+      .filter(Boolean)
+      .join(" · "),
+    locate: () => emit("inspect-overflow", issue.id),
+  }));
+  const rules = groupRuleWarnings.value.map((warning) => {
+    const problem: EditorProblem = {
+      id: `rule:${warning.id}`,
+      severity: warning.severity,
+      message: warning.message,
+      hint: [warning.groupName || warning.groupId, warning.ruleId].join(" · "),
+    };
+    return {
+      ...problem,
+      locate: () => {
+        const nodeId = getProblemTargetCandidateIds(warning).find((id) =>
+          lf.value?.getNodeModelById(id),
+        );
+        if (nodeId && host?.vnode.props?.onLocateProblem) {
+          emit("locate-problem", { ...problem, nodeId });
+        } else {
+          locateProblemNode(warning);
+        }
+      },
+    };
+  });
+  const external = (props.problems ?? []).map((problem) => {
+    const exportBackup = problem.action === "backup";
+    return {
+      ...problem,
+      actionLabel: exportBackup ? t("flowEditor.problems.backup") : undefined,
+      locate:
+        problem.entryId || problem.nodeId || exportBackup
+          ? () => emit("locate-problem", problem)
+          : undefined,
+    };
+  });
+  return [...overflows, ...rules, ...external];
+});
+
+function openProblems() {
+  problemsDock.value?.openPanel();
+}
 const arrangeLabel = computed(
   () =>
     `${t("flowEditor.controls.align")} / ${t("flowEditor.controls.distribute")}`,
@@ -455,7 +442,6 @@ function shouldSkipShortcut(event?: KeyboardEvent) {
 
 // The standalone workspace saves the live graph itself. Only serialize a
 // complete event payload for a host that subscribed to it.
-const host = getCurrentInstance();
 const emitGraphDataChange = () => {
   const listeners = host?.vnode.props;
   if (
@@ -1016,13 +1002,51 @@ function inspectNode(id: string) {
   updateSelectedCount();
 }
 
+// Problem navigation must not change the selection or open the inspector.
+let marker: Animation | undefined;
+function focusProblem(id?: string, entryId?: string) {
+  const flow = lf.value;
+  if (!flow) return;
+  const target =
+    (id && flow.getNodeModelById(id)) ||
+    (entryId &&
+      flow.graphModel.nodes.find((node) => {
+        const meta = node.properties.meta;
+        return (
+          node.visible !== false &&
+          meta?.visible !== false &&
+          !meta?.dojoShared &&
+          (meta?.dojoEntryId ?? meta?.teamCardId) === entryId
+        );
+      }));
+  if (!target) return;
+  flow.focusOn(target.id);
+  marker?.cancel();
+  const elements = containerRef.value?.querySelectorAll(".lf-node");
+  const element =
+    elements &&
+    Array.from(elements).find((node) => renderedNodeId(node) === target.id);
+  marker = element?.animate?.(
+    [
+      {
+        outline: "3px solid var(--el-color-primary, #365ef5)",
+        outlineOffset: "3px",
+      },
+    ],
+    { duration: 1600, easing: "step-start" },
+  );
+}
+
 defineExpose({
+  focusProblem,
   inspectNode,
+  openProblems,
   resizeCanvas,
 });
 
 // 销毁 LogicFlow
 onBeforeUnmount(() => {
+  marker?.cancel();
   disposeCanvasInteraction();
   disposeFlowEditorRuntime?.();
   disposeFlowEditorRuntime = null;
@@ -1046,6 +1070,13 @@ onBeforeUnmount(() => {
   flex: 1;
   overflow: hidden;
 }
+.canvas-workspace {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
 .flow-container {
   flex: 1;
   min-width: 0;
@@ -1062,6 +1093,13 @@ onBeforeUnmount(() => {
   --canvas-shadow: var(--el-box-shadow-lighter, 0 2px 8px #182b4614);
   --canvas-radius: var(--flow-radius, 5px);
   --canvas-control: var(--flow-control, 28px);
+}
+.flow-container :deep(.card-action-trigger) {
+  position: absolute;
+  right: var(--canvas-inset);
+  bottom: var(--canvas-inset);
+  z-index: 10;
+  margin: 0;
 }
 .flow-container--panning :deep(.lf-canvas-overlay) {
   cursor: grabbing;
@@ -1139,8 +1177,7 @@ onBeforeUnmount(() => {
   background: var(--canvas-hover);
   color: var(--canvas-accent);
 }
-.canvas-button:focus-visible,
-.problem-item:focus-visible {
+.canvas-button:focus-visible {
   outline: 1px solid var(--canvas-accent);
   outline-offset: -1px;
 }
@@ -1214,128 +1251,6 @@ onBeforeUnmount(() => {
 .control-hint {
   color: var(--canvas-muted);
   font-size: var(--flow-small, 12px);
-}
-.problems-dock {
-  position: absolute;
-  inset: auto 0 0;
-  z-index: 11;
-  display: flex;
-  flex-direction: column;
-  max-height: 65%;
-  pointer-events: none;
-}
-.problems-dock-bar {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 4px;
-  min-height: calc(var(--canvas-control) + 4px);
-  padding: 0 var(--canvas-inset);
-  background: var(--canvas-surface);
-  border-top: 1px solid var(--canvas-border);
-  pointer-events: auto;
-}
-.problems-dock-bar :deep(.card-action-trigger) {
-  min-height: var(--canvas-control);
-  margin: 0;
-  border-radius: var(--canvas-radius);
-  font-size: var(--flow-text, 13px);
-}
-.problems-badge {
-  min-width: 18px;
-  padding: 0 4px;
-  box-sizing: border-box;
-  background: var(--el-fill-color-light, #f5f7fa);
-  border-radius: 4px;
-  color: var(--canvas-muted);
-  font-size: var(--flow-small, 12px);
-  line-height: 18px;
-  text-align: center;
-  font-variant-numeric: tabular-nums;
-}
-.problems-badge.has-warnings,
-.problem-severity {
-  background: var(--el-color-warning-light-9, #fdf6ec);
-  color: var(--el-color-warning-dark-2, #9a6218);
-}
-.problems-panel {
-  height: 220px;
-  min-height: 0;
-  background: var(--canvas-surface);
-  border-top: 1px solid var(--canvas-border);
-  box-shadow: var(--canvas-shadow);
-  display: flex;
-  flex-direction: column;
-  pointer-events: auto;
-}
-.problems-header {
-  display: flex;
-  flex: 0 0 32px;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 0 12px;
-  border-bottom: 1px solid var(--canvas-border);
-  color: var(--canvas-text);
-  font-size: var(--flow-text, 13px);
-  font-weight: 600;
-}
-.problems-header span + span,
-.problems-empty,
-.problem-meta {
-  color: var(--canvas-muted);
-  font-size: var(--flow-small, 12px);
-  font-weight: 400;
-}
-.problems-empty {
-  flex: 1;
-  display: grid;
-  place-items: center;
-}
-.problems-list {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-}
-.problem-item {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  width: 100%;
-  padding: 8px 12px;
-  border: 0;
-  border-bottom: 1px solid var(--canvas-border);
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  text-align: start;
-  cursor: pointer;
-}
-.problem-item:hover,
-.problem-item:focus-visible {
-  background: var(--canvas-hover);
-}
-.problem-severity {
-  flex: none;
-  border-radius: 4px;
-  padding: 0 4px;
-  font-size: var(--flow-small, 12px);
-  line-height: 20px;
-}
-.problem-content {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.problem-message {
-  display: block;
-  color: var(--canvas-text);
-  font-size: var(--flow-text, 13px);
-  line-height: 1.4;
-}
-.problem-meta {
-  display: block;
-  margin-top: 4px;
-  line-height: 1.3;
 }
 .flow-container :deep(.lf-menu) {
   width: max-content;

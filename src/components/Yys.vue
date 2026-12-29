@@ -233,7 +233,6 @@ import "@vueup/vue-quill/dist/vue-quill.bubble.css";
 import "@vueup/vue-quill/dist/vue-quill.snow.css"; // 引入样式文件
 import * as ElementPlusIconsVue from "@element-plus/icons-vue";
 import _ from "lodash";
-import { ElMessage } from "element-plus";
 import { confirmFlowAction } from "@/utils/flowConfirm";
 import { useGlobalMessage } from "../ts/useGlobalMessage"; // 引入全局消息通知工具
 import { resolveAssetUrl } from "@/utils/assetUrl";
@@ -507,20 +506,20 @@ const importGroups = (file: File) => {
   reader.onload = (e: ProgressEvent<FileReader>) => {
     const result = e.target?.result;
     if (typeof result !== "string") {
-      ElMessage.error(t("yys.import.readFail"));
+      showMessage("error", t("yys.import.readFail"));
       return;
     }
 
     try {
       const importedData = JSON.parse(result);
       if (!Array.isArray(importedData)) {
-        ElMessage.error(t("yys.import.invalidFormat"));
+        showMessage("error", t("yys.import.invalidFormat"));
         return;
       }
       props.groups.splice(0, props.groups.length, ...importedData);
-      ElMessage.success(t("yys.import.success"));
+      showMessage("success", t("yys.import.success"));
     } catch (error) {
-      ElMessage.error(t("yys.import.invalidFormat"));
+      showMessage("error", t("yys.import.invalidFormat"));
     }
   };
   reader.readAsText(file);

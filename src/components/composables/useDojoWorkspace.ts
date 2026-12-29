@@ -1617,8 +1617,7 @@ export function useDojoWorkspace({
       if (!signal.aborted) report(error);
     } finally {
       if (pending === controller) {
-        if (failures.value.length && !loaded.length)
-          showMessage("warning", failures.value[0]);
+        for (const failure of failures.value) showMessage("warning", failure);
         pending = undefined;
         busy.value = false;
         progress.value = "";

@@ -51,7 +51,7 @@ import { migrateGraphData } from "@/utils/nodeMigration";
 import { renderSavedGraph } from "@/utils/renderSavedGraph";
 import { restoreCanvasTransform } from "@/components/composables/useToolbarCanvasRefresh";
 import { useSafeI18n } from "@/ts/useSafeI18n";
-import { useGlobalMessage } from "@/ts/useGlobalMessage";
+import { useEditorProblems, type EditorProblem } from "@/ts/useEditorProblems";
 
 import { getAssetDataSource } from "@/configs/assetCatalog";
 import type { GuideDraft } from "@/utils/guideLab/draft";
@@ -81,8 +81,9 @@ const heroNames = computed(() =>
 );
 const logicFlowScope = provideLogicFlowScope(createLogicFlowScope());
 const filesStore = useFilesStore();
-filesStore.bindLogicFlowScope(logicFlowScope);
-const { showMessage } = useGlobalMessage();
+const feedback = useEditorProblems(filesStore);
+const { showMessage } = feedback;
+filesStore.bindLogicFlowScope(logicFlowScope, showMessage);
 const { t } = useSafeI18n();
 const toolbar = ref<InstanceType<typeof Toolbar>>();
 provide(
@@ -91,6 +92,7 @@ provide(
 );
 const editor = ref<InstanceType<typeof FlowEditor>>();
 const workspaceBody = ref<HTMLElement>();
+const problemStatus = ref<HTMLElement>();
 const floatingProperties = ref(false);
 const overlayOpen = ref(false);
 let propertiesObserver: ResizeObserver | undefined;
@@ -216,7 +218,6 @@ const {
   selected,
   busy,
   progress,
-  failures,
   summary,
   layers,
   readLayers,
@@ -256,7 +257,15 @@ function appendGuide(draft: GuideDraft, original?: string) {
   closePanels();
 }
 
+function locateProblem(issue: EditorProblem) {
+  if (issue.action === "backup") {
+    filesStore.exportSavedWorkspace();
+    return;
+  }
+  editor.value?.focusProblem(issue.nodeId, issue.entryId);
+}
 const editors = useWorkspaceEditors(workspace);
+
 const { selection: editing, error: editorError } = editors;
 watch(
   [sidebarOpen, propertiesCollapsed],
@@ -559,16 +568,6 @@ watch(
       @use-template="applyTemplate"
       @content-applied="locateSection($event, 'preview')"
     />
-    <div v-if="filesStore.saveWarning" role="alert" class="workspace-warning">
-      {{ filesStore.saveWarning }}
-      <button
-        v-if="filesStore.hasSavedWorkspaceBackup"
-        type="button"
-        @click="filesStore.exportSavedWorkspace"
-      >
-        导出原存档
-      </button>
-    </div>
     <!-- 侧边栏和工作区 -->
     <div
       class="main-content"
@@ -651,10 +650,6 @@ watch(
               @delete-root="deleteRoot"
               @remove="remove"
             />
-            <details v-if="failures.length" class="workspace-errors">
-              <summary>{{ failures.length }} 张未导入</summary>
-              <div v-for="(m, i) in failures" :key="i">{{ m }}</div>
-            </details>
           </div>
           <GuideAssistant
             v-if="aiMounted"
@@ -779,7 +774,13 @@ watch(
             canvas-settings-in-toolbar
             :history-controls="workspace.history.controls"
             :text-overflows="workspace.textOverflows.value"
-            @inspect-overflow="locateLayer"
+            :problem-scope="workspace.current.value"
+            :problems="feedback.problems.value"
+            :problem-status="problemStatus"
+            @open-problems="(drawer || floatingProperties) && closePanels()"
+            @locate-problem="locateProblem"
+            @clear-problems="feedback.clear"
+            @inspect-overflow="editor?.focusProblem($event)"
             :preview-team-template="toolbar?.previewTeamTemplate"
             ref="editor"
             height="100%"
@@ -805,6 +806,7 @@ watch(
         </div>
       </div>
     </div>
+    <footer ref="problemStatus" class="problem-status-host" />
     <DialogManager />
   </div>
   <TeamImportMask
@@ -843,6 +845,7 @@ watch(
 }
 
 .container {
+  --flow-status-height: 24px;
   display: flex;
   flex-direction: column;
   height: 100vh;
@@ -857,17 +860,6 @@ watch(
   z-index: 1; /* 确保 Toolbar 在上层 */
 }
 
-.workspace-warning {
-  padding: 6px 12px;
-  color: #854d0e;
-  background: #fff7df;
-  font-size: 13px;
-}
-.workspace-warning button {
-  color: inherit;
-  text-decoration: underline;
-  margin-left: 8px;
-}
 .main-content {
   position: relative;
   z-index: 0;
@@ -886,6 +878,10 @@ watch(
   overflow-y: auto; /* 允许侧边栏内容滚动 */
 }
 
+.problem-status-host {
+  flex: none;
+  min-width: 0;
+}
 .workspace {
   flex: 1;
   min-width: 0;
@@ -974,6 +970,9 @@ watch(
 }
 
 @media (max-width: 719px) {
+  .container {
+    --flow-status-height: 34px;
+  }
   .main-content .flow-left {
     position: absolute;
     z-index: 102;
@@ -1117,16 +1116,6 @@ watch(
 .is-resizing,
 .is-splitting {
   user-select: none;
-}
-.workspace-errors {
-  padding: 6px 12px;
-  font-size: 12px;
-  max-height: 80px;
-  overflow: auto;
-  color: var(--el-color-warning-dark-2);
-}
-.workspace-errors summary {
-  cursor: pointer;
 }
 .workspace-layers {
   padding: 0 8px 10px;

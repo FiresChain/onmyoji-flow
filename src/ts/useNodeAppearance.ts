@@ -1,4 +1,11 @@
-import { computed, inject, onBeforeUnmount, onMounted, ref } from "vue";
+import {
+  computed,
+  getCurrentInstance,
+  inject,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+} from "vue";
 import { EventType } from "@logicflow/core";
 import {
   normalizeNodeStyle,
@@ -9,9 +16,20 @@ import {
 
 type PropsChangeHandler = (props: any, node: any) => void;
 
+// A DOM property is available for hit testing but is not serialized into the
+// exported SVG or the workspace. Ownership stays local to each rendered view.
+const owner = Symbol("flow-node");
+type NodeElement = Element & { [owner]?: string };
+
+export function renderedNodeId(target: Element | null) {
+  const node = target?.closest<NodeElement>(".lf-node");
+  return node?.[owner];
+}
+
 export function useNodeAppearance(options?: {
   onPropsChange?: PropsChangeHandler;
 }) {
+  const view = getCurrentInstance();
   const getNode = inject("getNode") as (() => any) | undefined;
   const getGraph = inject("getGraph") as (() => any) | undefined;
 
@@ -35,6 +53,10 @@ export function useNodeAppearance(options?: {
   onMounted(() => {
     let node = getNode?.();
     const graph = getGraph?.();
+    const root = view?.vnode.el;
+    const element =
+      root instanceof Element ? root.closest<NodeElement>(".lf-node") : null;
+    if (element && node?.id) element[owner] = node.id;
 
     syncFromProps(node?.properties, node);
 
@@ -55,6 +77,7 @@ export function useNodeAppearance(options?: {
     graph?.eventCenter.on(EventType.NODE_PROPERTIES_CHANGE, handler);
     graph?.eventCenter.on(EventType.GRAPH_RENDERED, refresh);
     offChange = () => {
+      if (element?.[owner] === node?.id && element) delete element[owner];
       graph?.eventCenter.off(EventType.NODE_PROPERTIES_CHANGE, handler);
       graph?.eventCenter.off(EventType.GRAPH_RENDERED, refresh);
     };
