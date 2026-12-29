@@ -1,0 +1,273 @@
+import type { DojoEntry, DojoProject } from "@/types/dojo";
+import type {
+  GameLineupView,
+  GamePick,
+  GameTarget,
+} from "@/types/gameWorkspace";
+import { projectLinkedResult } from "./dojoGraph";
+import { sameValue } from "./dojoMerge";
+import { refFromBuildId } from "./formationBuildRef";
+import {
+  guideHeroKey,
+  parseGuideDraft,
+  type GuideDraft,
+} from "./guideLab/draft";
+import { expandLineupMatchup } from "./guideLab/lineupEditor";
+import {
+  applyTeamEntryDraft,
+  createTeamEntryDraft,
+  entryConfigEnabled,
+  setTeamBuildRef,
+  teamEntryDraftChanged,
+  teamEntryDraftError,
+  type TeamEntryDraft,
+} from "./teamEntryEdit";
+
+type DraftBuild = GuideDraft["builds"][number];
+type DraftMaster = GuideDraft["onmyoji"][number];
+export type BuildSource =
+  | { kind: "text"; id: string; build: DraftBuild }
+  | { kind: "code"; entry: DojoEntry; slot: number };
+
+type ResolvedPick = {
+  target: GameTarget;
+  configKey?: string;
+  summary: string;
+};
+const pickKey = ({ entryId, lineupId, slot, candidate }: GameTarget) =>
+  JSON.stringify([entryId, lineupId, slot, candidate ?? 0]);
+
+function linkedPicks(project: DojoProject) {
+  const rows = new Map<string, ResolvedPick>();
+  if (project.layout !== "dojo") return rows;
+  for (const group of projectLinkedResult(project).battles) {
+    const entryId = group.entryId;
+    if (!entryId) continue;
+    for (const [index, primary] of group.members.entries()) {
+      const slot = group.memberSlots?.[index];
+      if (slot === undefined || slot === 0) continue;
+      const picks = [primary, ...(group.alternatives?.[slot] ?? [])];
+      for (const [candidate, member] of picks.entries()) {
+        const target = {
+          entryId,
+          lineupId: group.partId ?? entryId,
+          slot,
+          candidate,
+        };
+        rows.set(pickKey(target), {
+          target,
+          configKey: member.configKey,
+          summary: [member.sets, member.twoPiece, member.speed]
+            .filter(Boolean)
+            .join(" · "),
+        });
+      }
+    }
+  }
+  return rows;
+}
+
+function sourceFor(
+  project: DojoProject,
+  key: string | undefined,
+): BuildSource | undefined {
+  if (!key) return;
+  if (key.startsWith("text:")) {
+    const id = key.slice(5);
+    const guide = project.guide;
+    const build = guide?.draft.builds[guide.keys.builds.indexOf(id)];
+    if (build) return { kind: "text", id, build };
+  } else {
+    const ref = refFromBuildId(key);
+    const entry = project.entries.find(({ id }) => id === ref?.entryId);
+    if (
+      entry?.role === "config" &&
+      ref &&
+      entryConfigEnabled(entry.source as TeamEntryDraft["source"], ref.slot)
+    )
+      return { kind: "code", entry, slot: ref.slot };
+  }
+}
+
+function referenceKey(source: BuildSource) {
+  return source.kind === "text"
+    ? (source.build.buildId ?? source.id)
+    : source.entry.id + ":" + source.slot;
+}
+
+interface EquipmentView {
+  scope: GameTarget & { slot: number; candidate: number };
+  pick: GamePick;
+  master?: DraftMaster;
+  masterId?: string;
+  masterUses?: number;
+  source?: BuildSource;
+  code?: { entry: DojoEntry; draft: TeamEntryDraft };
+  ownBuild?: boolean;
+  localText?: boolean;
+  summary?: string;
+  buildCount: number;
+}
+
+export function getGameEquipment(
+  project: DojoProject,
+  target: GameTarget,
+  view: GameLineupView,
+): EquipmentView | undefined {
+  const guide = project.guide;
+  const buildIndex = guide?.keys.builds.indexOf(target.entryId) ?? -1;
+  const masterIndex = guide?.keys.onmyoji.indexOf(target.entryId) ?? -1;
+  const entry = project.entries.find(
+    ({ id }) => id === (target.lineupId ?? target.entryId),
+  );
+  const slot =
+    target.slot ?? (buildIndex >= 0 ? 1 : masterIndex >= 0 ? 0 : undefined);
+  const candidate = target.candidate ?? 0;
+  const pick = slot === undefined ? undefined : view.hands[slot]?.[candidate];
+  if (slot === undefined || !pick) return;
+  const lineupId = target.lineupId ?? entry?.id ?? view.lines[0]?.id;
+  const scope = {
+    ...target,
+    entryId: entry?.id ?? target.entryId,
+    lineupId,
+    slot,
+    candidate,
+  };
+  const linked = linkedPicks(project);
+  const current = linked.get(pickKey(scope));
+  const ownDraft = entry && createTeamEntryDraft(entry);
+  const ownBuild =
+    !!ownDraft &&
+    slot > 0 &&
+    candidate === 0 &&
+    entryConfigEnabled(ownDraft.source, slot);
+  if (slot === 0) {
+    const isCode = !!entry && !!ownDraft;
+    const matchingMaster =
+      masterIndex >= 0
+        ? masterIndex
+        : (guide?.draft.onmyoji.findIndex(
+            ({ name }) => guideHeroKey(name) === guideHeroKey(pick.name),
+          ) ?? -1);
+    const masterId = guide?.keys.onmyoji[matchingMaster];
+    const master = guide?.draft.onmyoji[matchingMaster];
+    return {
+      scope,
+      pick,
+      master,
+      masterId,
+      masterUses:
+        guide?.draft.matchups.reduce((count, matchup) => {
+          const { base } = matchup.changes.length
+            ? expandLineupMatchup(matchup)
+            : matchup;
+          return (
+            count +
+            base.filter(({ onmyoji }) =>
+              onmyoji.some(
+                (name) => guideHeroKey(name) === guideHeroKey(pick.name),
+              ),
+            ).length
+          );
+        }, 0) ?? 0,
+      code: isCode ? { entry, draft: ownDraft } : undefined,
+      summary: isCode
+        ? pick.summary
+        : master?.skills.join(" / ") || pick.summary,
+      buildCount: 0,
+    };
+  }
+
+  const pickedRef = refFromBuildId(pick.buildKey);
+  const pickedText = pickedRef?.entryId.startsWith("text-")
+    ? (guide?.draft.builds.findIndex(
+        (row, i) => (row.buildId ?? guide.keys.builds[i]) === pick.buildKey,
+      ) ?? -1)
+    : -1;
+  const effectiveKey =
+    buildIndex >= 0
+      ? "text:" + guide!.keys.builds[buildIndex]
+      : current
+        ? current.configKey
+        : pickedText >= 0
+          ? "text:" + guide!.keys.builds[pickedText]
+          : pick.buildKey;
+  const codeConfig =
+    project.layout === "dojo" && entry?.role === "config" && candidate === 0;
+  const source = codeConfig
+    ? { kind: "code" as const, entry, slot }
+    : project.layout === "dojo"
+      ? sourceFor(project, effectiveKey)
+      : undefined;
+  const sourceKey =
+    source?.kind === "code" ? referenceKey(source) : effectiveKey;
+  return {
+    scope,
+    pick,
+    source,
+    buildCount: source
+      ? Array.from(linked.values()).filter(
+          ({ configKey }) => configKey === sourceKey,
+        ).length
+      : 0,
+    code:
+      entry &&
+      ownDraft &&
+      candidate === 0 &&
+      (entry.role !== "config" || project.layout !== "dojo")
+        ? { entry, draft: ownDraft }
+        : undefined,
+    ownBuild,
+    localText: view.kind === "text" && lineupId !== undefined && buildIndex < 0,
+    summary: current?.summary || pick.summary,
+  };
+}
+
+function updateGuide(
+  project: DojoProject,
+  draft: GuideDraft,
+  keys = project.guide?.keys,
+) {
+  if (!project.guide || !keys) throw Error("找不到文字攻略。");
+  parseGuideDraft(draft, {
+    projectRefs: true,
+    expandedLineups: true,
+    preserveMasterRows: true,
+  });
+  return { ...project, guide: { ...project.guide, draft, keys } };
+}
+
+export function updateSharedBuild(
+  project: DojoProject,
+  id: string,
+  value: DraftBuild,
+) {
+  const guide = project.guide;
+  const index = guide?.keys.builds.indexOf(id) ?? -1;
+  if (!guide || index < 0) throw Error("该配置已经移除。");
+  const builds = [...guide.draft.builds];
+  const { hero, buildId } = builds[index];
+  builds[index] = { ...value, hero, buildId };
+  if (sameValue(builds[index], guide.draft.builds[index])) return project;
+  return updateGuide(project, { ...guide.draft, builds });
+}
+
+export function updateCodeEquipment(
+  project: DojoProject,
+  entry: DojoEntry,
+  slot: number,
+  draft: TeamEntryDraft,
+) {
+  if (!project.entries.includes(entry)) throw Error("该阵容已经变化。");
+  const error = teamEntryDraftError(entry, draft);
+  if (error) throw Error(error);
+  if (!teamEntryDraftChanged(entry, draft)) return project;
+  const local = { ...draft };
+  if (slot > 0 && entryConfigEnabled(local.source, slot))
+    setTeamBuildRef(local, slot);
+  const updated = applyTeamEntryDraft(entry, local);
+  return {
+    ...project,
+    entries: project.entries.map((row) => (row === entry ? updated : row)),
+  };
+}

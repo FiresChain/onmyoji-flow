@@ -194,11 +194,30 @@ export function prepareGameArtwork(
   const updated = live.nodes.map((node) => {
     const pair = pairs.get(node.id);
     if (!pair || node.properties.meta?.independentContent === true) return node;
+    // Only a deliberate choice on the selected icon supersedes local artwork.
+    // Keep its geometry and style. Neighbouring overrides retain the usual guard.
+    if (
+      context.edit.type === "equipment" &&
+      context.edit.assetNodeId === node.id &&
+      node.type === "assetSelector" &&
+      pair.next.properties.selectedAsset?.library === "yuhun"
+    ) {
+      return {
+        ...node,
+        properties: {
+          ...node.properties,
+          assetLibrary: "yuhun" as const,
+          selectedAsset: pair.next.properties.selectedAsset,
+        },
+      };
+    }
     return syncLayerContent(
       pair.former.node,
       node,
       pair.next,
-      pair.former.target.field === "name" && !!pair.former.target.slot,
+      context.edit.type === "replace" &&
+        pair.former.target.field === "name" &&
+        !!pair.former.target.slot,
     );
   });
   return {

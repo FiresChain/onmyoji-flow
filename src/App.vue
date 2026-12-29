@@ -56,6 +56,7 @@ import {
 import { migrateGraphData } from "@/utils/nodeMigration";
 import { renderSavedGraph } from "@/utils/renderSavedGraph";
 import { restoreCanvasTransform } from "@/components/composables/useToolbarCanvasRefresh";
+import FormationAssetPicker from "@/components/common/FormationAssetPicker.vue";
 import GameMemberPicker from "@/components/flow/GameMemberPicker.vue";
 import { describeLayerBinding } from "@/utils/layerBinding";
 import type { ElementBinding } from "@/types/gameWorkspace";
@@ -284,6 +285,7 @@ const games = useGameWorkspace(
   showInspector,
 );
 
+const { replaceMember, suitPicker } = games;
 const inspectedLayer = computed(() => {
   const node = games.selectedNode.value;
   if (!node || !games.available.value || toolbar.value?.isDesignTab()) return;
@@ -299,10 +301,28 @@ const elementBinding = computed<ElementBinding | undefined>(() => {
   const layer = inspectedLayer.value;
   const node = games.selectedNode.value;
   if (!layer?.path.length || !node || layer.id !== node.id) return;
-  const action = games.replaceMember.value;
-  if (node.type === "assetSelector" && action?.id === node.id)
-    return { id: node.id, assetAction: action };
-  return { id: node.id };
+  const id = node.id;
+  const binding = { id };
+  if (node.type !== "assetSelector") return binding;
+  if (replaceMember.value?.id === id)
+    return { ...binding, assetAction: replaceMember.value };
+  const linkedSuit =
+    node.properties.assetLibrary === "yuhun" ||
+    node.properties.selectedAsset?.library === "yuhun";
+  if (!linkedSuit) return binding;
+  return {
+    ...binding,
+    assetAction: {
+      label: "选择御魂",
+      pick: () => {
+        if (games.layer.value === id && games.chooseSuit() === false)
+          void editors.open(
+            filesStore.activeFileId,
+            games.target.value?.entryId,
+          );
+      },
+    },
+  };
 });
 const { selection: editing, error: editorError } = editors;
 watch(
@@ -909,6 +929,14 @@ watch(
     </div>
     <footer ref="problemStatus" class="problem-status-host" />
     <GameMemberPicker :editor="games" />
+    <FormationAssetPicker
+      v-if="suitPicker"
+      library="yuhun"
+      :items="suitPicker.options.items"
+      :current="suitPicker.current"
+      @select="suitPicker?.apply($event)"
+      @close="suitPicker = undefined"
+    />
     <DialogManager />
   </div>
   <TeamImportMask

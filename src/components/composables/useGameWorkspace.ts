@@ -23,6 +23,8 @@ import {
   entryConfigEnabled,
   entryTarget,
 } from "@/utils/teamEntryEdit";
+import { boundSuitPicker, type BoundSuitPicker } from "@/utils/boundEquipment";
+import type { DisplayAssetRecord } from "@/configs/assetCatalog";
 import { createGameTargets } from "@/utils/gameTargets";
 import type { useDojoWorkspace } from "./useDojoWorkspace";
 import type { WorkspaceFile } from "./useWorkspaceHistory";
@@ -236,6 +238,89 @@ export function useGameWorkspace(
       return false;
     }
   }
+  const suitPicker = shallowRef<{
+    options: BoundSuitPicker;
+    current?: { name: string };
+    apply: (choice: DisplayAssetRecord) => void;
+  }>();
+  watch(
+    [current, project, layer],
+    () => {
+      suitPicker.value = undefined;
+    },
+    { flush: "sync" },
+  );
+  function chooseSuit() {
+    const file = current.value,
+      previous = project.value,
+      id = layer.value,
+      line = view.value;
+    const model = instance()?.getNodeModelById(id);
+    const origin = targets.value?.sectionTarget(id);
+    if (
+      !model ||
+      !file ||
+      !origin ||
+      !line ||
+      busy.value ||
+      model.properties.meta?.independentContent === true
+    )
+      return;
+    try {
+      const generated = workspace.generatedLayer(id);
+      const options =
+        generated && boundSuitPicker(previous, origin, line, generated);
+      if (!options) return false;
+      const live = model.properties.selectedAsset;
+      suitPicker.value = {
+        options,
+        current: live?.name ? { name: live.name } : undefined,
+        apply(item) {
+          if (
+            disposed ||
+            suitPicker.value?.options !== options ||
+            busy.value ||
+            file !== current.value ||
+            previous !== project.value ||
+            id !== layer.value ||
+            instance()?.getNodeModelById(id) !== model ||
+            item.library !== "yuhun"
+          )
+            return;
+          try {
+            let next = options.change(item);
+            // Selecting the source value on an older, visually overridden
+            // layer still needs a merge, even if the formation is unchanged.
+            if (
+              next === previous &&
+              live?.assetId !== generated.properties.selectedAsset?.assetId
+            )
+              next = { ...previous };
+            workspace.saveGame(previous, next, {
+              target: origin,
+              edit: { type: "equipment", assetNodeId: id },
+            });
+          } catch (cause) {
+            showMessage(
+              "error",
+              cause instanceof Error
+                ? cause.message
+                : "御魂修改失败，已保留原稿。",
+              { nodeId: id },
+            );
+          }
+        },
+      };
+      return true;
+    } catch (cause) {
+      showMessage(
+        "error",
+        cause instanceof Error ? cause.message : "无法读取御魂配置。",
+        { nodeId: id },
+      );
+      return;
+    }
+  }
   let confirmingDetach = false;
   async function detachContent(id: string, label: string) {
     const file = current.value,
@@ -363,6 +448,9 @@ export function useGameWorkspace(
     view,
     available,
     activeConfig,
+    target,
+    suitPicker,
+    chooseSuit,
     detachContent,
     replaceMember,
     picker,

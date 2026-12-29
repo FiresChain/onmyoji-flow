@@ -872,6 +872,16 @@ export function useDojoWorkspace({
     commit(next);
   }
 
+  // Reconstruct the original template value on demand. Local artwork may
+  // differ from the business source. This does not render or modify the sheet.
+  function generatedLayer(id: string) {
+    const file = current.value;
+    if (!file?.teamOutput) throw Error("找不到原阵容。");
+    const live = snapshot(file);
+    const p = project.value;
+    const graph = projectGraph(p, sources.urls(p, live, false), live);
+    return graph.nodes.find((node) => node.id === id);
+  }
   function detachLayer(node: GraphNode) {
     const file = current.value,
       lf = instance();
@@ -1676,6 +1686,7 @@ export function useDojoWorkspace({
     detachLayer,
     saveDojo,
     saveGame,
+    generatedLayer,
     transfer,
     modeSwitchDisabledReason,
     switchMode,

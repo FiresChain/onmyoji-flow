@@ -46,5 +46,8 @@ export interface GameLineupView {
 
 export type GameBuildChoice = BuildChoice & { heroId?: number };
 export type GameEdit = { type: "replace"; name: string; buildKey?: string };
-export type GameEditContext = { target: GameTarget; edit: GameEdit };
+export type GameEditContext = {
+  target: GameTarget;
+  edit: GameEdit | { type: "equipment"; assetNodeId?: string };
+};
 export type GameUpdate = { project: DojoProject; target: GameTarget };
