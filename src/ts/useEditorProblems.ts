@@ -7,6 +7,8 @@ import {
   type InjectionKey,
 } from "vue";
 import type { useFilesStore } from "./useStore";
+import type { SnapshotImageIssue } from "@/utils/snapshotImages";
+import type { LongTextOverflow } from "@/utils/longSectionCanvas";
 
 export type EditorProblem = {
   id: string;
@@ -24,8 +26,13 @@ type Report = (
   message: string,
   location?: Partial<Pick<EditorProblem, "nodeId" | "entryId" | "hint">>,
 ) => void;
+type CaptureIssues = {
+  missing: SnapshotImageIssue[];
+  overflows: LongTextOverflow[];
+};
 type Sink = {
   showMessage: Report;
+  capture: (fileId: string, issues: CaptureIssues) => void;
 };
 const key: InjectionKey<Sink> = Symbol("flow-problems");
 // Vue inject looks at ancestors only. Composables called by the editor root
@@ -37,6 +44,7 @@ export function useProblemSink() {
 }
 export function useEditorProblems(store: FileStore) {
   const logs = shallowReactive(new WeakMap<Scope, EditorProblem[]>());
+  const images = shallowReactive(new WeakMap<Scope, EditorProblem[]>());
   const empty = {};
   const current = () => store.getTab(store.activeFileId) ?? empty;
   let serial = 0;
@@ -65,7 +73,27 @@ export function useEditorProblems(store: FileStore) {
       ].slice(0, 100),
     );
   };
-  const sink = { showMessage };
+  function capture(fileId: string, { missing }: CaptureIssues) {
+    const file = store.getTab(fileId);
+    if (!file) return;
+    // Live text diagnostics already track corrections. Never duplicate a frozen
+    // clipping report from the export preview in the current canvas.
+    images.set(
+      file,
+      missing.map((item, index) => ({
+        id: "image:" + (item.id ?? index),
+        severity: "error",
+        nodeId: item.id,
+        message:
+          "「" +
+          item.name +
+          "」" +
+          (item.reason === "timeout" ? "加载超时" : "加载失败"),
+        hint: "检查或替换图片后重试导出。",
+      })),
+    );
+  }
+  const sink = { showMessage, capture };
   const owner = getCurrentInstance();
   if (owner) {
     roots.set(owner, sink);
@@ -86,10 +114,10 @@ export function useEditorProblems(store: FileStore) {
           },
         ]
       : [];
-    return [...storage, ...(logs.get(file) ?? [])];
+    return [...storage, ...(images.get(file) ?? []), ...(logs.get(file) ?? [])];
   });
   function clear() {
     logs.delete(current());
   }
-  return { problems, clear, showMessage };
+  return { problems, clear, showMessage, capture };
 }

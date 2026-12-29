@@ -7,6 +7,11 @@ import {
 } from "vue";
 import type { GraphDocument } from "@/ts/schema";
 import type { TeamOutput } from "@/types/guideDocument";
+import type { LongTextOverflow } from "@/utils/longSectionCanvas";
+import {
+  SnapshotImageError,
+  type SnapshotImageIssue,
+} from "@/utils/snapshotImages";
 import { sheetFilename, tabFileStem } from "@/utils/linkedPageExport";
 
 export type CapturedCanvas = {
@@ -14,7 +19,9 @@ export type CapturedCanvas = {
   paged: boolean;
   continuous: boolean;
   cover: boolean;
+  overflows?: LongTextOverflow[];
 };
+type Preview = CapturedCanvas | SnapshotImageError;
 type CanvasNode = {
   type: string;
   visible?: boolean;
@@ -68,18 +75,28 @@ function canvasScope(file: CanvasFile, live?: CanvasNode[]) {
 export function useSnapshotPreview(
   state: { previewImage: string | null; previewVisible: boolean },
   files: { activeFileId: string; fileList: CanvasFile[] },
-  capture: (graph?: GraphDocument) => Promise<CapturedCanvas | null>,
+  capture: (
+    graph?: GraphDocument,
+    retry?: boolean,
+  ) => Promise<CapturedCanvas | null>,
   report: (message: string) => void,
   currentNodes: () => CanvasNode[] | undefined,
+  onIssues?: (
+    fileId: string,
+    data: { missing: SnapshotImageIssue[]; overflows: LongTextOverflow[] },
+  ) => void,
 ) {
   const targets = shallowRef<Target[]>([]);
   const selected = ref<string[]>([]);
   const shown = ref("");
-  const output = shallowRef<CapturedCanvas>();
+  const result = shallowRef<Preview>();
+  const output = computed(() =>
+    result.value instanceof SnapshotImageError ? undefined : result.value,
+  );
   const emptyActive = ref(false);
   const index = ref(0);
   const busy = ref("");
-  const cache = new Map<string, CapturedCanvas>();
+  const cache = new Map<string, Preview>();
   let pageUrl = "",
     generation = 0;
   const chosen = computed(() =>
@@ -94,7 +111,7 @@ export function useSnapshotPreview(
     generation++;
     cache.clear();
     release();
-    output.value = undefined;
+    result.value = undefined;
     emptyActive.value = false;
     targets.value = [];
     selected.value = [];
@@ -112,16 +129,30 @@ export function useSnapshotPreview(
     state.previewImage = pageUrl;
   }
   // Only render a tab when the user views it or includes it in a download.
-  async function getOutput(target: Target) {
+  async function getOutput(target: Target, retry = false) {
     const cached = cache.get(target.id);
-    if (cached) return cached;
+    if (cached && !retry) return cached;
     const turn = generation;
     const { activeFileId, fileList } = files;
-    const next = await capture(target.graph);
+    let next: Preview | null;
+    try {
+      next = retry
+        ? await capture(target.graph, true)
+        : await capture(target.graph);
+    } catch (error) {
+      if (!(error instanceof SnapshotImageError)) throw error;
+      next = error;
+    }
     if (!next || turn !== generation) return null;
     if (files.activeFileId !== activeFileId || files.fileList !== fileList)
       throw new Error("工作区已切换，请重新导出");
     cache.set(target.id, next);
+    onIssues?.(
+      target.id,
+      next instanceof SnapshotImageError
+        ? { missing: next.issues, overflows: [] }
+        : { missing: [], overflows: next.overflows ?? [] },
+    );
     return next;
   }
   async function run(label: string, task: () => Promise<void>) {
@@ -141,15 +172,21 @@ export function useSnapshotPreview(
       if (turn === generation) busy.value = "";
     }
   }
-  async function applySelection(ids: string[], focus: string) {
+  function display(target: Target, next: Preview) {
+    shown.value = target.id;
+    result.value = next;
+    if (next instanceof SnapshotImageError) {
+      release();
+      state.previewImage = null;
+    } else selectPage(0);
+  }
+  async function applySelection(ids: string[], focus: string, retry = false) {
     const turn = generation;
     const target = targets.value.find((t) => t.id === focus);
-    if (target && focus !== shown.value) {
-      const next = await getOutput(target);
+    if (target && (focus !== shown.value || retry)) {
+      const next = await getOutput(target, retry);
       if (!next || turn !== generation) return;
-      output.value = next;
-      shown.value = focus;
-      selectPage(0);
+      display(target, next);
     }
     selected.value = ids;
   }
@@ -203,7 +240,7 @@ export function useSnapshotPreview(
       const first = current ? activeId : targets.value[0].id;
       emptyActive.value = !current;
       await applySelection([first], first);
-      if (turn === generation && output.value) state.previewVisible = true;
+      if (turn === generation && result.value) state.previewVisible = true;
     });
   }
   async function archive() {
@@ -215,6 +252,11 @@ export function useSnapshotPreview(
       busy.value = `生成 ${i + 1}/${list.length} · ${target.name}`;
       const tab = await getOutput(target);
       if (!tab || turn !== generation) return [];
+      // Show the failed canvas without offering a partial ZIP.
+      if (tab instanceof SnapshotImageError) {
+        display(target, tab);
+        return [];
+      }
       const base = tabFileStem(target.name);
       let stem = base;
       for (let copy = 2; used.has(stem.toLowerCase()); copy++)
@@ -234,6 +276,11 @@ export function useSnapshotPreview(
     run,
     archive,
     emptyActive,
+    missingImages: computed(() =>
+      result.value instanceof SnapshotImageError ? result.value.issues : [],
+    ),
+    retry: () =>
+      run("重试加载", () => applySelection(selected.value, shown.value, true)),
     preview,
     check,
     selectPage,

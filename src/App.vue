@@ -320,6 +320,11 @@ async function locateLayer(id: string) {
   inspectField(id);
   lf.graphModel.eventCenter.emit(measureSectionEvent, { id });
 }
+async function locateExportIssue(fileId: string, nodeId: string) {
+  await activate(fileId);
+  await nextTick();
+  if (filesStore.activeFileId === fileId) editor.value?.focusProblem(nodeId);
+}
 const activeFileModel = computed({
   get: () => filesStore.activeFileId,
   set: (value: string) => filesStore.setActiveFile(value),
@@ -571,6 +576,7 @@ watch(
       @choose-theme="chooseTheme"
       @use-template="applyTemplate"
       @content-applied="locateSection($event, 'preview')"
+      @locate-export-issue="locateExportIssue"
     />
     <!-- 侧边栏和工作区 -->
     <div

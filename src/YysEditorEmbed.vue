@@ -19,6 +19,7 @@
             :pinia-instance="localPinia"
             @save="handleSave"
             @cancel="handleCancel"
+            @locate-export-issue="locateExportIssue"
           />
         </div>
 
@@ -780,6 +781,11 @@ const handleGraphDataChange = (graphData: GraphData) => {
   const latestData = getGraphData();
   emit("update:data", latestData ?? graphData);
 };
+
+function locateExportIssue(fileId: string, nodeId: string) {
+  if (fileId === filesStore.activeFileId)
+    flowEditorRef.value?.focusProblem(nodeId);
+}
 
 // 公开方法（供父组件调用）
 const getGraphData = (): GraphData | null => {

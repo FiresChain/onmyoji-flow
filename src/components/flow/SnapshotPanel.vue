@@ -10,12 +10,13 @@ const props = defineProps<{
   coverLabel: string;
   downloadLabel: string;
 }>();
-defineEmits<{ download: []; archive: [] }>();
+defineEmits<{ download: []; archive: []; locate: [nodeId: string] }>();
 const session = reactive(props.session);
 const multi = computed(() => session.multiple);
 const current = computed(() =>
   session.targets.find((tab) => tab.id === session.shown),
 );
+const missing = computed(() => session.missingImages.length > 0);
 const all = computed(() => session.selected.length === session.targets.length);
 const progress = computed(() => session.busy || "");
 const canArchive = computed(() => multi.value || session.count > 1);
@@ -30,7 +31,11 @@ function selectAll() {
 }
 </script>
 <template>
-  <section class="snapshot-panel" :aria-busy="!!progress">
+  <section
+    class="snapshot-panel"
+    :class="{ blocked: missing }"
+    :aria-busy="!!progress"
+  >
     <aside
       v-if="session.targets.length > 1"
       class="export-tabs"
@@ -79,6 +84,7 @@ function selectAll() {
         当前画布为空，预览和下载将使用其他画布。
       </div>
       <SnapshotViewport
+        v-if="!missing"
         :src="src"
         :alt="alt"
         :fit-page="session.paged || session.cover"
@@ -94,7 +100,43 @@ function selectAll() {
           </div>
         </template>
       </SnapshotViewport>
-      <div class="snapshot-actions">
+      <div v-if="missing" class="image-failures" role="alert">
+        <strong
+          >「{{ current?.label }}」有
+          {{ session.missingImages.length }} 张图片未加载，暂不能导出</strong
+        >
+        <div class="issue-list">
+          <div
+            v-for="(issue, i) in session.missingImages"
+            :key="i"
+            class="issue-row"
+          >
+            <span
+              >{{ issue.name }} ·
+              {{ issue.reason === "timeout" ? "加载超时" : "加载失败" }}</span
+            >
+            <button
+              v-if="issue.id"
+              type="button"
+              :disabled="!!progress"
+              @click="$emit('locate', issue.id)"
+            >
+              定位图片
+            </button>
+          </div>
+        </div>
+        <div class="retry-images">
+          <span v-if="multi">取消勾选此画布后，可先导出其他画布。</span>
+          <el-button
+            type="primary"
+            :loading="!!progress"
+            @click="session.retry()"
+          >
+            重试加载
+          </el-button>
+        </div>
+      </div>
+      <div v-if="!missing" class="snapshot-actions">
         <div v-if="session.count > 1" class="snapshot-navigation">
           <el-button
             :disabled="!!progress || session.index === 0"
@@ -161,6 +203,13 @@ function selectAll() {
   height: calc(92dvh - 94px);
   gap: 16px;
   color: var(--el-text-color-primary);
+}
+.snapshot-panel.blocked {
+  height: auto;
+  max-height: 80dvh;
+}
+.blocked .tab-list {
+  max-height: 40dvh;
 }
 .snapshot-main {
   flex-direction: column;
@@ -245,12 +294,56 @@ function selectAll() {
   min-width: 0;
   max-width: min(400px, 100%);
 }
-.export-notice {
+.export-notice,
+.image-failures {
   padding: 8px 12px;
   background: var(--el-color-warning-light-9);
   border-radius: var(--flow-radius, 5px);
   line-height: 1.5;
   font-size: 13px;
+}
+.image-failures {
+  margin: auto;
+  width: 100%;
+  box-sizing: border-box;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  padding: 16px;
+}
+.retry-images {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+}
+.retry-images span {
+  margin-right: auto;
+}
+.issue-list {
+  overflow: auto;
+  max-height: min(132px, 22dvh);
+  min-width: 0;
+}
+.issue-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.issue-row span {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.issue-row button {
+  color: var(--el-color-primary);
+  padding: 4px 0 4px 8px;
+  font: inherit;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  flex-shrink: 0;
 }
 .snapshot-actions,
 .snapshot-navigation {
@@ -305,6 +398,13 @@ function selectAll() {
   }
   .snapshot-scope {
     gap: 4px 8px;
+  }
+  .issue-row button {
+    min-height: 36px;
+  }
+  .issue-row span {
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
   .snapshot-actions,
   .snapshot-navigation {

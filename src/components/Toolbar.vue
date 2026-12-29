@@ -211,21 +211,23 @@
       class="onmyoji-flow-dialog snapshot-dialog"
       id="preview-container"
       v-model="state.previewVisible"
-      width="94vw"
+      :width="snapshotBlocked ? 'min(94vw, 720px)' : '94vw'"
+      :align-center="snapshotBlocked"
       top="3vh"
       title="导出图片"
       :before-close="handleClose"
       @closed="!state.previewVisible && snapshot.clear()"
     >
       <SnapshotPanel
-        v-if="snapshot && state.previewImage"
+        v-if="snapshot && state.previewVisible"
         :session="snapshot"
-        :src="state.previewImage"
+        :src="state.previewImage ?? ''"
         :alt="t('preview.alt')"
         :cover-label="t('importDialog.downloadCover')"
         :download-label="t('common.download')"
         @download="downloadImage"
         @archive="downloadPages"
+        @locate="locateExportIssue"
       />
     </el-dialog>
 
@@ -1074,6 +1076,7 @@ const emit = defineEmits<{
   "use-template": [template: TeamTemplate];
   "choose-theme": [id: string];
   "content-applied": [kind: ContentKind];
+  "locate-export-issue": [fileId: string, nodeId: string];
 }>();
 
 const filesStore = props.piniaInstance
@@ -1409,6 +1412,13 @@ const {
   showMessage,
   refreshLogicFlowCanvas,
 });
+
+const snapshotBlocked = computed(() => !!snapshot.missingImages.value.length);
+function locateExportIssue(nodeId: string) {
+  const fileId = snapshot.shown.value;
+  state.previewVisible = false;
+  emit("locate-export-issue", fileId, nodeId);
+}
 
 const allowTemplateTools = computed(
   () => !props.isEmbed || templateAuthoringEnabled,

@@ -1238,16 +1238,14 @@ describe("useToolbarImportExportCommands", () => {
       const getSnapshotBase64 = vi
         .fn()
         .mockResolvedValue("data:image/png;base64,source");
+      const rootEl = document.createElement("div");
+      rootEl.innerHTML = '<svg><g class="lf-base"></g></svg>';
+      Object.assign(rootEl.querySelector(".lf-base")!, {
+        getBBox: () => ({ x: 0, y: 0, width, height }),
+      });
       vi.mocked(getLogicFlowInstance).mockReturnValue({
         getSnapshotBase64,
-        graphModel: {
-          nodes,
-          rootEl: {
-            querySelector: () => ({
-              getBBox: () => ({ x: 0, y: 0, width, height }),
-            }),
-          },
-        },
+        graphModel: { nodes, rootEl },
       } as never);
       class MockImage {
         public width = width * 2 + 2;

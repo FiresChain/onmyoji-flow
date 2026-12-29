@@ -13,6 +13,7 @@ const isAuthorAvatar = ref(false);
 const isTeamQr = ref(false);
 const isPvpOrnament = ref(false);
 const mirrored = ref(false);
+const nodeId = ref<string>();
 const imageUrl = ref("");
 const fit = ref<FitMode>("contain");
 const effect = ref<ImageEffect>();
@@ -20,6 +21,7 @@ const { t } = useSafeI18n();
 
 const { containerStyle } = useNodeAppearance({
   onPropsChange(props, node) {
+    nodeId.value = node?.id;
     isLongCover.value = node?.id === coverImageId;
     isAuthorAvatar.value = node?.id === authorAvatarId;
     isTeamQr.value = props.templateBinding?.kind === "teamQr";
@@ -62,6 +64,7 @@ const imageStyle = computed(() =>
     <div class="image-wrapper">
       <img
         v-if="imageUrl"
+        :snapshot-owner-id.camel.prop="nodeId"
         :src="imageUrl"
         :alt="t('flow.imageNode.alt')"
         :style="{

@@ -1,4 +1,5 @@
 import { confirmFlowAction } from "@/utils/flowConfirm";
+import { useProblemSink } from "@/ts/useEditorProblems";
 import { useSnapshotPreview, type CapturedCanvas } from "./useSnapshotPreview";
 import type { WatermarkSource } from "./useToolbarDialogState";
 import { getLogicFlowInstance, type LogicFlowScope } from "@/ts/useLogicFlow";
@@ -24,6 +25,8 @@ import { adaptTeamCodeDocument } from "@/utils/teamTemplateImport";
 import { createTeamVideoCover } from "@/utils/teamVideoCover";
 import { cloneTemplateValue } from "@/utils/teamTemplate";
 import { watermarkAuthorName } from "@/utils/longContent";
+import { collectTextOverflows } from "@/utils/longSectionCanvas";
+import { withSnapshotImageSources } from "@/utils/snapshotImages";
 import { renderSavedGraph } from "@/utils/renderSavedGraph";
 import {
   setCardTitle,
@@ -296,6 +299,7 @@ export function useToolbarImportExportCommands(
 
   const captureLogicFlowSnapshot = async (
     logicFlowInstance: any,
+    retry = false,
   ): Promise<CapturedCanvas | null> => {
     let pageRects: PageRect[] = [];
     let continuousSnapshot = false;
@@ -311,12 +315,16 @@ export function useToolbarImportExportCommands(
     let sheetBounds: DOMRect | undefined;
     let dojoPages = false;
     const captureWatermark = { ...watermark };
-    const snapshotResult =
-      await withDynamicGroupsHiddenForSnapshot<SnapshotResult>(
+    await nextTick();
+    await document.fonts?.ready;
+    let overflows: CapturedCanvas["overflows"];
+    const capture = () =>
+      withDynamicGroupsHiddenForSnapshot<SnapshotResult>(
         logicFlowInstance,
         async () => {
           const graph = logicFlowInstance.graphModel;
           const nodes = graph?.nodes ?? [];
+          overflows = collectTextOverflows(logicFlowInstance);
           if (captureWatermark.source === "author" && options.defaultAuthorName)
             captureWatermark.text = watermarkAuthorName(
               nodes,
@@ -370,6 +378,11 @@ export function useToolbarImportExportCommands(
         },
       );
 
+    const snapshotResult = await withSnapshotImageSources(
+      logicFlowInstance,
+      capture,
+      retry,
+    );
     const base64 =
       typeof snapshotResult === "string"
         ? snapshotResult
@@ -390,25 +403,34 @@ export function useToolbarImportExportCommands(
       paged: dojoPages,
       continuous: continuousSnapshot,
       cover: coverSnapshot,
+      overflows,
     };
   };
 
+  const captureGraph = async (graph?: GraphDocument, retry = false) => {
+    if (!graph)
+      return captureLogicFlowSnapshot(
+        getLogicFlowInstance(logicFlowScope),
+        retry,
+      );
+    const { withSnapshotGraph } = await import("@/utils/withSnapshotGraph");
+    return withSnapshotGraph(graph, (lf) =>
+      captureLogicFlowSnapshot(lf, retry),
+    );
+  };
   const snapshot = useSnapshotPreview(
     state,
     filesStore,
-    async (graph) => {
-      if (!graph)
-        return captureLogicFlowSnapshot(getLogicFlowInstance(logicFlowScope));
-      const { withSnapshotGraph } = await import("@/utils/withSnapshotGraph");
-      return withSnapshotGraph(graph, captureLogicFlowSnapshot);
-    },
+    captureGraph,
     (message) => showMessage("error", message),
     () => getLogicFlowInstance(logicFlowScope)?.graphModel?.nodes,
+    useProblemSink()?.capture,
   );
   const prepareCapture = snapshot.open;
   const downloadPages = async () => {
     if (
       !state.previewImage ||
+      snapshot.missingImages.value.length ||
       (!snapshot.multiple.value && snapshot.count.value <= 1)
     )
       return;
@@ -427,7 +449,12 @@ export function useToolbarImportExportCommands(
     });
   };
   const downloadImage = () => {
-    if (!state.previewImage || snapshot.busy.value) return;
+    if (
+      !state.previewImage ||
+      snapshot.busy.value ||
+      snapshot.missingImages.value.length
+    )
+      return;
     const link = document.createElement("a");
     link.href = state.previewImage;
     link.download = snapshot.imageFilename.value;

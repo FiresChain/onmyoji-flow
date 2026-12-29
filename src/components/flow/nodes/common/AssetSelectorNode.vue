@@ -13,6 +13,7 @@ const currentAsset = ref({
 });
 const boundPlaceholder = ref("");
 const cover = ref(false);
+const nodeId = ref<string>();
 const getNode = inject("getNode") as (() => any) | undefined;
 const zIndex = ref(1);
 let intervalId: number | null = null;
@@ -40,7 +41,8 @@ onBeforeUnmount(() => {
 });
 
 const { containerStyle, textStyle, style } = useNodeAppearance({
-  onPropsChange(props) {
+  onPropsChange(props, node) {
+    nodeId.value = node?.id;
     cover.value = props.assetFit === "cover";
     boundPlaceholder.value = templateAssetPlaceholder(props.templateBinding);
     if (props.selectedAsset) {
@@ -76,6 +78,7 @@ const normalizedAvatar = computed(
   <div class="node-content" :style="mergedContainerStyle">
     <img
       v-if="currentAsset.avatar"
+      :snapshot-owner-id.camel.prop="nodeId"
       crossorigin="anonymous"
       :src="normalizedAvatar"
       :alt="currentAsset.name"

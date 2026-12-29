@@ -10,41 +10,6 @@ import { normalizePropertiesWithStyle } from "@/ts/nodeStyle";
 import type { GraphDocument, NodeProperties } from "@/ts/schema";
 import { migrateGraphData } from "./nodeMigration";
 
-const IMAGE_TIMEOUT_MS = 15_000;
-
-async function waitForImages(container: HTMLElement) {
-  const images = Array.from(
-    container.querySelectorAll<HTMLImageElement>("img"),
-  ).filter((image) => image.getAttribute("src") || image.currentSrc);
-  for (const image of container.querySelectorAll<SVGImageElement>(
-    "svg image",
-  )) {
-    const src = image.href.baseVal;
-    if (!src) continue;
-    const raster = new Image();
-    raster.src = src;
-    images.push(raster);
-  }
-  if (!images.length) return;
-
-  let timeout = 0;
-  try {
-    await Promise.race([
-      Promise.all(images.map((image) => image.decode())).catch(() => {
-        throw new Error("画布中有图片加载失败");
-      }),
-      new Promise<never>((_, reject) => {
-        timeout = window.setTimeout(
-          () => reject(new Error("等待画布图片加载超时")),
-          IMAGE_TIMEOUT_MS,
-        );
-      }),
-    ]);
-  } finally {
-    window.clearTimeout(timeout);
-  }
-}
-
 export async function withSnapshotGraph<T>(
   graph: GraphDocument,
   capture: (lf: LogicFlow) => Promise<T>,
@@ -129,10 +94,9 @@ export async function withSnapshotGraph<T>(
       }
     }
 
-    // Apply pending LogicFlow updates before checking the Vue node images.
+    // Apply pending LogicFlow updates and mount the Vue node views before capture.
     await Promise.resolve();
     await nextTick();
-    await waitForImages(container);
     return await capture(lf);
   } finally {
     try {
