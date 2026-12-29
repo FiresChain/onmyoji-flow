@@ -579,6 +579,8 @@
   "flowEditor.problems.ignore": "Ignore",
   "flowEditor.problems.restore": "Restore",
   "flowEditor.problems.clear": "Clear activity log",
+  "flowEditor.problems.height": "Problems panel height",
+  "flowEditor.problems.resize": "Drag to resize, double-click to reset",
   "flowEditor.problems.collapse": "Collapse the Problems panel",
   "flowEditor.problems.backup": "Export original backup",
   "flowEditor.message.lockedNodesSkipped": "Some locked nodes were not deleted",

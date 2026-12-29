@@ -579,6 +579,8 @@
   "flowEditor.problems.ignore": "無視",
   "flowEditor.problems.restore": "復元",
   "flowEditor.problems.clear": "操作ログを消去",
+  "flowEditor.problems.height": "問題パネルの高さ",
+  "flowEditor.problems.resize": "ドラッグで高さを調整、ダブルクリックでリセット",
   "flowEditor.problems.collapse": "問題パネルを閉じる",
   "flowEditor.problems.backup": "元のバックアップを書き出す",
   "flowEditor.message.lockedNodesSkipped": "一部ノードはロック中のため削除されませんでした",

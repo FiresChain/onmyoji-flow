@@ -24,6 +24,7 @@ import {
   InfoFilled,
   WarningFilled,
 } from "@element-plus/icons-vue";
+import { useProblemPanelSize } from "./composables/useProblemPanelSize";
 import { useSafeI18n } from "@/ts/useSafeI18n";
 
 const props = defineProps<{
@@ -38,6 +39,8 @@ const panelId = `flow-problems-${getCurrentInstance()?.uid}`;
 const toggle = ref<HTMLButtonElement>();
 const filterBar = ref<HTMLElement>();
 const open = ref(false);
+const resize = useProblemPanelSize(() => !!props.statusHost);
+const { dock, status, min, max, height, drag } = resize;
 const severityOrder = ["error", "warning", "info"] as const;
 const severities = {
   error: { icon: CircleCloseFilled, label: "flowEditor.problems.error" },
@@ -53,6 +56,7 @@ const ignored = ref(new Set<string>());
 watch(
   () => props.scope,
   (scope) => {
+    resize.cancel();
     ignored.value = ignoredByScope.get(scope ?? fallbackScope) ?? new Set();
     filter.value = "all";
   },
@@ -166,6 +170,7 @@ function clearHistory() {
 
 function closePanel() {
   if (!open.value) return;
+  resize.cancel();
   open.value = false;
   toggle.value?.focus();
 }
@@ -189,12 +194,38 @@ defineExpose({ openPanel });
 
 <template>
   <section
+    ref="dock"
     class="problems-dock"
     :aria-label="t('flowEditor.problems.tab')"
     @keydown="!$event.altKey && $event.stopPropagation()"
-    @keydown.esc.stop.prevent="closePanel()"
+    @keydown.esc.stop.prevent="drag ? resize.cancel() : closePanel()"
   >
-    <div v-if="open" :id="panelId" class="problems-panel">
+    <div
+      v-if="open"
+      :id="panelId"
+      class="problems-panel"
+      :style="{ height: height + 'px' }"
+    >
+      <div
+        class="problem-sash"
+        :class="{ dragging: drag }"
+        role="separator"
+        tabindex="0"
+        aria-orientation="horizontal"
+        :aria-controls="panelId"
+        :aria-label="t('flowEditor.problems.height')"
+        :aria-valuemin="min"
+        :aria-valuemax="max"
+        :aria-valuenow="height"
+        :title="t('flowEditor.problems.resize')"
+        @pointerdown.prevent="resize.start"
+        @pointermove="resize.move"
+        @pointerup="resize.finish"
+        @pointercancel="resize.finish"
+        @lostpointercapture="resize.finish"
+        @keydown="resize.keyboard"
+        @dblclick="resize.reset"
+      />
       <div class="problems-header">
         <strong>{{ t("flowEditor.problems.tab") }}</strong>
         <div
@@ -300,7 +331,7 @@ defineExpose({ openPanel });
       </div>
     </div>
     <Teleport :to="statusHost ?? 'body'" :disabled="!statusHost">
-      <div class="problem-status">
+      <div ref="status" class="problem-status">
         <button
           ref="toggle"
           class="problem-toggle"
@@ -470,14 +501,48 @@ defineExpose({ openPanel });
   color: var(--dock-muted);
 }
 .problems-panel {
-  height: clamp(144px, 24vh, 260px);
-  border-top: 1px solid var(--dock-border);
   position: relative;
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
   min-height: 0;
   background: var(--dock-surface);
+}
+.problem-sash {
+  position: absolute;
+  z-index: 12;
+  inset: -5px 0 auto;
+  height: 10px;
+  cursor: row-resize;
+  touch-action: none;
+  user-select: none;
+}
+.problem-sash::before,
+.problem-sash::after {
+  content: "";
+  position: absolute;
+  inset: 5px 0 auto;
+  height: 1px;
+  background: var(--dock-border);
+}
+.problem-sash::after {
+  inset: 4px auto auto 50%;
+  transform: translateX(-50%);
+  width: 30px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--el-text-color-placeholder);
+}
+.problem-sash:focus-visible {
+  outline: none;
+}
+.problem-sash:is(:hover, :focus-visible, .dragging)::before {
+  top: 4px;
+  height: 2px;
+  background: var(--dock-accent);
+}
+.problem-sash:is(:hover, :focus-visible, .dragging)::after {
+  background: var(--dock-accent);
 }
 .problems-header {
   display: flex;
@@ -624,6 +689,19 @@ defineExpose({ openPanel });
   .problem-actions {
     grid-column: 2;
     justify-content: flex-end;
+  }
+}
+@media (pointer: coarse) {
+  .problem-sash {
+    top: -9px;
+    height: 18px;
+  }
+  .problem-sash::before {
+    top: 9px;
+  }
+  .problem-sash::after,
+  .problem-sash:is(:hover, :focus-visible, .dragging)::before {
+    top: 8px;
   }
 }
 </style>

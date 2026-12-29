@@ -579,6 +579,8 @@
   "flowEditor.problems.ignore": "忽略",
   "flowEditor.problems.restore": "恢复",
   "flowEditor.problems.clear": "清空记录",
+  "flowEditor.problems.height": "问题面板高度",
+  "flowEditor.problems.resize": "拖动调整高度，双击恢复默认",
   "flowEditor.problems.collapse": "收起问题面板",
   "flowEditor.problems.backup": "导出原存档",
   "flowEditor.message.lockedNodesSkipped": "部分节点已锁定，未删除",
