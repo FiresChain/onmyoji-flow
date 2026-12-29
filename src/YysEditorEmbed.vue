@@ -43,12 +43,19 @@
             :config-snap-grid-enabled="resolvedEmbedConfig.grid"
             :config-snapline-enabled="resolvedEmbedConfig.snapline"
             :config-keyboard-enabled="resolvedEmbedConfig.keyboard"
+            :text-overflows="textAudit.overflows.value"
             :problem-scope="filesStore.getTab(filesStore.activeFileId)"
             :problems="feedback.problems.value"
             @locate-problem="
-              flowEditorRef?.focusProblem($event.nodeId, $event.entryId)
+              $event.action === 'backup'
+                ? filesStore.exportSavedWorkspace()
+                : $event.nodeId &&
+                  locateExportIssue(filesStore.activeFileId, $event.nodeId)
             "
             @clear-problems="feedback.clear"
+            @inspect-overflow="
+              locateExportIssue(filesStore.activeFileId, $event)
+            "
             @graph-data-change="handleGraphDataChange"
           />
         </div>
@@ -113,6 +120,7 @@ import ComponentsPanel from "./components/flow/ComponentsPanel.vue";
 import DialogManager from "./components/DialogManager.vue";
 import { useFilesStore } from "@/ts/useStore";
 import { useEditorProblems } from "@/ts/useEditorProblems";
+import { useCanvasTextAudit } from "@/components/composables/useCanvasTextAudit";
 import { useSafeI18n } from "@/ts/useSafeI18n";
 import {
   createLogicFlowScope,
@@ -385,6 +393,12 @@ ensureElementPlusInstalled();
 
 // Refs
 const flowEditorRef = ref<InstanceType<typeof FlowEditor>>();
+const textAudit = useCanvasTextAudit(() =>
+  getLogicFlowInstance(logicFlowScope),
+);
+watch(flowEditorRef, (editor, _previous, cleanup) => {
+  if (editor) cleanup(textAudit.connect());
+});
 const previewContainerRef = ref<HTMLElement | null>(null);
 const previewLf = ref<LogicFlow | null>(null);
 const embedRootRef = ref<HTMLElement | null>(null);
@@ -966,7 +980,11 @@ watch(
 watch(
   () => props.mode,
   (newMode) => {
-    if (!assetCatalogReady.value) return;
+    // An embedded host supplies a graph, without the standalone workspace.
+    // Give this instance its own export target without reading browser storage.
+    if (newMode === "edit" && !filesStore.fileList.length)
+      filesStore.addGraphTab({ nodes: [], edges: [] });
+    if (!componentMounted || !assetCatalogReady.value) return;
     if (newMode === "preview") {
       // 切换到预览模式，初始化预览 LogicFlow
       setTimeout(() => {
@@ -979,6 +997,7 @@ watch(
     }
     setupEmbedResizeObserver();
   },
+  { immediate: true },
 );
 
 watch(
