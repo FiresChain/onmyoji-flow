@@ -2065,7 +2065,7 @@ it("空白标签不能撤回其他画布，切回保留重做，导入同 ID 的
   expect(graph.nodes).toHaveLength(count);
 });
 
-it("跨画布移动不会留下一次只撤回一侧的操作", async () => {
+it("跨画布移动前确认清除已有历史，取消保留来源，继续移动后不能仅撤回一侧", async () => {
   const source = store.activeFileId;
   flow.history.open(store.getTab(source)!);
   await flow.importSources(source, "battle", ["#TA#a"]);
@@ -2073,6 +2073,19 @@ it("跨画布移动不会留下一次只撤回一侧的操作", async () => {
   const target = store.addGraphTab({ nodes: [], edges: [] });
   graph = { nodes: [], edges: [] };
   flow.history.open(store.getTab(target)!);
+  confirm.mockRejectedValueOnce("cancel");
+  await flow.transfer({ fromRoot: source, toRoot: target, entryId });
+  expect(confirm).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      title: "移动阵容并清除撤销记录",
+      message: expect.stringContaining(store.getTab(source)!.label),
+      destructive: true,
+    }),
+  );
+  expect(
+    workspaceProject(store.getTab(source)?.teamOutput)?.entries[0].id,
+  ).toBe(entryId);
+  expect(flow.project.value.entries).toHaveLength(0);
   await flow.transfer({ fromRoot: source, toRoot: target, entryId });
   const { controls } = flow.history;
   expect(controls.canUndo).toBe(false);

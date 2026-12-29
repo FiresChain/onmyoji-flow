@@ -256,6 +256,7 @@ export function useDojoWorkspace({
   const decode = createTeamCodeBatchDecoder();
   let pending: AbortController | undefined;
   let confirmingPresentation = false;
+  let confirmingTransfer = false;
   let canvasRevision = 0;
   const selectionByFile = new Map<string, string>();
   const roots = computed<WorkspaceRoot[]>(() =>
@@ -829,7 +830,7 @@ export function useDojoWorkspace({
   }
 
   async function transfer(request: TeamTransfer) {
-    if (busy.value) return;
+    if (busy.value || confirmingTransfer) return;
     const from = store.getTab(request.fromRoot);
     const to = store.getTab(request.toRoot);
     if (!from?.teamOutput || !to || !from.visible || !to.visible) return;
@@ -915,23 +916,38 @@ export function useDojoWorkspace({
       if (!source.entries.some((e) => e.id === request.entryId)) return;
       const plan = planTeamTransfer(source, target, request);
       if (!plan) return;
-      if (
-        from !== to &&
-        !plan.moving.edited &&
-        plan.moving.fingerprint &&
-        target.entries.some(
-          (e) => !e.edited && e.fingerprint === plan.moving.fingerprint,
-        )
-      ) {
-        try {
-          await confirmFlowAction({
-            title: "目标画布已有相同阵容码",
-            message: `「${to.label}」已有相同阵容码。继续移动会在目标画布中保留两份，并从「${from.label}」移除原条目。`,
-            action: "继续移动",
-            cancel: "取消",
-          });
-        } catch {
-          return;
+      // Read the source first. It may hold the only embedded copy of a QR.
+      const departure =
+        from === to
+          ? undefined
+          : prepareLayout(from, plan.source, { moving: true });
+      const arrival = prepareLayout(to, plan.destination, { moving: true });
+      if (departure) {
+        if (active === from.id) history.record(departure.live);
+        if (active === to.id) history.record(arrival.live);
+        const affected = [from, to].filter(history.hasChanges);
+        if (affected.length) {
+          const revision = canvasRevision;
+          confirmingTransfer = true;
+          try {
+            await confirmFlowAction({
+              title: "移动阵容并清除撤销记录",
+              message: `移动后，${affected.map(({ label }) => `「${label}」`).join("和")}的撤销与重做记录将被清除。`,
+              action: "继续移动",
+              cancel: "取消",
+              destructive: true,
+            });
+          } catch {
+            return;
+          } finally {
+            confirmingTransfer = false;
+          }
+          if (
+            revision !== canvasRevision ||
+            !sameValue(snapshot(from), departure.live) ||
+            !sameValue(snapshot(to), arrival.live)
+          )
+            return;
         }
       }
       if (
@@ -943,12 +959,6 @@ export function useDojoWorkspace({
         workspaceProject(to.teamOutput) !== previousTarget
       )
         return;
-      // Read the source first. It may hold the only embedded copy of a QR.
-      const departure =
-        from === to
-          ? undefined
-          : prepareLayout(from, plan.source, { moving: true });
-      const arrival = prepareLayout(to, plan.destination, { moving: true });
       if (active !== to.id) {
         store.setActiveFile(to.id);
         await nextTick();

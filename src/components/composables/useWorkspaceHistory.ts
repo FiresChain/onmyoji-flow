@@ -175,5 +175,7 @@ export function useWorkspaceHistory(options: {
     timelines.delete(to);
     if (options.current() === to) open(to);
   }
-  return { controls, open, record, moved };
+  const hasChanges = (file: WorkspaceFile) =>
+    (timelines.get(file)?.frames.length ?? 0) > 1;
+  return { controls, open, record, moved, hasChanges };
 }
