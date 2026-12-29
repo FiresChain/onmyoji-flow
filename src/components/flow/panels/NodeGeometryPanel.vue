@@ -105,6 +105,15 @@ function requestMinimum(minimum?: number) {
   return request.handled;
 }
 
+// A generated position such as 663.9749999999999 should fit the field.
+// Suppress only arithmetic noise, leaving authored precision and the model intact.
+function displayValue(value: number) {
+  const rounded = Math.round(value * 1e6) / 1e6;
+  return Math.abs(value - rounded) <= Number.EPSILON * Math.abs(value) * 4
+    ? rounded
+    : value;
+}
+
 function updateField(key: Field, event: Event) {
   const input = event.currentTarget as HTMLInputElement;
   const value = input.valueAsNumber;
@@ -123,7 +132,7 @@ function updateField(key: Field, event: Event) {
     !Number.isFinite(value) ||
     (isPosition ? isAssetLabel : value < 1)
   ) {
-    input.value = String(model[key]);
+    input.value = String(displayValue(model[key]));
     return;
   }
   if (value === model[key]) return;
@@ -160,7 +169,7 @@ function updateField(key: Field, event: Event) {
     lf.setProperties(model.id, { ...size, ...radii });
   }
 
-  input.value = String(model[key]);
+  input.value = String(displayValue(model[key]));
   syncGeometry();
 }
 </script>
@@ -182,7 +191,7 @@ function updateField(key: Field, event: Event) {
         step="any"
         :min="key === 'width' || key === 'height' ? 1 : undefined"
         :aria-label="description"
-        :value="geometry[key]"
+        :value="displayValue(geometry[key])"
         :disabled="geometry.locked"
         @change="updateField(key, $event)"
         @keydown.enter="($event.currentTarget as HTMLInputElement).blur()"
