@@ -219,7 +219,9 @@ const syncLabelNodeContentAndStyle = (
   const labelProps =
     (labelNode.getProperties?.() as any) || labelNode.properties || {};
   const nextText =
-    shouldOverrideText || !labelProps.text
+    (shouldOverrideText || !labelProps.text) &&
+    labelProps.meta?.independentContent !== true &&
+    assetModel.properties?.meta?.independentContent !== true
       ? buildLabelTextProperty(labelText)
       : labelProps.text;
   const nextMeta = {
@@ -344,6 +346,8 @@ export const syncAssetNameLabelForNode = (
       const labelProps = JSON.parse(JSON.stringify(label.properties || {}));
       const nextName = props.selectedAsset?.name || "";
       if (
+        props.meta?.independentContent !== true &&
+        labelProps.meta?.independentContent !== true &&
         labelProps.templateBinding?.kind !== "fixed" &&
         (options?.forceSyncText ||
           props.assetName?.lastSyncedAssetName !== nextName)

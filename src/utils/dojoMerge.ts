@@ -605,6 +605,17 @@ export function mergeDojoGraph(
         merged.properties.text = generated.properties.text;
       if (resetThemeArt)
         applyThemeColors(merged, generated, former, themeEdits);
+      // A detached layer keeps its content even if it matched the previous source.
+      if (edited.properties.meta?.independentContent === true) {
+        const props = merged.properties;
+        const own = edited.properties;
+        if (edited.type === "textNode") props.text = own.text;
+        if (edited.type === "assetSelector") {
+          props.assetLibrary = own.assetLibrary;
+          props.selectedAsset = own.selectedAsset;
+        }
+        if (edited.type === "imageNode") props.image = own.image;
+      }
       nodes.push(merged);
     } else if (
       !sameMovement(movement(former, edited), offsets(former)) ||

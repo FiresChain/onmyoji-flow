@@ -59,6 +59,8 @@ export interface NodeStyle {
 }
 
 export interface NodeMeta {
+  /** Keep this layer's own content while retaining its template placement. */
+  independentContent?: true;
   /**
    * @deprecated Legacy compatibility input only. Canonical layer field is GraphNode.zIndex.
    */

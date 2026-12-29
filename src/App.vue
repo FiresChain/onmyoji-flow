@@ -25,6 +25,10 @@ import {
 import {
   ArrowLeft,
   Close,
+  Link,
+  Picture,
+  Document,
+  ArrowRight,
   Cpu,
   FolderOpened,
   Grid,
@@ -52,6 +56,8 @@ import {
 import { migrateGraphData } from "@/utils/nodeMigration";
 import { renderSavedGraph } from "@/utils/renderSavedGraph";
 import { restoreCanvasTransform } from "@/components/composables/useToolbarCanvasRefresh";
+import { describeLayerBinding } from "@/utils/layerBinding";
+import type { ElementBinding } from "@/types/gameWorkspace";
 import { useEditorProblems, type EditorProblem } from "@/ts/useEditorProblems";
 
 import { getAssetDataSource } from "@/configs/assetCatalog";
@@ -277,6 +283,23 @@ const games = useGameWorkspace(
   showInspector,
 );
 
+const inspectedLayer = computed(() => {
+  const node = games.selectedNode.value;
+  if (!node || !games.available.value || toolbar.value?.isDesignTab()) return;
+  return describeLayerBinding(
+    project.value,
+    node,
+    games.targets.value,
+    games.view.value,
+    games.activeConfig.value,
+  );
+});
+const elementBinding = computed<ElementBinding | undefined>(() => {
+  const layer = inspectedLayer.value;
+  const node = games.selectedNode.value;
+  if (!layer?.path.length || !node || layer.id !== node.id) return;
+  return { id: node.id };
+});
 const { selection: editing, error: editorError } = editors;
 watch(
   [sidebarOpen, propertiesCollapsed],
@@ -784,6 +807,7 @@ watch(
           <FlowEditor
             canvas-settings-in-toolbar
             :history-controls="workspace.history.controls"
+            :binding="elementBinding"
             :text-overflows="workspace.textOverflows.value"
             :problem-scope="workspace.current.value"
             :problems="problems"
@@ -810,6 +834,30 @@ watch(
               </button>
             </template>
             <template #property-header>
+              <div
+                v-if="inspectedLayer && !drawer"
+                class="inspected-layer"
+                :title="
+                  [inspectedLayer.label, inspectedLayer.value]
+                    .filter(Boolean)
+                    .join(' · ')
+                "
+              >
+                <el-icon
+                  ><Document
+                    v-if="inspectedLayer.type === 'textNode'" /><Picture
+                    v-else-if="
+                      inspectedLayer.type === 'assetSelector' ||
+                      inspectedLayer.type === 'imageNode'
+                    " /><Grid v-else
+                /></el-icon>
+                <span
+                  >{{ inspectedLayer.label
+                  }}<template v-if="inspectedLayer.value">
+                    · {{ inspectedLayer.value }}</template
+                  ></span
+                >
+              </div>
               <button
                 type="button"
                 class="close-inspector"
@@ -819,6 +867,37 @@ watch(
               >
                 <el-icon><Close /></el-icon>
               </button>
+            </template>
+            <template v-if="inspectedLayer" #property-binding>
+              <div class="layer-binding">
+                <span>绑定</span>
+                <button
+                  v-if="inspectedLayer.path.length"
+                  type="button"
+                  class="binding-path"
+                  aria-haspopup="dialog"
+                  :title="'解除绑定 · ' + inspectedLayer.path.join(' / ')"
+                  :aria-label="
+                    '解除绑定 ' +
+                    inspectedLayer.label +
+                    '，' +
+                    inspectedLayer.path.join(' / ')
+                  "
+                  @click="
+                    games.detachContent(inspectedLayer.id, inspectedLayer.label)
+                  "
+                >
+                  <el-icon><Link /></el-icon>
+                  <template v-for="(part, i) in inspectedLayer.path" :key="i">
+                    <el-icon v-if="i" class="binding-separator"
+                      ><ArrowRight
+                    /></el-icon>
+                    <span class="binding-step">{{ part }}</span>
+                  </template>
+                  <span class="unbind-label">解绑</span>
+                </button>
+                <span v-else class="no-binding">未绑定</span>
+              </div>
             </template>
           </FlowEditor>
         </div>
@@ -933,6 +1012,82 @@ watch(
 }
 .properties-collapsed :deep(.property-panel) {
   display: none;
+}
+.inspected-layer,
+.binding-path,
+.layer-binding {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  font-size: var(--flow-small, 12px);
+}
+.inspected-layer {
+  border-left: 1px solid var(--el-border-color);
+  margin-inline: 10px auto;
+  padding: 0 6px 0 10px;
+  gap: 5px;
+  color: var(--el-text-color-regular);
+}
+.inspected-layer span,
+.binding-step {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.inspected-layer .el-icon,
+.binding-path .el-icon {
+  flex: none;
+  font-size: 14px;
+}
+.layer-binding {
+  flex: none;
+  gap: 10px;
+  padding: 0 12px 9px;
+  color: var(--el-text-color-regular);
+  border-bottom: 1px solid var(--el-border-color-lighter);
+}
+.layer-binding > span:first-child {
+  flex: none;
+  font-size: var(--flow-text, 13px);
+}
+.binding-path {
+  background: var(--el-color-primary-light-9);
+  color: var(--el-color-primary);
+  border: 1px solid transparent;
+  border-radius: 5px;
+  padding: 0 7px;
+  cursor: pointer;
+  gap: 5px;
+  flex: 1;
+  height: var(--flow-control, 28px);
+  text-align: left;
+  font-family: inherit;
+}
+.binding-path .binding-separator {
+  font-size: 10px;
+  opacity: 0.55;
+}
+.binding-step:nth-last-child(2) {
+  flex-shrink: 0;
+  max-width: 60%;
+}
+.binding-step:nth-child(2) {
+  flex-shrink: 2;
+}
+.unbind-label {
+  margin-left: auto;
+  padding-left: 6px;
+  border-left: 1px solid var(--el-color-primary-light-7);
+  flex: none;
+}
+.binding-path:is(:hover, :focus-visible) {
+  border-color: var(--el-color-primary-light-5);
+  outline: none;
+}
+.no-binding {
+  color: var(--el-text-color-secondary);
+  line-height: var(--flow-control, 28px);
 }
 .open-inspector {
   display: inline-flex;

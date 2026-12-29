@@ -101,7 +101,8 @@ describe("PropertyPanel node geometry", () => {
           ElInput: true,
           ElSelect: true,
           ElOption: true,
-          TextPanel: true,
+          QuillEditor: { template: '<div contenteditable="true" />' },
+          ElIcon: { template: "<span><slot /></span>" },
           StylePanel: true,
         },
       },
@@ -126,6 +127,18 @@ describe("PropertyPanel node geometry", () => {
     } finally {
       components.unmount();
     }
+  });
+
+  it("绑定文字只读，切到其他图层不继承只读状态", async () => {
+    await wrapper.setProps({ binding: { id: "name" } });
+    expect(wrapper.get('[role="textbox"][aria-readonly="true"]').text()).toBe(
+      "原阵容",
+    );
+    expect(wrapper.find('[contenteditable="true"]').exists()).toBe(false);
+    expect(input("中心 X").element.disabled).toBe(false);
+    await wrapper.setProps({ node: selectNode("label") });
+    expect(wrapper.find('[aria-readonly="true"]').exists()).toBe(false);
+    expect(wrapper.find('[contenteditable="true"]').exists()).toBe(true);
   });
 
   it("正文增高时连线跟随底边锚点，另一端保持不动", () => {

@@ -178,14 +178,19 @@
         :preview-team-template="previewTeamTemplate"
         :lf="lf"
         :initial-width="$slots['property-header'] ? 360 : undefined"
+        :binding="binding"
       >
         <template #header><slot name="property-header" /></template>
+        <template v-if="$slots['property-binding']" #binding
+          ><slot name="property-binding"
+        /></template>
       </PropertyPanel>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
+import type { ElementBinding } from "@/types/gameWorkspace";
 import {
   ref,
   shallowRef,
@@ -250,6 +255,7 @@ const props = withDefaults(
     height?: string;
     enableLabel?: boolean;
     showPropertyPanel?: boolean;
+    binding?: ElementBinding;
     previewTeamTemplate?: (id: string) => void;
     configSnapGridEnabled?: boolean;
     configSnaplineEnabled?: boolean;

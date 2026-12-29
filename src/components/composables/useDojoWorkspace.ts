@@ -831,6 +831,27 @@ export function useDojoWorkspace({
     commit(next);
   }
 
+  function detachLayer(node: GraphNode) {
+    const file = current.value,
+      lf = instance();
+    const model = lf?.getNodeModelById(node.id);
+    if (
+      !file ||
+      !lf ||
+      !model ||
+      busy.value ||
+      !sameValue(model.getData(), node)
+    )
+      return false;
+    history.record();
+    lf.setProperties(node.id, {
+      meta: { ...node.properties.meta, independentContent: true },
+    });
+    store.updateTab(file.id);
+    history.record();
+    return true;
+  }
+
   function saveEntry(entry: DojoEntry) {
     const p = workspaceProject(current.value?.teamOutput);
     if (busy.value || !p?.entries.some((e) => e.id === entry.id))
@@ -1611,6 +1632,7 @@ export function useDojoWorkspace({
     create,
     activate,
     saveEntry,
+    detachLayer,
     saveDojo,
     transfer,
     modeSwitchDisabledReason,

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { ElementBinding } from "@/types/gameWorkspace";
 import { computed } from "vue";
 import { useDialogs } from "@/ts/useDialogs";
 import { getLogicFlowInstance, useLogicFlowScope } from "@/ts/useLogicFlow";
@@ -20,6 +21,7 @@ import {
 
 const props = defineProps<{
   node: any;
+  binding?: ElementBinding;
 }>();
 
 const { openGenericSelector } = useDialogs();
@@ -67,6 +69,7 @@ const handleOpenSelector = () => {
   const node = props.node;
   if (!lf || !node) return;
 
+  const owner = lf.getNodeModelById(node.id);
   const library = currentLibrary.value;
   const preset = getSelectorPreset(library, {
     locale: getLocale(),
@@ -118,6 +121,7 @@ const handleOpenSelector = () => {
   };
 
   openGenericSelector(config, (selectedItem) => {
+    if (lf.getNodeModelById(node.id) !== owner) return;
     const normalizedSelectedRecord = normalizeSelectedAssetRecord(
       selectedItem,
       library,
@@ -130,12 +134,15 @@ const handleOpenSelector = () => {
       : null;
 
     const match =
-      library === "yuhun" && node.properties.meta?.longSection === "builds"
+      node.properties.meta?.independentContent !== true &&
+      library === "yuhun" &&
+      node.properties.meta?.longSection === "builds"
         ? node.id.match(/^(dojo_.+_(?:sets|twoPiece))_icon_(\d+)$/)
         : null;
     const label = match && lf.getNodeModelById(match[1]);
     const caption =
       label &&
+      label.properties.meta?.independentContent !== true &&
       changedSoulCaption(
         label.properties.text,
         Number(match[2]),
@@ -161,6 +168,7 @@ const handleOpenSelector = () => {
           {{ currentAsset.name }}
         </span>
         <el-button
+          v-if="!binding"
           class="flow-action asset-pick"
           size="small"
           @click="handleOpenSelector"
@@ -170,7 +178,7 @@ const handleOpenSelector = () => {
       </div>
     </div>
 
-    <div class="property-item property-item--inline">
+    <div v-if="!binding" class="property-item property-item--inline">
       <div class="property-label">{{ t("assetPanel.nameVisible") }}</div>
       <el-switch
         :model-value="nameVisible"

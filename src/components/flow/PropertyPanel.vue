@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, inject, onBeforeUnmount, ref, watch } from "vue";
+import type { ElementBinding } from "@/types/gameWorkspace";
+import { computed, inject, onBeforeUnmount, ref, useSlots, watch } from "vue";
 import PropertyRulePanel from "./panels/PropertyRulePanel.vue";
 import ImagePanel from "./panels/ImagePanel.vue";
 import NodeGeometryPanel from "./panels/NodeGeometryPanel.vue";
@@ -41,12 +42,16 @@ const props = withDefaults(
     height?: string;
     node?: GraphNode | null;
     initialWidth?: number;
+    binding?: ElementBinding;
     previewTeamTemplate?: (id: string) => void;
   }>(),
   { height: "100%", node: null },
 );
 
 const selectedNode = computed(() => props.node);
+const activeBinding = computed(() =>
+  props.binding?.id === selectedNode.value?.id ? props.binding : undefined,
+);
 const panelWidth = ref(props.initialWidth ?? DEFAULT_PANEL_WIDTH);
 const isResizing = ref(false);
 const panelStyle = computed(() => ({
@@ -63,12 +68,11 @@ const nodeType = computed(() => {
   return selectedNode.value.type || "default";
 });
 
+const slots = useSlots();
 const activeTab = ref("game");
-
 const panelMap: Record<string, any> = {
   propertySelect: PropertyRulePanel,
   imageNode: ImagePanel,
-  textNode: TextPanel,
   vectorNode: VectorPanel,
   "dynamic-group": DynamicGroupPanel,
 };
@@ -124,6 +128,8 @@ watch(
   () => fieldNode.value?.id,
   () => {
     fieldError.value = "";
+    // Inspecting another part of a team should keep the active style tab.
+    if (slots.binding) return;
     const node = fieldNode.value;
     const field = node?.properties.templateBinding;
     if (
@@ -136,7 +142,7 @@ watch(
 );
 const assetLibraryLocked = computed(() => {
   const kind = fieldNode.value?.properties.templateBinding?.kind;
-  return kind === "asset" || kind === "guide";
+  return !!activeBinding.value || kind === "asset" || kind === "guide";
 });
 
 function setCanvasField(binding: TemplateBinding) {
@@ -299,12 +305,17 @@ onBeforeUnmount(() => {
       {{ t("flow.property.empty.selectNode") }}
     </p>
 
-    <div v-else class="property-content">
+    <div
+      v-else
+      class="property-content"
+      :class="{ 'with-binding': !!$slots.binding }"
+    >
       <NodeGeometryPanel :key="selectedNode.id" :node="selectedNode" />
+      <slot name="binding" />
       <el-tabs v-model="activeTab" class="property-tabs">
         <el-tab-pane :label="t('flow.property.tab.game')" name="game">
           <div
-            v-if="showFieldEditor && fieldNode"
+            v-if="!activeBinding && showFieldEditor && fieldNode"
             :key="fieldNode.id"
             class="property-section binding-section"
           >
@@ -352,20 +363,27 @@ onBeforeUnmount(() => {
                 />
               </el-select>
             </div>
-            <AssetSelectorPanel :node="selectedNode" />
+            <AssetSelectorPanel :node="selectedNode" :binding="activeBinding" />
           </section>
 
           <details
-            v-else-if="showInlineTextStyle"
+            v-else-if="showInlineTextStyle && !activeBinding"
             :key="`text-content-${selectedNode.id}`"
             class="property-section panel-details"
           >
             <summary>{{ t("flow.text.content") }}</summary>
             <TextPanel :node="selectedNode" />
           </details>
+          <TextPanel
+            v-else-if="selectedNode.type === 'textNode'"
+            :key="selectedNode.id"
+            :node="selectedNode"
+            :read-only="!!activeBinding"
+          />
           <component
             v-else-if="panelComponent"
             :is="panelComponent"
+            :key="selectedNode.id"
             :node="selectedNode"
           />
           <p v-else class="property-section property-note">
@@ -481,6 +499,11 @@ onBeforeUnmount(() => {
   margin: 0;
   padding: 12px;
   border-block-end: 1px solid var(--el-border-color-light, #ebeef5);
+}
+
+.property-content.with-binding :deep(.geometry-panel) {
+  padding-bottom: 8px;
+  border-bottom: 0;
 }
 
 .property-content :deep(.section-header) {

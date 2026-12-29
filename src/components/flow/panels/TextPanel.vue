@@ -12,8 +12,10 @@ import { QuillEditor } from "@vueup/vue-quill";
 import "@vueup/vue-quill/dist/vue-quill.snow.css";
 import { getLogicFlowInstance, useLogicFlowScope } from "@/ts/useLogicFlow";
 import { useSafeI18n } from "@/ts/useSafeI18n";
+import { readContentText } from "@/utils/contentText";
+import { Lock } from "@element-plus/icons-vue";
 
-const props = defineProps<{ node: any }>();
+const props = defineProps<{ node: any; readOnly?: boolean }>();
 const logicFlowScope = useLogicFlowScope();
 const { t } = useSafeI18n();
 
@@ -107,6 +109,7 @@ watch(
 onBeforeUnmount(() => finishLongText());
 
 const handleContentChange = (value: string) => {
+  if (props.readOnly) return;
   const lf = getLogicFlowInstance(logicFlowScope);
   const node = props.node;
   if (!lf || !node) return;
@@ -140,9 +143,25 @@ const handleContentChange = (value: string) => {
 
 <template>
   <section class="property-section">
-    <h4 class="section-header">{{ t("flow.text.content") }}</h4>
-
+    <h4 class="section-header">
+      {{ t("flow.text.content") }}
+      <span v-if="readOnly" class="readonly-label"
+        ><el-icon><Lock /></el-icon>只读</span
+      >
+    </h4>
     <div
+      v-if="readOnly"
+      class="bound-text"
+      role="textbox"
+      aria-readonly="true"
+      aria-multiline="true"
+      :aria-label="t('flow.text.content')"
+      tabindex="0"
+    >
+      {{ readContentText(node.properties.text) }}
+    </div>
+    <div
+      v-else
       class="editor-wrapper"
       @focusin.capture="beginEditing"
       @focusout.capture="finishLongText"
@@ -161,6 +180,31 @@ const handleContentChange = (value: string) => {
 </template>
 
 <style scoped>
+.readonly-label {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  float: right;
+  font-size: var(--flow-small, 12px);
+  font-weight: 400;
+  color: var(--el-text-color-secondary);
+}
+.bound-text {
+  margin-block-start: 8px;
+  min-height: 1.65em;
+  padding: 8px 10px;
+  border: 1px solid var(--el-border-color-light);
+  background: var(--el-fill-color-lighter);
+  border-radius: var(--flow-radius, 5px);
+  line-height: 1.65;
+  white-space: pre-wrap;
+  user-select: text;
+  overflow-wrap: anywhere;
+}
+.bound-text:focus-visible {
+  outline: 1px solid var(--el-color-primary);
+}
+
 .editor-wrapper {
   margin-block-start: 8px;
   border: 1px solid var(--el-border-color, #dcdfe6);
