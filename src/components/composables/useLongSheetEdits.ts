@@ -1,8 +1,6 @@
 import type LogicFlow from "@logicflow/core";
-import { EventType } from "@logicflow/core";
 import {
   nextTick,
-  shallowRef,
   onMounted,
   onBeforeUnmount,
   watch,
@@ -11,9 +9,9 @@ import {
 import type { GraphDocument, GraphNode, NodeMeta } from "@/ts/schema";
 import { guideHeightLimit, type DojoProject } from "@/types/dojo";
 import type { WorkspaceFile } from "./useWorkspaceHistory";
+import { useCanvasTextAudit } from "./useCanvasTextAudit";
 import {
   emptyLongText,
-  type LongTextOverflow,
   measureSectionEvent,
   longMinimum,
   longTextKey,
@@ -65,37 +63,14 @@ export function useLongSheetEdits<T extends SheetLayout>({
 }: SheetEdits<T>) {
   let revision = 0;
   let overLimit: LongModel | undefined;
-  const overflows = shallowRef<LongTextOverflow[]>([]);
-  let auditFrame: number | undefined;
-  function checkVisibleText() {
-    if (auditFrame != null || typeof requestAnimationFrame === "undefined")
-      return;
-    const file = current.value,
-      lf = instance();
-    if (!file || !lf?.graphModel?.eventCenter) return;
-    auditFrame = requestAnimationFrame(() => {
-      auditFrame = undefined;
-      if (current.value !== file || lf !== instance() || handle) return;
-      const issues: LongTextOverflow[] = [];
-      if (project.value.dojoLayout === "long")
-        lf.graphModel.eventCenter.emit(measureSectionEvent, {
-          overflows: issues,
-        });
-      if (issues.length || overflows.value.length) overflows.value = issues;
-    });
-  }
+  const audit = useCanvasTextAudit(instance, () => !current.value || !!handle);
+  let disconnectAudit: (() => void) | undefined;
   function cancel() {
     revision++;
     overLimit = undefined;
-    if (auditFrame != null) cancelAnimationFrame(auditFrame);
-    auditFrame = undefined;
-    if (overflows.value.length) overflows.value = [];
+    audit.clear();
     clearTimeout(pendingLongSave);
     clearHandle();
-  }
-  function drawingChanged() {
-    cancel();
-    checkVisibleText();
   }
   watch(current, cancel, { flush: "sync" });
   onMounted(() => {
@@ -105,8 +80,7 @@ export function useLongSheetEdits<T extends SheetLayout>({
     instance()?.on("node:resize", resizedByHandle);
     instance()?.on(finishLongTextEvent, finishLongText);
     instance()?.on("node:delete", deletedLongElement);
-    instance()?.on(EventType.GRAPH_RENDERED, drawingChanged);
-    instance()?.on(EventType.HISTORY_CHANGE, checkVisibleText);
+    disconnectAudit = audit.connect(cancel);
   });
   onBeforeUnmount(() => {
     cancel();
@@ -116,8 +90,7 @@ export function useLongSheetEdits<T extends SheetLayout>({
     instance()?.off("node:resize", resizedByHandle);
     instance()?.off(finishLongTextEvent, finishLongText);
     instance()?.off("node:delete", deletedLongElement);
-    instance()?.off(EventType.GRAPH_RENDERED, drawingChanged);
-    instance()?.off(EventType.HISTORY_CHANGE, checkVisibleText);
+    disconnectAudit?.();
   });
 
   let pendingLongSave: ReturnType<typeof setTimeout> | undefined;
@@ -230,6 +203,7 @@ export function useLongSheetEdits<T extends SheetLayout>({
         : model.height;
     setLongMinimum({ model, minimum, original: start });
     record();
+    audit.check();
   }
   function resizedByHandle({
     model,
@@ -379,7 +353,7 @@ export function useLongSheetEdits<T extends SheetLayout>({
       // last valid drawing when its requested layout exceeds the page budget.
       if (current.value === file && lf.getNodeModelById(model.id) === model) {
         save(file.id);
-        checkVisibleText();
+        audit.check();
       }
       if (error instanceof RangeError) {
         if (overLimit !== model)
@@ -445,5 +419,10 @@ export function useLongSheetEdits<T extends SheetLayout>({
     });
   }
 
-  return { cancel, dragging: () => !!handle, remeasureAfterLayout, overflows };
+  return {
+    cancel,
+    dragging: () => !!handle,
+    remeasureAfterLayout,
+    overflows: audit.overflows,
+  };
 }

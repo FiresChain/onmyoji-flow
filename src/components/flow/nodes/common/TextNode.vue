@@ -7,6 +7,7 @@ import {
   onMounted,
   onBeforeUnmount,
 } from "vue";
+import type { BaseNodeModel, GraphModel } from "@logicflow/core";
 import {
   prefaceId,
   footerId,
@@ -15,6 +16,8 @@ import {
   longBodyText,
   longTextHeight,
   measureSectionEvent,
+  renderedTextExceedsFrame,
+  textOverflowEvent,
   type LongTextOverflow,
 } from "@/utils/longSectionCanvas";
 import { useNodeAppearance } from "@/ts/useNodeAppearance";
@@ -41,6 +44,7 @@ const normalizeTextHtml = (rawText: any): string => {
 
   if (rawText && typeof rawText === "object") {
     const content = typeof rawText.content === "string" ? rawText.content : "";
+    if (rawText.rich === false && content === "") return "";
     if (!content.trim()) return DEFAULT_HTML;
     return rawText.rich === false
       ? `<p>${escapeHtml(content).replace(/\r?\n/g, "<br>")}</p>`
@@ -52,16 +56,9 @@ const normalizeTextHtml = (rawText: any): string => {
 
 // Measure real paragraph spacing, font sizes and wrapping at canvas scale.
 const textElement = ref<HTMLElement>();
-const getGraph = inject("getGraph") as
-  | (() => import("@logicflow/core").GraphModel)
-  | undefined;
-let previousModel:
-  | {
-      id: string;
-      height: number;
-      properties?: { meta?: { name?: string; visible?: boolean } };
-    }
-  | undefined;
+const getGraph = inject("getGraph") as (() => GraphModel) | undefined;
+let previousModel: BaseNodeModel | undefined;
+let auditedModel: BaseNodeModel | undefined;
 let previousSignature = "";
 const { containerStyle, textStyle } = useNodeAppearance({
   onPropsChange(props, node) {
@@ -72,11 +69,22 @@ const { containerStyle, textStyle } = useNodeAppearance({
       optionalCopy && !props?.text?.content
         ? ""
         : normalizeTextHtml(props?.text);
-    if (
-      !node?.id ||
-      (!longTextKey(node.id) && !longBodyText(node.id, props?.meta))
-    )
-      return;
+    if (!node?.id) return;
+    const flowing = longTextKey(node.id) || longBodyText(node.id, props?.meta);
+    const binding = props?.templateBinding;
+    const cardId = props?.meta?.teamCardId;
+    const cardCopy =
+      (binding?.kind === "text" &&
+        (binding.field === "teamName" ||
+          binding.field === "teamDescription")) ||
+      (binding?.kind === "guide" &&
+        !binding.decoration &&
+        (binding.field === "title" || binding.field === "note")) ||
+      // Dream Flight already owns its note by a stable per-card ID.
+      (cardId &&
+        node.id === "regular_dream_" + encodeURIComponent(cardId) + "_notes");
+    observeOverflow(flowing || cardCopy ? node : undefined);
+    if (!flowing) return;
     const signature = JSON.stringify([
       richHtml.value,
       props.style?.textStyle,
@@ -92,6 +100,46 @@ const { containerStyle, textStyle } = useNodeAppearance({
     });
   },
 });
+function observeOverflow(node?: BaseNodeModel) {
+  const events = getGraph?.()?.eventCenter;
+  if (node && !auditedModel) events?.on(textOverflowEvent, reportOverflow);
+  if (!node && auditedModel) events?.off(textOverflowEvent, reportOverflow);
+  auditedModel = node;
+}
+function reportOverflow({ overflows }: { overflows: LongTextOverflow[] }) {
+  const el = textElement.value;
+  const node = auditedModel;
+  if (
+    !node ||
+    node.visible === false ||
+    node.properties.meta?.visible === false ||
+    node.properties.meta?.pvpOrnament ||
+    containerStyle.value.opacity === 0 ||
+    node.properties.templateBinding?.kind === "hidden" ||
+    !el?.isConnected ||
+    !el.clientWidth ||
+    !el.clientHeight
+  )
+    return;
+
+  const clipped =
+    node === previousModel
+      ? el.scrollHeight > Math.min(el.clientHeight, node.height) + 1 ||
+        el.scrollWidth > el.clientWidth + 1
+      : renderedTextExceedsFrame(el, node.height);
+  if (!clipped) return;
+  const excerpt = (el.textContent ?? "").replace(/[\s\u200b]+/g, " ").trim();
+  if (excerpt)
+    overflows.push({
+      id: node.id,
+      name: node.properties.meta?.name ?? "",
+      excerpt:
+        excerpt.length > 48
+          ? excerpt.slice(0, 22) + "…" + excerpt.slice(-22)
+          : excerpt,
+    });
+}
+
 function readHeight(onlyOverflow: boolean) {
   const el = textElement.value;
   const node = previousModel;
@@ -122,36 +170,11 @@ function onSelect({
   id,
   data,
   heights,
-  overflows,
 }: {
   id?: string;
   data?: { id?: string };
   heights?: Map<string, number>;
-  overflows?: LongTextOverflow[];
 }) {
-  if (overflows) {
-    const el = textElement.value;
-    const node = previousModel;
-    if (
-      node &&
-      node.properties?.meta?.visible !== false &&
-      el?.isConnected &&
-      el.clientWidth &&
-      el.clientHeight &&
-      (el.scrollHeight > Math.min(el.clientHeight, node.height) + 1 ||
-        el.scrollWidth > el.clientWidth + 1)
-    ) {
-      overflows.push({
-        id: node.id,
-        name: node.properties?.meta?.name ?? "",
-        excerpt: (el.textContent ?? "")
-          .replace(/\s+/g, " ")
-          .trim()
-          .slice(0, 48),
-      });
-    }
-    return;
-  }
   if (heights && previousModel && heights.has(previousModel.id)) {
     // A zero in the request means this visible box has no measured baseline.
     // Keep its original spacing unless the rendered text actually overflows.
@@ -175,6 +198,7 @@ onMounted(() => {
   events?.on(measureSectionEvent, onSelect);
 });
 onBeforeUnmount(() => {
+  observeOverflow(undefined);
   if (!previousModel) return;
   const events = getGraph?.()?.eventCenter;
   events?.off("node:click", onSelect);

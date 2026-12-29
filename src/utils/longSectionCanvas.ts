@@ -24,9 +24,58 @@ export function isDojoCover(id: string, meta?: NodeMeta) {
 }
 export const coverChangedEvent = "flow:long-cover-change";
 export const measureSectionEvent = "flow:measure-long-text";
+export const textOverflowEvent = "flow:collect-text-overflows";
 export const sectionResizeEvent = "flow:long-text-resize";
 export const setLongMinimumEvent = "flow:long-text-minimum";
 export type LongTextOverflow = { id: string; name: string; excerpt: string };
+// The graph must be attached and its Vue nodes must have finished rendering.
+export function collectTextOverflows(lf: LogicFlow): LongTextOverflow[] {
+  const overflows: LongTextOverflow[] = [];
+  lf.graphModel?.eventCenter?.emit(textOverflowEvent, { overflows });
+  return overflows;
+}
+
+export function renderedTextExceedsFrame(el: HTMLElement, height: number) {
+  const frame = el.closest("foreignObject");
+  const transform = frame?.getScreenCTM?.();
+  // Axis-aligned range rectangles cannot describe rotated lines. Use layout
+  // dimensions for those boxes, which are unaffected by canvas transforms.
+  if (!frame || !transform || transform.b || transform.c)
+    return (
+      el.scrollHeight > Math.min(el.clientHeight, height) + 1 ||
+      el.scrollWidth > el.clientWidth + 1
+    );
+
+  const clip = frame.getBoundingClientRect();
+  const content = el.getBoundingClientRect();
+  const left = Math.max(clip.left, content.left) - Math.abs(transform.a);
+  const right = Math.min(clip.right, content.right) + Math.abs(transform.a);
+  const top = Math.max(clip.top, content.top) - Math.abs(transform.d);
+  const bottom = Math.min(clip.bottom, content.bottom) + Math.abs(transform.d);
+  const doc = el.ownerDocument;
+  const walker = doc.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  const range = doc.createRange();
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const value = node.nodeValue ?? "";
+    const start = value.search(/[^\s\u200b]/u);
+    if (start < 0) continue;
+    range.setStart(node, start);
+    range.setEnd(node, value.replace(/[\s\u200b]+$/u, "").length);
+    // Measure text runs, so blank paragraphs and padding do not raise issues.
+    for (const rect of range.getClientRects()) {
+      if (
+        rect.width &&
+        (rect.left < left ||
+          rect.right > right ||
+          rect.top < top ||
+          rect.bottom > bottom)
+      )
+        return true;
+    }
+  }
+  return false;
+}
+
 export const finishLongTextEvent = "flow:finish-long-text";
 export function longBodyText(
   id: string,
