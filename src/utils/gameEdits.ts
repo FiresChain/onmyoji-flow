@@ -1,24 +1,41 @@
 import type { DojoProject } from "@/types/dojo";
 import type {
   GameBuildChoice,
+  GameEdit,
   GameLineupView,
   GamePick,
   GameTarget,
+  GameUpdate,
 } from "@/types/gameWorkspace";
 import { isAssetCatalogLoaded } from "@/configs/assetCatalog";
 import { dojoBuildChoices, textBuildSuits } from "./buildChoices";
-import { buildIdFromRef, formationCatalog } from "./formationBuildRef";
+import {
+  buildIdFromRef,
+  formationCatalog,
+  refFromBuildId,
+} from "./formationBuildRef";
 import { orderedGuideItems } from "./guideOrder";
 import { guideBuildSpeed } from "./guideLab/buildSummary";
-import { guideHeroKey } from "./guideLab/draft";
+import { guideHeroKey, parseGuideDraft } from "./guideLab/draft";
 import {
   guideEditorAssets,
   guideEditorPortrait,
+  setGuideBuildRefs,
   type GuideMatchup,
 } from "./guideLab/draftEditor";
 import { expandLineupMatchup } from "./guideLab/lineupEditor";
-import { type DojoAlternative } from "./linkedTeams";
-import { createTeamEntryDraft, type TeamEntryDraft } from "./teamEntryEdit";
+import { hasLinkedBuild, type DojoAlternative } from "./linkedTeams";
+import {
+  applyTeamEntryDraft,
+  createTeamEntryDraft,
+  entryConfigEnabled,
+  replaceTeamEntryMember,
+  setTeamBuildRef,
+  setTeamEntryConfig,
+  teamEntryDraftChanged,
+  teamEntryDraftError,
+  type TeamEntryDraft,
+} from "./teamEntryEdit";
 import {
   createTeamCodePortraitResolver,
   resolveTeamCodeFormation,
@@ -301,9 +318,352 @@ export function getGameLineup(
   };
 }
 
+function editPicks<T>(
+  picks: T[],
+  index: number,
+  edit: GameEdit,
+  replacement: (change: GameEdit) => T,
+  same: (first: T, second: T) => boolean,
+): { picks: T[]; index: number } | undefined {
+  const next = picks.slice();
+  if (
+    !Number.isInteger(index) ||
+    index < 0 ||
+    index >= Math.max(1, picks.length)
+  ) {
+    throw new Error("候选位置已变化，请重新选中候选。");
+  }
+  const pick = replacement(edit);
+  if (picks[index] && same(picks[index], pick)) return;
+  if (picks.some((other) => same(other, pick)))
+    throw new Error("本手已有相同成员和配装，请选择其他候选。");
+  next.splice(index, 1, pick);
+  return { picks: next, index };
+}
+
 function sameBuildHero(name: string, build: GameBuildChoice, heroId?: number) {
   return (
     guideHeroKey(name) === guideHeroKey(build.name) ||
     (heroId !== undefined && heroId === build.heroId)
   );
+}
+
+function selectedBuild(
+  project: DojoProject,
+  slot: number,
+  name: string,
+  key?: string,
+) {
+  if (key === undefined) return;
+  if (slot === 0) throw new Error("阴阳师手位不能引用御魂配装。");
+  const builds = choices(project, guideEditorAssets());
+  const build = builds[uniqueIndex(builds, (item) => item.key === key)];
+  if (!build) throw new Error("该御魂配装已变化，请重新选择。");
+  if (!sameBuildHero(name, build, formationCatalog().heroId(name)))
+    throw new Error("御魂配装与本手选择的式神不匹配。");
+  return build;
+}
+
+function saveTextProject(
+  project: DojoProject,
+  context: NonNullable<ReturnType<typeof textMatchup>>,
+  matchup: GuideMatchup,
+  keys: string[],
+  target: GameTarget,
+  build?: BuildChoice,
+): GameUpdate {
+  const { guide, matchIndex } = context;
+  const matchups = guide.draft.matchups.slice();
+  matchups[matchIndex] = matchup;
+  const builds =
+    withTextBuildId(project, build)?.draft.builds ?? guide.draft.builds;
+  const draft = { ...guide.draft, matchups, builds };
+  const validated = parseGuideDraft(draft, {
+    projectRefs: true,
+    expandedLineups: true,
+    preserveMasterRows: true,
+  });
+  // Validate the complete draft and keep the exact objects for unrelated rows.
+  matchups[matchIndex] = validated.matchups[matchIndex];
+  const matchKeys = guide.keys.matchups.slice();
+  matchKeys[matchIndex] = {
+    ...matchKeys[matchIndex],
+    base: keys,
+    changes: matchup.changes.length ? matchKeys[matchIndex].changes : [],
+  };
+  return {
+    project: {
+      ...project,
+      guide: { ...guide, draft, keys: { ...guide.keys, matchups: matchKeys } },
+    },
+    target,
+  };
+}
+
+function withTextBuildId(project: DojoProject, build?: BuildChoice) {
+  const guide = project.guide;
+  if (!guide || build?.textIndex === undefined) return guide;
+  const builds = guide.draft.builds.slice();
+  const row = builds[build.textIndex];
+  if (row.buildId) return guide;
+  builds[build.textIndex] = { ...row, buildId: build.key };
+  return { ...guide, draft: { ...guide.draft, builds } };
+}
+
+function editTextMatchup(
+  project: DojoProject,
+  target: GameTarget,
+  edit: GameEdit,
+  context: NonNullable<ReturnType<typeof textMatchup>>,
+): GameUpdate {
+  const { matchup, index, keys } = context;
+  const current = matchup.base[index];
+  const base = matchup.base.slice();
+  const next = { ...matchup, base };
+  const lineupTarget = { ...target, lineupId: keys[index] };
+  if (!current) throw new Error("找不到要编辑的阵容。");
+  const slot = target.slot;
+  if (
+    slot === undefined ||
+    !Number.isInteger(slot) ||
+    slot < 0 ||
+    slot > current.picks.length
+  )
+    throw new Error("找不到要编辑的手位。");
+  const row: TextLineup = { ...current, picks: current.picks.slice() };
+  if (current.buildRefs) row.buildRefs = { ...current.buildRefs };
+  base[index] = row;
+  function write(hand: number, picks: TextPick[]) {
+    if (hand === 0) row.onmyoji = picks.map(({ name }) => name);
+    else {
+      row.picks[hand - 1] = picks.map(({ name }) => name);
+      setGuideBuildRefs(
+        row,
+        hand,
+        picks.map(({ key }) => key),
+      );
+    }
+  }
+  const old = textHand(current, slot);
+  let build: BuildChoice | undefined;
+  const change = editPicks(
+    old,
+    target.candidate ?? 0,
+    edit,
+    ({ name: requested, buildKey }) => {
+      const name = requested.trim();
+      if (!name) throw new Error("请选择式神或阴阳师。");
+      build = selectedBuild(project, slot, name, buildKey);
+      const key = build
+        ? (build.textIndex === undefined ? "code:" : "") + build.key
+        : null;
+      return { name: build?.name ?? name, key };
+    },
+    (a, b) => guideHeroKey(a.name) === guideHeroKey(b.name) && a.key === b.key,
+  );
+  if (!change) return { project, target };
+  write(slot, change.picks);
+  return saveTextProject(
+    project,
+    context,
+    next,
+    keys,
+    { ...lineupTarget, candidate: change.index },
+    build,
+  );
+}
+
+function codeMemberId(name: string, slot: number, build?: BuildChoice) {
+  if (build?.heroId) return build.heroId;
+  if (slot) {
+    const id = formationCatalog().heroId(name);
+    if (id) return id;
+  } else {
+    const matches = guideEditorAssets().masters.filter(
+      (master) => guideHeroKey(master.name) === guideHeroKey(name),
+    );
+    if (matches.length === 1) {
+      const id = Number(matches[0].id);
+      if (Number.isSafeInteger(id) && id > 0) return id;
+    }
+  }
+  throw new Error(
+    slot ? "找不到该式神，请从目录选择。" : "找不到该阴阳师，请从目录选择。",
+  );
+}
+
+function writeCodeHand(
+  draft: TeamEntryDraft,
+  slot: number,
+  before: DojoAlternative[],
+  next: DojoAlternative[],
+  config: boolean,
+) {
+  const [primary, ...other] = next;
+  if (primary !== before[0]) {
+    // A candidate owns its existing reference, including automatic matching.
+    // Do not let a previous first pick's native target take precedence.
+    if (slot > 0 && primary && before.includes(primary, 1))
+      replaceTeamEntryMember(draft.source, slot, null);
+    replaceTeamEntryMember(draft.source, slot, primary?.id ?? null, config);
+    if (primary?.buildRef && entryConfigEnabled(draft.source, slot))
+      setTeamEntryConfig(draft.source, slot, false);
+    setTeamBuildRef(draft, slot, primary?.buildRef);
+    if (slot === 0 && primary?.skills)
+      draft.source.formation.members[0].skills = primary.skills;
+  }
+  if (other.length || draft.alternatives?.[slot]) {
+    const alternatives = { ...draft.alternatives };
+    if (other.length) alternatives[slot] = other;
+    else delete alternatives[slot];
+    draft.alternatives = Object.keys(alternatives).length
+      ? alternatives
+      : undefined;
+  }
+}
+
+function updateCodeReferences(
+  project: DojoProject,
+  remap: (key: string) => string,
+): DojoProject {
+  const entries = project.entries.map((entry) => {
+    function update(ref: NonNullable<DojoAlternative["buildRef"]>) {
+      const old = buildIdFromRef(ref)!;
+      const key = remap(old);
+      return key === old ? ref : refFromBuildId(key)!;
+    }
+    let next = entry;
+    for (const [slot, old] of Object.entries(entry.buildRefs ?? {})) {
+      const ref = update(old);
+      if (ref !== old)
+        next = { ...next, buildRefs: { ...next.buildRefs, [slot]: ref } };
+    }
+    for (const [slot, old] of Object.entries(entry.alternatives ?? {})) {
+      const picks = old.map((pick) => {
+        const ref = pick.buildRef && update(pick.buildRef);
+        return ref === pick.buildRef ? pick : { ...pick, buildRef: ref };
+      });
+      if (picks.some((pick, i) => pick !== old[i]))
+        next = {
+          ...next,
+          alternatives: { ...next.alternatives, [slot]: picks },
+        };
+    }
+    return next;
+  });
+  const guide = project.guide;
+  const matchups = guide?.draft.matchups.map((matchup) => {
+    function update<T extends Pick<TextLineup, "buildRefs">>(row: T): T {
+      let next = row;
+      for (const [slot, old] of Object.entries(row.buildRefs ?? {})) {
+        const refs = old.map((ref) =>
+          ref?.startsWith("code:") ? "code:" + remap(ref.slice(5)) : ref,
+        );
+        if (refs.some((ref, i) => ref !== old[i]))
+          next = { ...next, buildRefs: { ...next.buildRefs, [slot]: refs } };
+      }
+      return next;
+    }
+    const base = matchup.base.map(update);
+    const changes = matchup.changes.map(update);
+    return base.some((line, i) => line !== matchup.base[i]) ||
+      changes.some((line, i) => line !== matchup.changes[i])
+      ? { ...matchup, base, changes }
+      : matchup;
+  });
+  return {
+    ...project,
+    entries,
+    ...(guide &&
+    matchups?.some((matchup, i) => matchup !== guide.draft.matchups[i])
+      ? { guide: { ...guide, draft: { ...guide.draft, matchups } } }
+      : {}),
+  };
+}
+
+function editCode(
+  project: DojoProject,
+  target: GameTarget,
+  edit: GameEdit,
+  context: NonNullable<ReturnType<typeof entryContext>>,
+): GameUpdate {
+  const { entry, isBattle } = context;
+  const lineupTarget = { ...target, entryId: entry.id, lineupId: entry.id };
+  const draft = createTeamEntryDraft(entry);
+  const { source } = draft;
+  const slot = target.slot;
+  if (
+    slot === undefined ||
+    !Number.isInteger(slot) ||
+    slot < 0 ||
+    slot >= source.slotCount ||
+    !source.formation.members[slot]
+  )
+    throw new Error("找不到要编辑的手位。");
+  const config = project.layout === "dojo" && entry.role === "config";
+  let build: BuildChoice | undefined;
+  const old = codeHand(draft, slot);
+  const change = editPicks(
+    old,
+    target.candidate ?? 0,
+    edit,
+    ({ name: requested, buildKey }) => {
+      const name = requested.trim();
+      if (!isBattle && buildKey !== undefined)
+        throw new Error("此阵容的御魂配装请在手位内编辑。");
+      build = selectedBuild(project, slot, name, buildKey);
+      return {
+        id: codeMemberId(name, slot, build),
+        buildRef: refFromBuildId(build?.key),
+      };
+    },
+    (a, b) =>
+      a.id === b.id &&
+      buildIdFromRef(a.buildRef) === buildIdFromRef(b.buildRef),
+  );
+  if (!change) return { project, target };
+  writeCodeHand(draft, slot, old, change.picks, config);
+  const nextTarget = { ...lineupTarget, candidate: change.index };
+  const error = teamEntryDraftError(entry, draft);
+  if (error) throw new Error(error);
+  if (config && old[0]?.id !== change.picks[0]?.id) {
+    const removed = entry.id + ":" + slot;
+    updateCodeReferences(project, (key) => {
+      if (key === removed)
+        throw new Error("本手配装仍在其他阵容中使用，请先更改引用。");
+      return key;
+    });
+  }
+  if (!teamEntryDraftChanged(entry, draft)) return { project, target };
+  if (
+    config
+      ? !hasLinkedBuild(source)
+      : isBattle &&
+        !source.formation.members.slice(1).some(({ occupied }) => occupied)
+  )
+    throw new Error(
+      config ? "请为至少一位式神启用御魂配置。" : "请至少选择一位式神。",
+    );
+  const edited = applyTeamEntryDraft(entry, draft);
+  const entries = project.entries.map((row) => (row === entry ? edited : row));
+  const next: DojoProject = {
+    ...project,
+    entries,
+    ...(build?.textIndex !== undefined
+      ? { guide: withTextBuildId(project, build) }
+      : {}),
+  };
+  return { project: next, target: nextTarget };
+}
+
+export function applyGameEdit(
+  project: DojoProject,
+  target: GameTarget,
+  edit: GameEdit,
+): GameUpdate {
+  const text = textMatchup(project, target);
+  const code = entryContext(project, target);
+  if (text && !code) return editTextMatchup(project, target, edit, text);
+  if (code && !text) return editCode(project, target, edit, code);
+  throw new Error("找不到唯一的阵容，请重新选中条目。");
 }

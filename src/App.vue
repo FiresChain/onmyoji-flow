@@ -56,6 +56,7 @@ import {
 import { migrateGraphData } from "@/utils/nodeMigration";
 import { renderSavedGraph } from "@/utils/renderSavedGraph";
 import { restoreCanvasTransform } from "@/components/composables/useToolbarCanvasRefresh";
+import GameMemberPicker from "@/components/flow/GameMemberPicker.vue";
 import { describeLayerBinding } from "@/utils/layerBinding";
 import type { ElementBinding } from "@/types/gameWorkspace";
 import { useEditorProblems, type EditorProblem } from "@/ts/useEditorProblems";
@@ -298,6 +299,9 @@ const elementBinding = computed<ElementBinding | undefined>(() => {
   const layer = inspectedLayer.value;
   const node = games.selectedNode.value;
   if (!layer?.path.length || !node || layer.id !== node.id) return;
+  const action = games.replaceMember.value;
+  if (node.type === "assetSelector" && action?.id === node.id)
+    return { id: node.id, assetAction: action };
   return { id: node.id };
 });
 const { selection: editing, error: editorError } = editors;
@@ -904,6 +908,7 @@ watch(
       </div>
     </div>
     <footer ref="problemStatus" class="problem-status-host" />
+    <GameMemberPicker :editor="games" />
     <DialogManager />
   </div>
   <TeamImportMask

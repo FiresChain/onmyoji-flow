@@ -7,9 +7,10 @@ import type { DraftOption } from "@/utils/guideLab/draftEditor";
 const props = defineProps<{
   name: string;
   options: DraftOption[];
+  avatar?: string;
 }>();
 const url = computed(() => {
-  const path = guideEditorPortrait(props.name, props.options);
+  const path = props.avatar || guideEditorPortrait(props.name, props.options);
   return path ? (resolveAssetUrl(path) as string) : "";
 });
 const loaded = ref(false);
@@ -26,6 +27,7 @@ watch(url, () => (loaded.value = false));
       :src="url"
       alt=""
       loading="lazy"
+      draggable="false"
       @load="loaded = true"
     />
     <span v-if="!loaded">{{ name.slice(0, 1) || "?" }}</span>

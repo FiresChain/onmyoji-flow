@@ -168,7 +168,14 @@ const handleOpenSelector = () => {
           {{ currentAsset.name }}
         </span>
         <el-button
-          v-if="!binding"
+          v-if="binding?.assetAction"
+          class="flow-action asset-pick"
+          size="small"
+          @click="binding.assetAction.pick()"
+          >{{ binding.assetAction.label }}</el-button
+        >
+        <el-button
+          v-else-if="!binding"
           class="flow-action asset-pick"
           size="small"
           @click="handleOpenSelector"

@@ -1,3 +1,4 @@
+import type { DojoProject } from "./dojo";
 import type { BuildChoice } from "@/utils/buildChoices";
 
 /** A selection in the active project. Slot 0 is the onmyoji, candidate 0 the first choice. */
@@ -23,6 +24,7 @@ export interface GameTarget {
  * underlying asset appears in several places on the sheet. */
 export interface ElementBinding {
   id: string;
+  assetAction?: { label: string; pick: () => void };
 }
 
 export interface GamePick {
@@ -43,3 +45,6 @@ export interface GameLineupView {
 }
 
 export type GameBuildChoice = BuildChoice & { heroId?: number };
+export type GameEdit = { type: "replace"; name: string; buildKey?: string };
+export type GameEditContext = { target: GameTarget; edit: GameEdit };
+export type GameUpdate = { project: DojoProject; target: GameTarget };

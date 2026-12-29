@@ -15,13 +15,21 @@ import { confirmFlowAction } from "@/utils/flowConfirm";
 import { cloneTemplateValue } from "@/utils/teamTemplate";
 import { getGameConfigRows } from "@/utils/gameConfigs";
 import { contentTextSource } from "@/utils/guideContentText";
-import { getGameLineup } from "@/utils/gameEdits";
+import { applyGameEdit, getGameBuilds, getGameLineup } from "@/utils/gameEdits";
+import type { GameEdit, GameTarget } from "@/types/gameWorkspace";
+import type { DojoProject } from "@/types/dojo";
+import {
+  createTeamEntryDraft,
+  entryConfigEnabled,
+  entryTarget,
+} from "@/utils/teamEntryEdit";
 import { createGameTargets } from "@/utils/gameTargets";
 import type { useDojoWorkspace } from "./useDojoWorkspace";
 import type { WorkspaceFile } from "./useWorkspaceHistory";
 
 type Workspace = ReturnType<typeof useDojoWorkspace>;
 
+export type GameWorkspace = ReturnType<typeof useGameWorkspace>;
 export function useGameWorkspace(
   workspace: Workspace,
   scope: LogicFlowScope,
@@ -107,6 +115,127 @@ export function useGameWorkspace(
   const hasContentEditor = computed(
     () => !!(target.value && view.value) || directContent.value,
   );
+  const builds = computed(() => getGameBuilds(project.value));
+  const picker = shallowRef<{
+    previous: DojoProject;
+    origin: GameTarget;
+  }>();
+  watch(
+    current,
+    () => {
+      picker.value = undefined;
+    },
+    { flush: "sync" },
+  );
+  function openPicker(origin = target.value) {
+    if (!origin || origin.slot === undefined) return;
+    picker.value = { previous: project.value, origin };
+  }
+  const replaceMember = computed(() => {
+    const node = layer.value;
+    const active = targets.value?.byNode.get(node);
+    if (
+      !active ||
+      selectedNode.value?.properties.meta?.independentContent === true ||
+      active.field !== "portrait" ||
+      active.slot === undefined ||
+      !view.value ||
+      (view.value.kind === "text" && !view.value.canEditAlternatives)
+    )
+      return;
+    return {
+      id: node,
+      label: active.slot ? "更换式神" : "更换阴阳师",
+      pick: () => openPicker(active),
+    };
+  });
+  async function request(
+    action: GameEdit,
+    origin: GameTarget,
+    previous: DojoProject,
+  ) {
+    const file = current.value;
+    const id = layer.value;
+    const model = instance()?.getNodeModelById(id);
+    if (!file || !model || previous !== project.value || busy.value)
+      return false;
+    const entry = previous.entries.find(
+      (e) => e.id === (origin.lineupId ?? origin.entryId),
+    );
+    const slot = origin.slot;
+    if (slot === undefined) return false;
+    const oldName = view.value?.hands[slot]?.[origin.candidate ?? 0]?.name;
+    const source =
+      entry && !origin.candidate
+        ? createTeamEntryDraft(entry).source
+        : undefined;
+    const member = source?.formation.members[slot];
+    const owns = !!(
+      source &&
+      member &&
+      (slot
+        ? entryConfigEnabled(source, slot) ||
+          entryTarget(source, slot) ||
+          member.yuhunSetGroups?.length ||
+          member.twoPieceEffectIds?.length
+        : member.skills?.length)
+    );
+    try {
+      const result = applyGameEdit(previous, origin, action);
+      if (result.project === previous) return true;
+      if (owns) {
+        try {
+          await confirmFlowAction({
+            title: slot ? "更改该手首选？" : "更换阴阳师？",
+            message: slot
+              ? "原式神的码内御魂目标将被移除。可通过撤销恢复。"
+              : "原阴阳师的技能配置将被移除。可通过撤销恢复。",
+            action: "继续修改",
+            cancel: "取消",
+            destructive: true,
+          });
+        } catch {
+          return false;
+        }
+      }
+      if (
+        disposed ||
+        current.value !== file ||
+        layer.value !== id ||
+        instance()?.getNodeModelById(id) !== model ||
+        model.properties.meta?.independentContent
+      )
+        throw Error("画布或阵容已变更，请重新选择。");
+      workspace.saveGame(previous, result.project, {
+        target: origin,
+        edit: action,
+      });
+      const selected = targets.value?.sectionTarget(id);
+      const nextId = selected ? id : targets.value?.find(result.target);
+      if (nextId) focusLayer(nextId);
+      if (
+        oldName &&
+        view.value?.operations.includes(oldName) &&
+        !view.value.hands.flat().some((pick) => pick.name === oldName)
+      )
+        showMessage("warning", `操作说明仍提到${oldName}`, {
+          entryId: origin.entryId,
+          nodeId: targets.value?.find({
+            entryId: origin.entryId,
+            field: "operations",
+          }),
+          hint: "请核对换人后的操作说明。",
+        });
+      return true;
+    } catch (cause) {
+      showMessage(
+        "error",
+        cause instanceof Error ? cause.message : "未能修改这套阵容。",
+        { nodeId: id, entryId: origin.entryId },
+      );
+      return false;
+    }
+  }
   let confirmingDetach = false;
   async function detachContent(id: string, label: string) {
     const file = current.value,
@@ -235,5 +364,10 @@ export function useGameWorkspace(
     available,
     activeConfig,
     detachContent,
+    replaceMember,
+    picker,
+    openPicker,
+    builds,
+    request,
   };
 }

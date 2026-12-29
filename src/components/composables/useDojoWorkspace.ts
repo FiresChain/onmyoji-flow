@@ -49,6 +49,8 @@ import {
 } from "@/utils/guideLab/guideProject";
 import { restoreCanvasTransform } from "./useToolbarCanvasRefresh";
 import { useWorkspaceHistory } from "./useWorkspaceHistory";
+import type { GameEditContext } from "@/types/gameWorkspace";
+import { prepareGameArtwork } from "@/utils/gameArtwork";
 import { useLongContent } from "./useLongContent";
 import {
   collectLongPageEdits,
@@ -564,6 +566,7 @@ export function useDojoWorkspace({
     file: WorkspaceFile,
     next: DojoProject,
     options: {
+      gameEdit?: GameEditContext;
       keepDrawing?: boolean;
       resize?: { id: string; y?: number };
       themeEdits?: Set<ThemeEdit>;
@@ -663,12 +666,29 @@ export function useDojoWorkspace({
       : options.regularContent
         ? resetRegularContentEdits(previousGraph, live, options.regularContent)
         : (leavingLong?.live ?? live);
-    const graph = mergeDojoGraph(previousGraph, edited, proposal, reset, {
-      resetThemeArt: !!options.themeEdits && previous?.theme !== next.theme,
-      switchingLayout,
-      themeEdits: options.themeEdits,
-      removedLayers: options.removedLayers,
-    });
+    const artwork =
+      options.gameEdit && previous
+        ? prepareGameArtwork(
+            previous,
+            next,
+            previousGraph,
+            edited,
+            proposal,
+            options.gameEdit,
+          )
+        : { previous: previousGraph, live: edited };
+    const graph = mergeDojoGraph(
+      artwork.previous,
+      artwork.live,
+      proposal,
+      reset,
+      {
+        resetThemeArt: !!options.themeEdits && previous?.theme !== next.theme,
+        switchingLayout,
+        themeEdits: options.themeEdits,
+        removedLayers: options.removedLayers,
+      },
+    );
     if (returning) restoreLongPageEdits(graph, returning);
     if (notice?.properties.text) {
       const preface = graph.nodes.find((n) => n.id === prefaceId);
@@ -813,6 +833,32 @@ export function useDojoWorkspace({
     store.updateTab(file.id);
   }
 
+  function checkConfigTeams(next: DojoProject) {
+    if (next.layout !== "dojo") return;
+    for (const entry of next.entries) {
+      if (entry.role === "config" && !hasLinkedBuild(entry.source))
+        throw new Error(
+          "「" + entry.title + "」需要至少一位启用御魂配置的式神。",
+        );
+    }
+  }
+
+  // The two inspectors edit one drawing. Local changes keep the loaded
+  // edition and the exact viewport, including on older long sheets.
+  function saveGame(
+    previous: DojoProject,
+    next: DojoProject,
+    gameEdit?: GameEditContext,
+  ) {
+    const file = current.value;
+    if (!file || busy.value || previous !== workspaceProject(file.teamOutput))
+      throw new Error("画布或阵容已变更，请重新选择。");
+    if (previous === next) return;
+    checkConfigTeams(next);
+    const layout = prepareLayout(file, next, { keepDrawing: true, gameEdit });
+    applyLayout(layout);
+  }
+
   function saveDojo(previous: DojoProject, next: DojoProject) {
     if (
       busy.value ||
@@ -821,12 +867,7 @@ export function useDojoWorkspace({
       next.layout !== "dojo"
     )
       throw new Error("攻略已变更，请重新打开。");
-    for (const entry of next.entries) {
-      if (entry.role === "config" && !hasLinkedBuild(entry.source))
-        throw new Error(
-          "「" + entry.title + "」需要至少一位启用御魂配置的式神。",
-        );
-    }
+    checkConfigTeams(next);
     // Validate, merge and render the complete set exactly once.
     commit(next);
   }
@@ -1634,6 +1675,7 @@ export function useDojoWorkspace({
     saveEntry,
     detachLayer,
     saveDojo,
+    saveGame,
     transfer,
     modeSwitchDisabledReason,
     switchMode,

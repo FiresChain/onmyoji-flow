@@ -1,6 +1,11 @@
 <script setup lang="ts">
 import type { DojoBuildChoice } from "@/utils/buildChoices";
 import type { CandidateEdit } from "@/utils/dojoMatchup";
+import type {
+  GameBuildChoice,
+  GameEdit,
+  GamePick,
+} from "@/types/gameWorkspace";
 import { computed, nextTick, ref } from "vue";
 import { Close, Plus } from "@element-plus/icons-vue";
 import FormationAssetPicker from "@/components/common/FormationAssetPicker.vue";
@@ -15,43 +20,70 @@ const props = withDefaults(
   defineProps<{
     label: string;
     options: DraftOption[];
-    builds?: (GuideBuildChoice | DojoBuildChoice)[];
+    builds?: (GuideBuildChoice | DojoBuildChoice | GameBuildChoice)[];
     catalogOnly?: boolean;
     selectionOnly?: boolean;
+    /** Triggered by an existing canvas portrait, with no second choice list. */
+    pickerIndex?: number;
     refsForHand?: (string | null)[];
     limit?: number;
     placeholder?: string;
     emptyLabel?: string;
+    panel?: {
+      picks: GamePick[];
+      active?: number;
+      alternatives: boolean;
+    };
   }>(),
   { limit: 12, placeholder: "搜索或输入名称", emptyLabel: "添加候选" },
 );
 const emit = defineEmits<{
   refs: [ids: (string | null)[]];
   pick: [change: CandidateEdit];
+  action: [index: number, action: GameEdit];
+  focusPick: [index: number];
+  close: [];
 }>();
-const values = defineModel<string[]>({ required: true });
-const editIndex = ref<number | null>(null);
+const values = defineModel<string[]>({ default: () => [] });
+const editIndex = ref<number | null>(props.pickerIndex ?? null);
+const maxInputLength = 60;
 const query = ref("");
 const input = ref<HTMLInputElement>();
 const trigger = ref<HTMLElement>();
 const error = ref("");
-const selectedNames = computed(() =>
-  values.value.map((name) => guidePortraitName(name)),
+const panelPicks = computed(() =>
+  props.panel?.alternatives
+    ? props.panel.picks
+    : props.panel?.picks.slice(0, 1),
 );
+const names = computed(
+  () => panelPicks.value?.map(({ name }) => name) ?? values.value,
+);
+const refsForHand = computed(
+  () =>
+    panelPicks.value?.map(({ buildKey }) => buildKey ?? null) ??
+    props.refsForHand,
+);
+const selectedNames = computed(() => names.value.map(guidePortraitName));
 const available = computed(() =>
   props.options.filter(({ name }) => !duplicate(name)),
 );
 const availableBuilds = computed(() =>
-  props.builds?.filter(
-    (b) =>
-      !props.refsForHand?.some(
-        (id, index) => id === b.key && index !== editIndex.value,
-      ),
-  ),
+  props.builds?.filter((b) => {
+    if (props.panel && props.catalogOnly && !("heroId" in b && b.heroId))
+      return false;
+    return !refsForHand.value?.some(
+      (id, index) => id === b.key && index !== editIndex.value,
+    );
+  }),
 );
+const pickerLibrary = computed(() => props.options[0]?.library);
 const summaries = computed(() =>
-  values.value.map((name, index) => {
-    const key = props.refsForHand?.[index];
+  names.value.map((name, index) => {
+    const summary = panelPicks.value?.[index]?.summary;
+    if (summary) return summary;
+    if (props.panel && !props.builds) return "";
+    const key = refsForHand.value?.[index];
     const matches =
       props.builds?.filter(
         (b) => guideHeroKey(b.name) === guideHeroKey(name),
@@ -63,6 +95,15 @@ const summaries = computed(() =>
   }),
 );
 function duplicate(name: string) {
+  if (panelPicks.value) {
+    const key = guideHeroKey(name);
+    return panelPicks.value.some(
+      (pick, index) =>
+        index !== editIndex.value &&
+        !pick.buildKey &&
+        guideHeroKey(pick.name) === key,
+    );
+  }
   const normalized = guidePortraitName(name);
   return selectedNames.value.some(
     (other, index) => other === normalized && index !== editIndex.value,
@@ -73,15 +114,19 @@ function open(index: number, event: MouseEvent) {
   trigger.value = event.currentTarget as HTMLElement;
   query.value = "";
   error.value = "";
+  if (panelPicks.value?.[index]) emit("focusPick", index);
   nextTick(() => input.value?.focus());
 }
 function close() {
+  if (editIndex.value === null) return;
   editIndex.value = null;
-  nextTick(() => trigger.value?.focus());
+  if (props.pickerIndex !== undefined) emit("close");
+  else nextTick(() => trigger.value?.focus());
 }
 function pickBuild(key: string) {
   const choice = availableBuilds.value?.find((b) => b.key === key);
   if (!choice) return;
+  if (props.panel) return commit(choice.name, choice.key);
   if ("ref" in choice) {
     if (!props.catalogOnly) return commitBuild(choice.name, choice.key);
     if (editIndex.value !== null)
@@ -91,11 +136,13 @@ function pickBuild(key: string) {
       });
     return;
   }
-  const id = (choice.build.buildId ??= choice.key);
-  commitBuild(choice.name, id);
+  if ("build" in choice) {
+    const id = (choice.build.buildId ??= choice.key);
+    commitBuild(choice.name, id);
+  }
 }
 function commitBuild(name: string, id: string) {
-  const previous = values.value[editIndex.value ?? -1];
+  const previous = names.value[editIndex.value ?? -1];
   commit(
     previous && guidePortraitName(previous) === guidePortraitName(name)
       ? previous
@@ -111,6 +158,15 @@ function commit(value: string, buildId: string | null = null) {
     error.value = "已有此候选";
     return;
   }
+  if (props.panel) {
+    emit("action", index, {
+      type: "replace",
+      name,
+      ...(buildId ? { buildKey: buildId } : {}),
+    });
+    close();
+    return;
+  }
   const next = [...values.value];
   next.splice(index, 1, name);
   const refs = values.value.map((_, i) => props.refsForHand?.[i] ?? null);
@@ -122,10 +178,17 @@ function commit(value: string, buildId: string | null = null) {
 function confirmKey(event: KeyboardEvent) {
   if (event.isComposing || event.keyCode === 229) return;
   event.preventDefault();
+  commitInput();
+}
+function commitInput() {
+  if (query.value.length > maxInputLength) {
+    error.value = `名称最多 ${maxInputLength} 字符`;
+    return;
+  }
   commit(query.value);
 }
 function selectAsset(item: DraftOption) {
-  if (!props.catalogOnly) return commit(item.name);
+  if (props.panel || !props.catalogOnly) return commit(item.name);
   if (editIndex.value !== null)
     emit("pick", { index: editIndex.value, value: { id: Number(item.id) } });
 }
@@ -141,62 +204,84 @@ function remove(index: number) {
 </script>
 
 <template>
-  <div class="choice-editor">
-    <div class="choice-entry" v-for="(name, index) in values" :key="index">
+  <div :class="pickerIndex === undefined ? 'choice-editor' : 'picker-host'">
+    <template v-if="pickerIndex === undefined">
+      <div
+        v-for="(name, index) in names"
+        :key="index"
+        class="choice-entry"
+        :class="{ 'choice-active': panel?.active === index }"
+        :data-candidate="panel ? index : undefined"
+      >
+        <button
+          type="button"
+          class="choice-name"
+          :disabled="
+            (selectionOnly && !options.length) ||
+            (panel && catalogOnly && !pickerLibrary)
+          "
+          :aria-label="label + '，更换' + name"
+          :aria-expanded="editIndex === index"
+          :aria-current="panel?.active === index ? 'true' : undefined"
+          :aria-description="summaries[index] || undefined"
+          @click="open(index, $event)"
+          aria-haspopup="dialog"
+        >
+          <GuideDraftPortrait
+            :name="name"
+            :options="options"
+            :avatar="panelPicks?.[index]?.avatar"
+          />
+          <span
+            >{{ name
+            }}<small v-if="summaries[index]">{{
+              summaries[index]
+            }}</small></span
+          >
+        </button>
+        <button
+          v-if="!panel || panel.alternatives"
+          type="button"
+          class="choice-remove"
+          :aria-label="label + '，移除' + name"
+          :aria-description="summaries[index] || undefined"
+          @click="remove(index)"
+        >
+          <Close />
+        </button>
+      </div>
       <button
+        v-if="names.length < limit"
         type="button"
-        class="choice-name"
-        :disabled="selectionOnly && !options.length"
-        :aria-label="label + '，更换' + name"
-        :aria-expanded="editIndex === index"
-        :aria-description="summaries[index] || undefined"
-        @click="open(index, $event)"
+        class="choice-add"
+        :class="{ 'flow-action': limit === 1 }"
+        :disabled="
+          (selectionOnly && !available.length) ||
+          (panel && catalogOnly && !pickerLibrary)
+        "
+        :aria-expanded="editIndex === names.length"
+        :aria-label="label + '，' + emptyLabel"
+        @click="open(names.length, $event)"
         aria-haspopup="dialog"
       >
-        <GuideDraftPortrait :name="name" :options="options" />
-        <span
-          >{{ name
-          }}<small v-if="summaries[index]">{{ summaries[index] }}</small></span
-        >
+        <Plus />
+        {{ names.length ? "添加" : emptyLabel }}
       </button>
-      <button
-        type="button"
-        class="choice-remove"
-        :aria-label="label + '，移除' + name"
-        :aria-description="summaries[index] || undefined"
-        @click="remove(index)"
-      >
-        <Close />
-      </button>
-    </div>
-    <button
-      v-if="values.length < limit"
-      type="button"
-      class="choice-add"
-      :class="{ 'flow-action': limit === 1 }"
-      :disabled="selectionOnly && !available.length"
-      :aria-expanded="editIndex === values.length"
-      :aria-label="label + '，' + emptyLabel"
-      @click="open(values.length, $event)"
-      aria-haspopup="dialog"
-    >
-      <Plus />
-      {{ values.length ? "添加" : emptyLabel }}
-    </button>
+    </template>
     <FormationAssetPicker
-      v-if="editIndex !== null && options.length"
+      v-if="editIndex !== null && pickerLibrary"
       v-model:search="query"
-      :library="options[0].library"
+      :library="pickerLibrary"
       :items="available"
       :builds="availableBuilds"
       :current-build="refsForHand?.[editIndex] ?? undefined"
       @select-build="pickBuild"
-      :current="values[editIndex] ? { name: selectedNames[editIndex] } : null"
+      :current="names[editIndex] ? { name: selectedNames[editIndex] } : null"
       @select="selectAsset"
       @close="close"
     >
       <template v-if="!catalogOnly && !selectionOnly" #search>
-        <div class="choice-search">
+        <div class="choice-search" :class="{ 'choice-panel-search': panel }">
           <input
             ref="input"
             v-model="query"
@@ -204,7 +289,7 @@ function remove(index: number) {
             :placeholder="
               availableBuilds?.length ? '搜索式神、速度或御魂' : placeholder
             "
-            maxlength="60"
+            :maxlength="maxInputLength"
             @input="error = ''"
             @keydown.enter.stop="confirmKey"
           />
@@ -212,7 +297,7 @@ function remove(index: number) {
             type="button"
             class="draft-button flow-action"
             :disabled="!query.trim()"
-            @click="commit(query)"
+            @click="commitInput"
           >
             使用输入值
           </button>
@@ -222,6 +307,7 @@ function remove(index: number) {
     </FormationAssetPicker>
     <div
       v-else-if="editIndex !== null && !catalogOnly && !selectionOnly"
+      :class="{ 'choice-panel-search': panel }"
       @keydown.esc.prevent.stop="close"
     >
       <input
@@ -229,11 +315,11 @@ function remove(index: number) {
         v-model="query"
         :aria-label="label + '名称'"
         placeholder="输入名称"
-        maxlength="60"
+        :maxlength="maxInputLength"
         @input="error = ''"
         @keydown.enter.stop="confirmKey"
       />
-      <button type="button" class="draft-button" @click="commit(query)">
+      <button type="button" class="draft-button" @click="commitInput">
         确定
       </button>
       <button type="button" class="draft-button" @click="close">取消</button>
@@ -243,6 +329,9 @@ function remove(index: number) {
 </template>
 
 <style scoped>
+.picker-host {
+  display: contents;
+}
 .choice-editor {
   min-width: 0;
   display: grid;
@@ -257,8 +346,12 @@ function remove(index: number) {
   background: var(--draft-surface);
   min-width: 0;
 }
-.choice-entry:focus-within {
+.choice-entry:focus-within,
+.choice-active {
   border-color: var(--draft-accent);
+}
+.choice-active {
+  background: var(--draft-selected);
 }
 .choice-entry button,
 .choice-add {
@@ -292,10 +385,18 @@ function remove(index: number) {
   padding: 0 5px;
   border-radius: 0 7px 7px 0;
 }
+.choice-promote {
+  padding: 0 3px;
+}
+.choice-promote:hover {
+  color: var(--draft-accent);
+  background: var(--draft-selected);
+}
 .choice-remove:hover {
   color: var(--draft-danger);
   background: var(--draft-danger-soft);
 }
+.choice-promote svg,
 .choice-remove svg,
 .choice-add svg {
   width: 14px;
@@ -324,8 +425,19 @@ function remove(index: number) {
 .choice-search button {
   flex: none;
 }
+.choice-panel-search input {
+  box-sizing: border-box;
+  min-width: 0;
+  width: 100%;
+  padding: 6px 8px;
+  color: var(--fc-ink, #202938);
+  background: var(--fc-surface, #fff);
+  border: 1px solid var(--fc-border, #dfe5ee);
+  border-radius: 6px;
+  font: inherit;
+}
 .choice-error {
-  color: var(--draft-danger);
+  color: var(--draft-danger, var(--fc-danger, #b64444));
   margin: 6px 0 0;
 }
 </style>

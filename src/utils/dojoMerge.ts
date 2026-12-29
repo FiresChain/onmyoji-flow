@@ -20,6 +20,8 @@ type Point = { x: number; y: number };
 type Fields = Record<string, unknown>;
 type Dimensions = { width?: number; height?: number };
 type RoutedEdge = GraphEdge & {
+  sourceAnchorId?: string;
+  targetAnchorId?: string;
   startPoint?: Point;
   endPoint?: Point;
   pointsList?: Point[];
@@ -444,29 +446,73 @@ function headerKeys(previous: GraphDocument, next: GraphDocument) {
   return keys;
 }
 
-function rekeyGraph(
+export function rekeyGraph(
   graph: GraphDocument,
-  keys: Map<string, string>,
+  keys: ReadonlyMap<string, string>,
 ): GraphDocument {
+  if (!keys.size) return graph;
   const remap = (id: string) => keys.get(id) ?? id;
+  const anchor = (value: string | undefined, from: string, to: string) =>
+    value?.startsWith(from) ? to + value.slice(from.length) : value;
   return {
     nodes: graph.nodes.map((node) => {
-      if (keys.has(node.id)) return { ...node, id: remap(node.id) };
-      if (node.type !== "dynamic-group") return node;
-      const children = getDynamicGroupChildIds(node);
-      if (!children.some((id) => keys.has(id))) return node;
-      const updated = children.map(remap);
+      const properties = { ...node.properties };
+      const { meta, assetName, templateBinding } = properties;
+      const updated = { ...node, id: remap(node.id), properties };
+      if (node.children?.some((id) => keys.has(id)))
+        updated.children = node.children.map(remap);
+      if (properties.children?.some((id) => keys.has(id)))
+        properties.children = properties.children.map(remap);
+      if (meta?.groupId && keys.has(meta.groupId))
+        properties.meta = { ...meta, groupId: remap(meta.groupId) };
+      if (meta?.assetNameOwnerId && keys.has(meta.assetNameOwnerId))
+        properties.meta = {
+          ...properties.meta,
+          assetNameOwnerId: remap(meta.assetNameOwnerId),
+        };
+      if (assetName?.labelNodeId && keys.has(assetName.labelNodeId))
+        properties.assetName = {
+          ...assetName,
+          labelNodeId: remap(assetName.labelNodeId),
+        };
+      if (
+        templateBinding?.kind === "assetName" &&
+        keys.has(templateBinding.ownerId)
+      )
+        properties.templateBinding = {
+          ...templateBinding,
+          ownerId: remap(templateBinding.ownerId),
+        };
+      return updated;
+    }),
+    edges: graph.edges.map((edge: RoutedEdge) => {
+      const sourceNodeId = remap(edge.sourceNodeId);
+      const targetNodeId = remap(edge.targetNodeId);
+      if (
+        sourceNodeId === edge.sourceNodeId &&
+        targetNodeId === edge.targetNodeId
+      )
+        return edge;
       return {
-        ...node,
-        children: updated,
-        properties: { ...node.properties, children: updated },
+        ...edge,
+        sourceNodeId,
+        targetNodeId,
+        ...(edge.sourceAnchorId && {
+          sourceAnchorId: anchor(
+            edge.sourceAnchorId,
+            edge.sourceNodeId,
+            sourceNodeId,
+          ),
+        }),
+        ...(edge.targetAnchorId && {
+          targetAnchorId: anchor(
+            edge.targetAnchorId,
+            edge.targetNodeId,
+            targetNodeId,
+          ),
+        }),
       };
     }),
-    edges: graph.edges.map((edge) => ({
-      ...edge,
-      sourceNodeId: remap(edge.sourceNodeId),
-      targetNodeId: remap(edge.targetNodeId),
-    })),
   };
 }
 
