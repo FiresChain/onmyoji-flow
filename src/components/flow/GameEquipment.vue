@@ -7,6 +7,9 @@ import type { DojoProject } from "@/types/dojo";
 import type { GameLineupView, GameTarget } from "@/types/gameWorkspace";
 import {
   getGameEquipment,
+  saveLocalTextBuild,
+  sourceTarget,
+  textEquipmentCopy,
   updateCodeEquipment,
   updateSharedBuild,
   updateSharedMaster,
@@ -30,9 +33,17 @@ import {
 const props = defineProps<{
   project: DojoProject;
   configuration?: boolean;
+  candidate?: boolean;
   target: GameTarget;
   view: GameLineupView;
-  save: (previous: DojoProject, next: DojoProject) => boolean;
+  save: (
+    previous: DojoProject,
+    next: DojoProject,
+    local?: GameTarget,
+  ) => boolean;
+}>();
+const emit = defineEmits<{
+  select: [target: GameTarget];
 }>();
 type Session = {
   previous: DojoProject;
@@ -40,7 +51,7 @@ type Session = {
   title: string;
   description: string;
   setup: NonNullable<ReturnType<typeof getGameEquipment>>;
-  mode: "shared" | "master" | "code";
+  mode: "local" | "shared" | "master" | "code";
 };
 const setup = computed(() =>
   getGameEquipment(props.project, props.target, props.view),
@@ -100,6 +111,10 @@ const sourceLabel = computed(() => {
     ? "本手配装"
     : "";
 });
+const canLocateSource = computed(() => {
+  const source = setup.value?.source;
+  return source && sourceTarget(source).entryId !== setup.value?.scope.entryId;
+});
 function open(mode: Session["mode"]) {
   const current = setup.value;
   if (!current) return;
@@ -108,7 +123,17 @@ function open(mode: Session["mode"]) {
     setup: current,
     mode,
   };
-  if (mode === "shared" && current.source) {
+  if (mode === "local" && current.localText) {
+    session.value = {
+      ...base,
+      target: {
+        kind: "build",
+        original: textEquipmentCopy(current.pick.name, current.source),
+      },
+      title: current.pick.name + " · 仅此候选",
+      description: "保存后将这份配装另存到配置表，并关联到当前候选。",
+    };
+  } else if (mode === "shared" && current.source) {
     const { source } = current;
     session.value = {
       ...base,
@@ -173,6 +198,7 @@ function editConfiguration() {
   else if (item.code) open("code");
   return !!session.value;
 }
+defineExpose({ editConfiguration });
 
 function close() {
   session.value = undefined;
@@ -184,7 +210,14 @@ function finish(update: (active: Session) => DojoProject) {
   if (!active) return;
   try {
     const next = update(active);
-    if (props.save(active.previous, next)) close();
+    if (
+      props.save(
+        active.previous,
+        next,
+        active.mode === "local" ? active.setup.scope : undefined,
+      )
+    )
+      close();
     else error.value = "保存未完成，已保留当前编辑。";
   } catch (failure) {
     error.value = failure instanceof Error ? failure.message : "保存未完成。";
@@ -192,9 +225,15 @@ function finish(update: (active: Session) => DojoProject) {
 }
 
 function build(value: GuideBuild) {
-  finish(({ previous, setup, target }) => {
-    if (target.kind === "build" && sameValue(target.original, value))
+  finish(({ previous, setup, mode, target }) => {
+    if (
+      mode !== "local" &&
+      target.kind === "build" &&
+      sameValue(target.original, value)
+    )
       return previous;
+    if (mode === "local")
+      return saveLocalTextBuild(previous, setup.scope, setup.pick.name, value);
     if (setup.source?.kind !== "text") throw Error("找不到这份文字配装。");
     return updateSharedBuild(previous, setup.source.id, value);
   });
@@ -239,13 +278,44 @@ function team(value: TeamEntryDraft) {
       {{ isMaster ? "暂无技能说明" : "暂无配装说明" }}
     </p>
     <div v-if="sourceLabel" class="equipment-source">
-      <span>{{ sourceLabel }}</span>
+      <span>{{ candidate && setup.source ? "共用配装" : sourceLabel }}</span>
       <span v-if="setup.buildCount">{{ setup.buildCount }} 个引用</span>
+      <button
+        v-if="candidate && setup.source && canLocateSource"
+        type="button"
+        class="locate-source"
+        @click="emit('select', sourceTarget(setup.source))"
+      >
+        定位配装
+      </button>
       <span v-else-if="isMaster && !setup.code && setup.masterUses"
         >{{ setup.masterUses }} 套阵容</span
       >
     </div>
-    <slot v-if="$slots.actions" name="actions" :edit="editConfiguration" />
+    <div v-if="candidate" class="equipment-actions">
+      <el-button
+        v-if="setup.source"
+        size="small"
+        class="flow-action"
+        @click="open('shared')"
+        >编辑共用配装</el-button
+      >
+      <el-button
+        v-if="setup.localText"
+        size="small"
+        class="flow-action"
+        @click="open('local')"
+        >{{ setup.source ? "另存给此候选" : "新建候选配装" }}</el-button
+      >
+      <el-button
+        v-if="setup.code"
+        size="small"
+        class="flow-action"
+        @click="open('code')"
+        >本手配装</el-button
+      >
+    </div>
+    <slot v-else name="actions" :edit="editConfiguration" />
     <GuideConfigDialog
       v-if="session && assets"
       focused
@@ -304,8 +374,28 @@ p {
 }
 .equipment-source {
   display: flex;
-  justify-content: space-between;
+  align-items: center;
   flex-wrap: wrap;
   gap: 4px 10px;
+}
+.locate-source {
+  margin-left: auto;
+  border: none;
+  color: var(--el-color-primary);
+  background: none;
+  padding: 3px 0;
+  font: inherit;
+  cursor: pointer;
+}
+.locate-source:hover {
+  text-decoration: underline;
+}
+.equipment-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.equipment-actions .el-button {
+  margin: 0;
 }
 </style>

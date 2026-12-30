@@ -1,7 +1,13 @@
 import { dreamFlightId } from "@/configs/originals";
 import { readContentText } from "@/utils/contentText";
 import { buildRegularGraph } from "@/utils/regularWorkspaceGraph";
-import { newDojoEntry } from "@/utils/teamEntryEdit";
+import {
+  newDojoEntry,
+  applyTeamEntryDraft,
+  createTeamEntryDraft,
+  replaceTeamEntryMember,
+} from "@/utils/teamEntryEdit";
+import { saveLocalTextBuild } from "@/utils/gameEquipment";
 import { beforeAll, expect, it, vi } from "vitest";
 import { loadAssetCatalog } from "@/configs/assetCatalog";
 import type { GraphDocument, GraphNode } from "@/ts/schema";
@@ -268,6 +274,74 @@ it("主动更新操作时保留原富文本排版，其他对局正文不变", (
   expect(
     layer(updated.next, updated.merged, otherText).properties.text,
   ).toEqual(layer(project, previous, otherText).properties.text);
+});
+
+it("文字配装另存为局部副本时，码内备选固定原配装并保留头像手调", () => {
+  const shared = {
+    hero: hero.new,
+    sets: "狂骨",
+    main246: [null, null, null],
+    twoPiece: null,
+    metric: null,
+    requirements: [],
+    notes: [],
+  };
+  const guide = createGuideProject(
+    {
+      title: "各候选独立配装",
+      matchups: [
+        {
+          condition: "文字阵容",
+          base: [{ picks: [[hero.new], [], [], [], []], onmyoji: [] }],
+          operations: [],
+          changes: [],
+        },
+      ],
+      builds: [shared],
+      onmyoji: [],
+      unresolved: [],
+    },
+    "pvp-si-huo-shi",
+  );
+  const battleEntry = newDojoEntry("battle", "码内阵容");
+  const battleDraft = createTeamEntryDraft(battleEntry);
+  replaceTeamEntryMember(battleDraft.source, 1, 400);
+  battleDraft.alternatives = { "1": [{ id: 403 }] };
+  const battle = applyTeamEntryDraft(battleEntry, battleDraft);
+  const project = { ...projectFromGuide(guide), entries: [battle] };
+  const match = guide.keys.matchups[0];
+  const local = {
+    entryId: match.id,
+    lineupId: match.base[0],
+    slot: 1,
+    candidate: 0,
+  };
+  const backup = {
+    entryId: battle.id,
+    lineupId: battle.id,
+    slot: 1,
+    candidate: 1,
+    field: "portrait" as const,
+  };
+  const previous = buildDojoGraph(project).graph;
+  const live = structuredClone(previous);
+  const portrait = layer(project, live, backup);
+  portrait.properties.style.opacity = 0.62;
+  expect(portrait.id).toContain("_auto_portrait");
+
+  const next = saveLocalTextBuild(project, local, hero.new, {
+    ...shared,
+    sets: "破势",
+  });
+  const proposal = buildDojoGraph(next).graph;
+  const pinned = layer(next, proposal, backup);
+  expect(pinned.id).toContain("_ref_");
+  const artwork = prepareGameArtwork(project, next, previous, live, proposal, {
+    target: local,
+    edit: { type: "equipment" },
+  });
+  const merged = mergeDojoGraph(artwork.previous, artwork.live, proposal);
+  expect(layer(next, merged, backup).properties.style.opacity).toBe(0.62);
 });
 
 it("清空手调说明保留原图层和位移，未使用过说明的画布不增加空图层", () => {

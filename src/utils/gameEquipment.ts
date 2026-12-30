@@ -6,12 +6,16 @@ import type {
 } from "@/types/gameWorkspace";
 import { projectLinkedResult } from "./dojoGraph";
 import { sameValue } from "./dojoMerge";
-import { refFromBuildId } from "./formationBuildRef";
+import { formationCatalog, refFromBuildId } from "./formationBuildRef";
+import { draftFromBuild } from "./formationText";
+import { applyGameEdit } from "./gameEdits";
+import { gameConfig } from "./guideGameAdapter";
 import {
   guideHeroKey,
   parseGuideDraft,
   type GuideDraft,
 } from "./guideLab/draft";
+import { blankBuild } from "./guideLab/draftEditor";
 import { expandLineupMatchup } from "./guideLab/lineupEditor";
 import {
   applyTeamEntryDraft,
@@ -89,10 +93,36 @@ function sourceFor(
   }
 }
 
+export function sourceTarget(source: BuildSource): GameTarget {
+  return source.kind === "text"
+    ? { entryId: source.id, slot: 1, candidate: 0, field: "build" }
+    : {
+        entryId: source.entry.id,
+        lineupId: source.entry.id,
+        slot: source.slot,
+        candidate: 0,
+        field: "build",
+      };
+}
+
 function referenceKey(source: BuildSource) {
   return source.kind === "text"
     ? (source.build.buildId ?? source.id)
     : source.entry.id + ":" + source.slot;
+}
+
+export function textEquipmentCopy(
+  name: string,
+  source: BuildSource | undefined,
+): DraftBuild {
+  if (source?.kind === "text") return { ...source.build, hero: name };
+  if (source?.kind === "code") {
+    const build = gameConfig(source.entry).members.find(
+      ({ slot }) => slot === source.slot,
+    )?.build;
+    if (build) return draftFromBuild(build, name, build.id, formationCatalog());
+  }
+  return { ...blankBuild(), hero: name };
 }
 
 interface EquipmentView {
@@ -300,4 +330,96 @@ export function updateCodeEquipment(
     ...project,
     entries: project.entries.map((row) => (row === entry ? updated : row)),
   };
+}
+
+function pin(previous: DojoProject, next: DojoProject, row: ResolvedPick) {
+  const source = sourceFor(previous, row.configKey);
+  if (!source)
+    throw Error("另存会改变其他候选的自动配装，请先为它们关联已有配置。");
+  const key = referenceKey(source);
+  const entry = next.entries.find(({ id }) => id === row.target.entryId);
+  if (!entry) {
+    const { entryId, lineupId, slot, candidate } = row.target;
+    const guide = next.guide;
+    const index =
+      guide?.keys.matchups.findIndex(({ id }) => id === entryId) ?? -1;
+    const keys = guide?.keys.matchups[index];
+    const original = guide?.draft.matchups[index];
+    if (!keys || !original || !slot) throw Error("找不到原先的候选。");
+    const ids = [...keys.base];
+    const { base } = original.changes.length
+      ? expandLineupMatchup(original, (_, i) => ids.push(keys.changes[i]))
+      : original;
+    const name =
+      base[ids.indexOf(lineupId!)]?.picks[slot - 1]?.[candidate ?? 0];
+    if (!name) throw Error("找不到原先的候选。");
+    return applyGameEdit(next, row.target, {
+      type: "replace",
+      name,
+      buildKey: key,
+    }).project;
+  }
+  const ref = refFromBuildId(key);
+  const draft = createTeamEntryDraft(entry);
+  const { slot, candidate } = row.target;
+  if (!ref || !slot) throw Error("其他候选的配装来源已失效。");
+  if (candidate) {
+    const pick = draft.alternatives?.[slot]?.[candidate - 1];
+    if (!pick) throw Error("其他候选已经变化。");
+    pick.buildRef = ref;
+  } else setTeamBuildRef(draft, slot, ref);
+  // Pinning preserves the resolved equipment. It must not mark an otherwise
+  // untouched code as edited or normalize its source through a form submission.
+  const updated = candidate
+    ? { ...entry, alternatives: draft.alternatives }
+    : { ...entry, buildRefs: draft.buildRefs };
+  return {
+    ...next,
+    entries: next.entries.map((row) => (row === entry ? updated : row)),
+  };
+}
+
+export function saveLocalTextBuild(
+  project: DojoProject,
+  target: GameTarget,
+  name: string,
+  value: DraftBuild,
+) {
+  const guide = project.guide;
+  if (!guide || !target.slot || !target.lineupId)
+    throw Error("找不到要修改的候选配装。");
+  const previous = linkedPicks(project);
+  const selected = pickKey(target);
+  if (!previous.has(selected)) throw Error("候选已经变化，请重新选中。");
+  const id = crypto.randomUUID();
+  const draft = {
+    ...guide.draft,
+    builds: [...guide.draft.builds, { ...value, hero: name, buildId: id }],
+  };
+  const proposal = updateGuide(project, draft, {
+    ...guide.keys,
+    builds: [...guide.keys.builds, id],
+  });
+  let next = applyGameEdit(proposal, target, {
+    type: "replace",
+    name,
+    buildKey: id,
+  }).project;
+  const initial = linkedPicks(next);
+  for (const [key, row] of previous) {
+    if (key !== selected && row.configKey !== initial.get(key)?.configKey)
+      next = pin(project, next, row);
+  }
+  const final = linkedPicks(next);
+  if (
+    final.get(selected)?.configKey !== "text:" + id ||
+    [...previous].some(
+      ([key, row]) =>
+        key !== selected &&
+        (row.configKey !== final.get(key)?.configKey ||
+          row.summary !== final.get(key)?.summary),
+    )
+  )
+    throw Error("无法在保留其他候选配装的情况下另存。");
+  return next;
 }

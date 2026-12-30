@@ -1,4 +1,10 @@
-import type { DojoEntry, DojoProject, DojoInput } from "@/types/dojo";
+import type {
+  DojoEntry,
+  DojoProject,
+  DojoInput,
+  MatchupLayout,
+} from "@/types/dojo";
+import type { GameTarget } from "@/types/gameWorkspace";
 import {
   guideHeightLimit,
   regularSwitches,
@@ -8,6 +14,8 @@ import {
   longDisplayDefaults,
   longSectionKeys,
   longTextKeys,
+  matchupOperationFontLimit,
+  matchupOperationTones,
 } from "@/types/dojo";
 import {
   restoreGuideProject,
@@ -62,6 +70,86 @@ export function projectFromGuide(guide: GuideProject): DojoProject {
 
 export function hasProjectContent(project?: DojoProject) {
   return !!(project?.entries.length || project?.guide);
+}
+
+/** Only the article layout has a stable group for each matchup. */
+export function gameMatchupLayoutId(
+  project: DojoProject,
+  target?: GameTarget,
+): string | undefined {
+  if (
+    !target ||
+    project.layout !== "dojo" ||
+    project.dojoLayout !== "long" ||
+    project.longEdition !== "article"
+  )
+    return;
+
+  const matches = project.guide?.keys.matchups ?? [];
+  const text = matches.find(({ id }) => id === target.entryId);
+  const team = project.entries.find(({ id }) => id === target.entryId);
+  const battles = project.entries.filter(({ role }) => role === "battle");
+  if (text) {
+    if (
+      team ||
+      battles.some(({ id, matchupId }) => (matchupId ?? id) === text.id) ||
+      (target.lineupId &&
+        !text.base.includes(target.lineupId) &&
+        !text.changes.includes(target.lineupId))
+    )
+      return;
+    return text.id;
+  }
+  if (!team || team.role !== "battle") return;
+  const groupId = team.matchupId ?? team.id;
+  if (
+    matches.some(({ id }) => id === groupId) ||
+    (target.lineupId &&
+      !battles.some(
+        ({ id, matchupId }) =>
+          id === target.lineupId && (matchupId ?? id) === groupId,
+      ))
+  )
+    return;
+  return groupId;
+}
+
+function readMatchupLayouts(input: unknown) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return;
+  const rows = Object.entries(input).flatMap(([id, raw]) => {
+    if (
+      !linkedEntryIdPattern.test(id) ||
+      !raw ||
+      typeof raw !== "object" ||
+      Array.isArray(raw)
+    )
+      return [];
+    const {
+      spacing,
+      showNames,
+      showBadges,
+      operationFontDelta,
+      operationTone,
+    } = raw as MatchupLayout;
+    const result: MatchupLayout = {
+      ...(spacing === "tight" || spacing === "wide" ? { spacing } : {}),
+      ...(typeof showNames === "boolean" ? { showNames } : {}),
+      ...(typeof showBadges === "boolean" ? { showBadges } : {}),
+      ...(Number.isInteger(operationFontDelta) &&
+      operationFontDelta !== 0 &&
+      Math.abs(operationFontDelta) <= matchupOperationFontLimit
+        ? { operationFontDelta }
+        : {}),
+      ...(Object.prototype.hasOwnProperty.call(
+        matchupOperationTones,
+        operationTone,
+      )
+        ? { operationTone }
+        : {}),
+    };
+    return Object.keys(result).length ? [[id, result] as const] : [];
+  });
+  if (rows.length) return Object.fromEntries(rows.slice(0, guideNodeLimit));
 }
 
 export function emptyRegular(): DojoProject {
@@ -366,6 +454,10 @@ export function restoreDojo(input: unknown): DojoProject | undefined {
     const regular = layout === "dojo" ? undefined : restoreRegular(p.regular);
     const longPageEdits =
       layout === "dojo" ? readLongPageEdits(p.longPageEdits) : undefined;
+    const matchupLayouts =
+      layout === "dojo" && p.longEdition === "article"
+        ? readMatchupLayouts(p.matchupLayouts)
+        : undefined;
     return {
       ...emptyProject(),
       entries,
@@ -410,6 +502,7 @@ export function restoreDojo(input: unknown): DojoProject | undefined {
           sections.map((key) => [key, p.longSections![key]]),
         ),
       }),
+      ...(matchupLayouts && { matchupLayouts }),
       ...(bodyHeights.length && {
         longBodyHeights: Object.fromEntries(bodyHeights),
       }),

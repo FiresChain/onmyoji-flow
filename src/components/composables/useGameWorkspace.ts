@@ -342,10 +342,64 @@ export function useGameWorkspace(
       return false;
     }
   }
-  function save(previous: DojoProject, next: DojoProject) {
+  // A member may appear in both the lineup and the configuration table.
+  // Navigate by the actual config key and slot, never by the display name.
+  function locateConfig(item: GameTarget) {
+    const index = targets.value;
+    const lf = instance();
+    if (!index || !lf) return false;
+    const route: GameTarget = {
+      ...item,
+      field: item.slot === 0 ? "skill" : "gear",
+    };
+    const expected = item.slot === 0 ? "skill" : "config";
+    const visible = index.section(route).filter((id) => {
+      const target = index.sectionTarget(id);
+      const model = lf.getNodeModelById(id);
+      return (
+        target &&
+        index.sectionKind(target, id) === expected &&
+        model &&
+        model.visible !== false &&
+        model.properties.meta?.visible !== false
+      );
+    });
+    const id =
+      visible.find((id) => index.sectionTarget(id)?.field === "portrait") ??
+      visible[0];
+    if (!id) {
+      showMessage("info", "当前画布未显示这份配置。");
+      return false;
+    }
+    focusLayer(id);
+    const model = lf.getNodeModelById(id)!;
+    const tr = lf.getTransform();
+    const x = model.x * tr.SCALE_X + tr.TRANSLATE_X,
+      y = model.y * tr.SCALE_Y + tr.TRANSLATE_Y;
+    // Only shift the axis that is off screen. A vertical jump to the table
+    // should not push its right-hand columns outside the viewport.
+    const { width, height } = lf.graphModel;
+    const dx =
+      x - (model.width * tr.SCALE_X) / 2 < 0 ||
+      x + (model.width * tr.SCALE_X) / 2 > width
+        ? width / 2 - x
+        : 0;
+    const dy =
+      y - (model.height * tr.SCALE_Y) / 2 < 48 ||
+      y + (model.height * tr.SCALE_Y) / 2 > height
+        ? (height + 48) / 2 - y
+        : 0;
+    if (dx || dy) lf.translate(dx, dy);
+    return true;
+  }
+  function save(previous: DojoProject, next: DojoProject, local?: GameTarget) {
     if (disposed || previous !== project.value || busy.value)
       throw Error("画布或阵容已变更，请重新选择。");
-    workspace.saveGame(previous, next);
+    workspace.saveGame(
+      previous,
+      next,
+      local ? { target: local, edit: { type: "equipment" } } : undefined,
+    );
     return true;
   }
   let confirmingDetach = false;
@@ -492,6 +546,8 @@ export function useGameWorkspace(
     view,
     available,
     activeConfig,
+    configRows,
+    locateConfig,
     inConfiguration,
     project,
     save,

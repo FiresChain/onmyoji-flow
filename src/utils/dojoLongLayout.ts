@@ -2,7 +2,12 @@ import { kai, serif } from "@/configs/originals/card";
 import { getPvpTheme, legacyPvpThemes } from "@/configs/pvpThemes";
 import { imageryTitle, noteCorners, paperEdge } from "./pvpOrnaments";
 import type { GraphDocument } from "@/ts/schema";
-import type { DojoProject, LongSection } from "@/types/dojo";
+import {
+  matchupOperationTones,
+  type DojoProject,
+  type LongSection,
+  type MatchupLayout,
+} from "@/types/dojo";
 import { buildNumbers, createGuideStrip, matchupStrip } from "./matchupStrip";
 import {
   type LegacyBuildRows,
@@ -39,6 +44,7 @@ type LongPageOptions = LinkedPageOptions & {
   showCodes?: boolean;
   longSections?: DojoProject["longSections"];
   longDetails?: DojoProject["longDetails"];
+  matchupLayouts?: DojoProject["matchupLayouts"];
   prefaceHeight?: number;
   longTextHeights?: DojoProject["longTextHeights"];
   prefaceText?: string;
@@ -548,6 +554,7 @@ function battleNotes(
   showTactics = true,
   showSpeed = true,
   article = false,
+  layout?: MatchupLayout,
 ) {
   for (const [key, label, value] of [
     ["speed", "配速", speed],
@@ -556,19 +563,31 @@ function battleNotes(
   ]) {
     if (!value.trim()) continue;
     if (article && key === "operation") {
-      const noteSize = t.pvp?.studio ? 30 : 28;
-      const h = c.fitText(key, textHeight(value, width - 48, noteSize), 0);
+      const noteSize =
+        (t.pvp?.studio ? 30 : 28) + (layout?.operationFontDelta ?? 0);
+      const fullHeight = textHeight(value, width - 48, noteSize);
+      const measured = c.fitText(key, fullHeight, 0);
+      // Keep a blank override collapsed and leave room for a previously
+      // measured or hand-sized note at its new font size.
+      const h =
+        layout?.operationFontDelta && measured
+          ? Math.max(fullHeight, measured)
+          : measured;
       const show = showTactics && h > 0;
+      const tone =
+        layout?.operationTone && matchupOperationTones[layout.operationTone];
       c.withVisibility(show, () => {
         c.box(
           "operationPaper",
           "打法底笺",
           [x, y + 10, width, h + 24],
-          t.pvp && !t.pvp.legacy
-            ? `linear-gradient(90deg,${t.accent}0d,${t.accent}04)`
-            : t.pvp
-              ? `linear-gradient(100deg,${t.tint},${t.surface})`
-              : t.surface,
+          tone
+            ? `linear-gradient(90deg,${tone}38,${tone}1a)`
+            : t.pvp && !t.pvp.legacy
+              ? `linear-gradient(90deg,${t.accent}0d,${t.accent}04)`
+              : t.pvp
+                ? `linear-gradient(100deg,${t.tint},${t.surface})`
+                : t.surface,
           t.pvp
             ? { radius: t.pvp.folded ? 0 : 10 }
             : { stroke: t.line, strokeWidth: 1.5 },
@@ -673,6 +692,17 @@ function matchup(
   strip?: ReturnType<typeof createGuideStrip>,
 ) {
   const first = rows[0];
+  const id = first.matchupId ?? first.entryId;
+  const overrides = options.matchupLayouts;
+  const layout =
+    strip &&
+    id &&
+    overrides &&
+    Object.prototype.hasOwnProperty.call(overrides, id)
+      ? overrides[id]
+      : undefined;
+  const lineGap =
+    layout?.spacing === "tight" ? 6 : layout?.spacing === "wide" ? 24 : 12;
   c.section(first, "battle");
   const sharedScene =
     first.scene &&
@@ -700,7 +730,7 @@ function matchup(
     : "";
   for (const [i, row] of rows.entries()) {
     c.section(row, "battle");
-    if (i) y += 12;
+    if (i) y += lineGap;
     const showLabel = strip
       ? row.title &&
         row.title !== heading &&
@@ -740,7 +770,7 @@ function matchup(
       y += h + 10;
     }
     y = strip
-      ? strip(c, t, y, row)
+      ? strip(c, t, y, row, layout)
       : matchupStrip(
           c,
           t,
@@ -761,6 +791,7 @@ function matchup(
       options.longDetails?.tactics,
       options.showSpeed,
       !!strip,
+      layout,
     );
   }
   if (commonNote) {
@@ -776,6 +807,7 @@ function matchup(
       options.longDetails?.tactics,
       true,
       !!strip,
+      layout,
     );
   }
   if (separator && !strip)

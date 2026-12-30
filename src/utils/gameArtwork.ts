@@ -3,6 +3,7 @@ import type { DojoProject } from "@/types/dojo";
 import type { GameEditContext, GameTarget } from "@/types/gameWorkspace";
 import { rekeyGraph, sameValue } from "./dojoMerge";
 import { createGameTargets } from "./gameTargets";
+import { readDojoAlternatives } from "./linkedTeams";
 import { readContentText, replaceContentText } from "./contentText";
 
 const targetKey = ({ entryId, lineupId, slot, candidate, field }: GameTarget) =>
@@ -10,6 +11,46 @@ const targetKey = ({ entryId, lineupId, slot, candidate, field }: GameTarget) =>
 
 function textField(field: GameTarget["field"]) {
   return field === "label" || field === "condition" || field === "operations";
+}
+
+function movedReferenceLayers(
+  previous: DojoProject,
+  next: DojoProject,
+  { target, edit }: GameEditContext,
+) {
+  const moves = new Map<string, string>();
+  const pin =
+    edit.type === "equipment" &&
+    previous.guide?.keys.matchups.some(({ id }) => id === target.entryId);
+  if (!pin) return moves;
+  const entries = new Map(next.entries.map((entry) => [entry.id, entry]));
+  for (const entry of previous.entries) {
+    if (entry.role !== "battle" || !entry.alternatives) continue;
+    const updated = entries.get(entry.id);
+    if (updated?.role !== "battle") continue;
+    const existing = readDojoAlternatives(
+      entry.alternatives,
+      entry.source,
+      entry.buildRefs,
+    );
+    const changed = readDojoAlternatives(
+      updated.alternatives,
+      updated.source,
+      updated.buildRefs,
+    );
+    for (const [hand, candidates] of Object.entries(existing ?? {})) {
+      candidates.forEach((candidate, index) => {
+        const before = candidate.buildRef;
+        const counterpart = changed?.[hand]?.[index];
+        const after = counterpart?.buildRef;
+        if (!after || candidate.id !== counterpart.id) return;
+        const prefix = `dojo_${entry.id}_battle_candidate_${hand}_${candidate.id}_`;
+        const destination = `${prefix}ref_${after.entryId}_${after.slot}`;
+        if (!before) moves.set(prefix + "auto", destination);
+      });
+    }
+  }
+  return moves;
 }
 
 function artworkDestination(layer: GameTarget, { target }: GameEditContext) {
@@ -130,6 +171,11 @@ export function prepareGameArtwork(
     ),
   );
   const proposed = new Map(proposal.nodes.map((node) => [node.id, node]));
+  const referenceMoves = movedReferenceLayers(
+    previousProject,
+    nextProject,
+    context,
+  );
   const keys = new Map<string, string>();
   type Source = { node: GraphNode; target: GameTarget };
   const sources = new Map<string, Source[]>();
@@ -138,6 +184,22 @@ export function prepareGameArtwork(
   for (const node of previous.nodes) {
     const target = before.get(node.id);
     if (!target) continue;
+    const fieldIndex = node.id.lastIndexOf("_");
+    const reference = referenceMoves.get(node.id.slice(0, fieldIndex));
+    if (reference) {
+      const id = reference + node.id.slice(fieldIndex);
+      const nextNode = proposed.get(id);
+      const nextTarget = after.get(id);
+      if (
+        nextNode?.type === node.type &&
+        nextTarget &&
+        targetKey(target) === targetKey(nextTarget)
+      ) {
+        keys.set(node.id, id);
+        pairs.set(node.id, { former: { node, target }, next: nextNode });
+      } else unmatched.push(node.id);
+      continue;
+    }
     const destination = artworkDestination(target, context);
     if (destination === undefined) continue;
     const key = targetKey(destination);

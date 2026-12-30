@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
+import GameConfigBrowser from "./GameConfigBrowser.vue";
 import { readContentText } from "@/utils/contentText";
 import { contentTextSource } from "@/utils/guideContentText";
 import type { GameWorkspace } from "@/components/composables/useGameWorkspace";
@@ -46,8 +47,34 @@ const regularEquipment = computed(
     !!current.value &&
     (!!props.editor.selectedNode.value || equipmentSelected.value),
 );
+const gear = ref<InstanceType<typeof GameEquipment>>();
+const candidate = computed(() => {
+  const item = target.value;
+  if (
+    !hasLineup.value ||
+    inConfiguration.value ||
+    !item?.slot ||
+    !current.value
+  )
+    return false;
+  if (item.candidate === undefined && hands.value[item.slot]?.length > 1)
+    return false;
+  return (
+    item.field === "portrait" ||
+    item.field === "name" ||
+    item.field === "gear" ||
+    item.field === "build"
+  );
+});
+async function editConfig(next: GameTarget) {
+  if (!props.editor.locateConfig(next)) return;
+  await nextTick();
+  if (!gear.value?.editConfiguration()) emit("openEditor");
+}
 const showMember = computed(
-  () => !!current.value && (regularEquipment.value || inConfiguration.value),
+  () =>
+    !!current.value &&
+    (regularEquipment.value || inConfiguration.value || candidate.value),
 );
 const teamAction = computed(() =>
   project.value.layout === "dojo" ? "完整攻略" : "队伍配置",
@@ -153,7 +180,7 @@ function commitCopy() {
                 : "阵容"
         }}</strong>
         <el-button
-          v-if="!showMember"
+          v-if="!showMember || candidate"
           size="small"
           class="flow-action"
           @click="emit('openEditor')"
@@ -163,7 +190,10 @@ function commitCopy() {
       </div>
       <GameEquipment
         v-if="showMember"
+        ref="gear"
+        :candidate="candidate"
         :configuration="inConfiguration"
+        @select="editor.locateConfig"
         :project="project"
         :view="view"
         :target="local"
@@ -183,6 +213,13 @@ function commitCopy() {
           </div>
         </template>
       </GameEquipment>
+      <GameConfigBrowser
+        v-if="inConfiguration"
+        :rows="editor.configRows.value"
+        :active="editor.activeConfig.value?.key"
+        @select="editor.locateConfig"
+        @edit="editConfig"
+      />
       <template v-if="!inConfiguration && !showMember">
         <label v-if="target.field === 'condition'" class="writing"
           >适用条件

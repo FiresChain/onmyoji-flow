@@ -165,6 +165,7 @@ export function buildDojoGraph(
     longDisplay: project.longDisplay,
     longSections: project.longSections,
     longDetails: project.longDetails,
+    matchupLayouts: project.matchupLayouts,
     prefaceHeight: project.prefaceHeight,
     longTextHeights: project.longTextHeights,
     prefaceText,

@@ -7,6 +7,7 @@ import {
 } from "./linkedTeamLayout";
 import type { LinkedTeamTheme } from "./linkedTeamArt";
 import type { LinkedGroup, LinkedMember } from "./linkedTeams";
+import type { MatchupLayout } from "@/types/dojo";
 import { soulAsset } from "./guideInlineAssets";
 
 const heroKey = (member: LinkedMember) =>
@@ -386,17 +387,32 @@ export function createGuideStrip(
     left += width;
     return column;
   });
-  const badges =
-    showBadges || keepLayers ? guideBadges(configs, legacy) : new Map();
+  let badges =
+    showBadges || keepLayers ? guideBadges(configs, legacy) : undefined;
 
-  return (c: Page, theme: LinkedTeamTheme, top: number, group: LinkedGroup) => {
+  return (
+    c: Page,
+    theme: LinkedTeamTheme,
+    top: number,
+    group: LinkedGroup,
+    layout?: MatchupLayout,
+  ) => {
     if (!group.members.length) return top;
+    const namesVisible = layout?.showNames ?? showNames;
+    const badgesVisible = layout?.showBadges ?? showBadges;
+    if (badgesVisible && !badges) badges = guideBadges(configs, legacy);
+    const gap =
+      layout?.spacing === "tight"
+        ? 6
+        : layout?.spacing === "wide"
+          ? 18
+          : rowGap;
     const hands = lineups.get(group) ?? guideHands(group);
     const stacks = columns.map((column) => {
       const picks = hands.get(column.slot) ?? [];
       const rows = guidePickRows(picks).map((row, index) => {
         const displayedNames = row
-          .filter((member) => showNames || member.missingPortrait)
+          .filter((member) => namesVisible || member.missingPortrait)
           .map((member) => member.name);
         const visible = displayedNames.length > 0;
         const label = pickLabel(
@@ -413,9 +429,8 @@ export function createGuideStrip(
       });
       const height = rows.length
         ? rows.reduce(
-            (total, row) =>
-              total + size + rowGap + (row.visible ? row.height : 0),
-            -rowGap,
+            (total, row) => total + size + gap + (row.visible ? row.height : 0),
+            -gap,
           )
         : size;
       return { ...column, rows, height };
@@ -509,9 +524,9 @@ export function createGuideStrip(
           } else {
             c.portrait(member.key + "_portrait", member, rect);
           }
-          const badge = member.configKey && badges.get(member.configKey);
+          const badge = member.configKey && badges?.get(member.configKey);
           if (!master && badge) {
-            c.withVisibility(showBadges, () => {
+            c.withVisibility(badgesVisible, () => {
               const badgeSize = Math.max(26, Math.round(size * 0.37));
               const badgeRect: [number, number, number, number] = [
                 rect[0] + size - badgeSize + 3,
@@ -579,7 +594,7 @@ export function createGuideStrip(
             ),
           );
         }
-        y += size + rowGap + (visible ? labelHeight : 0);
+        y += size + gap + (visible ? labelHeight : 0);
       }
     }
     pickBands(
@@ -591,6 +606,6 @@ export function createGuideStrip(
       size,
       bands,
     );
-    return top + height + rowGap;
+    return top + height + gap;
   };
 }

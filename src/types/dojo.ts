@@ -80,6 +80,20 @@ export type LongPageEdit = {
   hiddenBeforeSection?: boolean;
   longMinHeight?: number;
 };
+export const matchupOperationFontLimit = 6;
+export const matchupOperationTones = {
+  rose: "#b45467",
+  bamboo: "#43846b",
+  blue: "#49669f",
+} as const;
+
+export type MatchupLayout = {
+  spacing?: "tight" | "wide";
+  showNames?: boolean;
+  showBadges?: boolean;
+  operationFontDelta?: number;
+  operationTone?: keyof typeof matchupOperationTones;
+};
 export type LongDetail = (typeof longDetailKeys)[number];
 export type LongSection = (typeof longSectionKeys)[number];
 
@@ -124,6 +138,8 @@ export interface DojoProject {
   pendingLongContent?: import("./longContent").PendingLongContent;
   longDetails?: Partial<Record<LongDetail, boolean>>;
   longSections?: Partial<Record<LongSection, boolean>>;
+  /** Local overrides for article sections, keyed by the stable matchup ID. */
+  matchupLayouts?: Record<string, MatchupLayout>;
   /** Baseline for automatic reflow. Rich text lives only on the canvas. */
   prefaceHeight?: number;
   /** Measured body rows keyed by stable generated text node IDs. Zero collapses an optional field. */

@@ -1,7 +1,10 @@
 import { beforeAll, expect, it, vi } from "vitest";
 import { loadAssetCatalog } from "@/configs/assetCatalog";
 import type { DojoEntry } from "@/types/dojo";
-import { emptyRegular } from "@/utils/dojoProject";
+import { projectLinkedResult } from "@/utils/dojoGraph";
+import { emptyRegular, projectFromGuide } from "@/utils/dojoProject";
+import { saveLocalTextBuild, updateCodeEquipment } from "@/utils/gameEquipment";
+import { createGuideProject } from "@/utils/guideLab/guideProject";
 import { buildRegularGraph } from "@/utils/regularWorkspaceGraph";
 import { dreamFlightId } from "@/configs/originals";
 import { getGameLineup } from "@/utils/gameEdits";
@@ -53,6 +56,45 @@ beforeAll(async () => {
     vi.unstubAllGlobals();
   }
 });
+
+const original = {
+  hero: "须佐之男",
+  sets: "狂骨",
+  main246: [null, null, null],
+  twoPiece: null,
+  metric: null,
+  requirements: [],
+  notes: [],
+};
+
+function textProject(configured: boolean) {
+  const guide = createGuideProject(
+    {
+      title: "同式神复用",
+      matchups: ["双拉", "离吞"].map((condition) => ({
+        condition,
+        base: [{ picks: [["须佐之男"], [], [], [], []], onmyoji: [] }],
+        changes: [],
+        operations: [],
+      })),
+      builds: configured ? [original] : [],
+      onmyoji: [],
+      unresolved: [],
+    },
+    "pvp-si-huo-shi",
+  );
+  const [match] = guide.keys.matchups;
+  return {
+    project: projectFromGuide(guide),
+    target: {
+      entryId: match.id,
+      lineupId: match.base[0],
+      slot: 1,
+      candidate: 0,
+    },
+  };
+}
+
 function gameCode(): DojoEntry {
   return {
     id: "existing-code",
@@ -78,6 +120,66 @@ function gameCode(): DojoEntry {
     },
   };
 }
+
+it("另存当前候选的配装时保留文字稿与原码中隐式使用原配装的候选", () => {
+  const { project, target } = textProject(true);
+  const code = gameCode();
+  const backup = gameCode();
+  backup.id = "other-code";
+  const { source } = createTeamEntryDraft(backup);
+  source.formation.members[1].id = 255;
+  backup.source = source;
+  backup.alternatives = { 1: [{ id: 389 }] };
+  project.entries.push(code, backup);
+  const before = structuredClone(project);
+  const next = saveLocalTextBuild(project, target, original.hero, {
+    ...original,
+    sets: "破势",
+  });
+  const rows = projectLinkedResult(next).battles;
+  const own = rows.find(({ entryId }) => entryId === target.entryId)!;
+  const other = rows.find(
+    ({ entryId, partId }) => entryId !== target.entryId && partId,
+  )!;
+  const coded = rows.find(({ entryId }) => entryId === code.id)!;
+  expect(own.members[0].sets).toBe("破势");
+  expect(other.members[0].sets).toBe("狂骨");
+  expect(coded.members[coded.memberSlots!.indexOf(1)].sets).toBe("狂骨");
+  expect(next.guide?.draft.builds).toHaveLength(2);
+  expect(next.entries[0].source).toBe(code.source);
+  expect(next.entries[0].edited).toBeUndefined();
+  expect(next.entries[1].alternatives?.[1]?.[0]?.buildRef).toBeTruthy();
+  expect(next.entries[1].source).toBe(backup.source);
+  expect(next.entries[1].edited).toBeUndefined();
+  expect(project).toEqual(before);
+});
+
+it("另存不能顺带给另一个原先没有配装的同式神候选自动配置", () => {
+  const { project, target } = textProject(false);
+  const before = structuredClone(project);
+  expect(() =>
+    saveLocalTextBuild(project, target, original.hero, original),
+  ).toThrow("其他候选的自动配装");
+  expect(project).toEqual(before);
+});
+
+it("编辑码内候选阴阳师技能会标记阵容已改并保留主选技能", () => {
+  const { project } = textProject(true);
+  const entry = { ...gameCode(), alternatives: { 0: [{ id: 11 }] } };
+  project.entries.push(entry);
+  const draft = createTeamEntryDraft(entry);
+  const skills = [{ id: 1101, level: 5 }];
+  draft.alternatives![0][0].skills = skills;
+  const next = updateCodeEquipment(project, entry, 0, draft);
+  expect(next.entries[0]).toMatchObject({
+    edited: true,
+    alternatives: { 0: [{ id: 11, skills }] },
+  });
+  expect(
+    createTeamEntryDraft(next.entries[0]).source.formation.members[0].skills,
+  ).toEqual([{ id: 1001, level: 2 }]);
+  expect(entry.alternatives[0]).toEqual([{ id: 11 }]);
+});
 
 it("从两件套图标替换御魂时只更新该组，重新出图的图标和文字一致", () => {
   const entry = gameCode();
