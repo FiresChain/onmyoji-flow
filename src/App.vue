@@ -24,6 +24,7 @@ import {
 } from "@/utils/teamCodeClipboard";
 import {
   ArrowLeft,
+  ArrowUp,
   Close,
   Link,
   Picture,
@@ -332,6 +333,77 @@ function openSelectedEditor(focusMember = false) {
     slot: view?.kind === "regular" && !focusMember ? null : target?.slot,
   });
 }
+// A desktop document may reopen zoomed past the phone's edges. Fit a wide
+// selected field into the visible space without changing its actual size.
+function revealOnPhone() {
+  if (!drawer.value || !overlayOpen.value || !workspaceBody.value) return;
+  const panel =
+    workspaceBody.value.querySelector<HTMLElement>(".property-panel");
+  const flow = getLogicFlowInstance(logicFlowScope);
+  const model = flow?.getNodeModelById(games.layer.value);
+  if (!panel || !flow || !model) return;
+  const host = workspaceBody.value.getBoundingClientRect();
+  const top = host.top + 56,
+    bottom = panel.getBoundingClientRect().top - 16;
+  if (bottom <= top) return;
+  const width = host.width - 28;
+  if (width <= 0) return;
+  const scale = flow.getTransform().SCALE_X;
+  if (games.available.value && model.width * scale > width)
+    flow.zoom(width / model.width, [model.x, model.y]);
+  const tr = flow.getTransform();
+  const x = tr.TRANSLATE_X + tr.SCALE_X * model.x;
+  const y = host.top + tr.TRANSLATE_Y + tr.SCALE_Y * model.y;
+  const halfX = Math.min(tr.SCALE_X * model.width, width) / 2;
+  const halfY = Math.min(tr.SCALE_Y * model.height, bottom - top) / 2;
+  const dx =
+    x - halfX < 10 || x + halfX > host.width - 10
+      ? Math.round(host.width / 2 - x)
+      : 0;
+  const dy =
+    y - halfY < top || y + halfY > bottom
+      ? Math.round((top + bottom) / 2 - y)
+      : 0;
+  if (dx || dy) flow.translate(dx, dy);
+}
+watch(
+  [drawer, overlayOpen, games.layer],
+  () => {
+    if (drawer.value && overlayOpen.value)
+      window.requestAnimationFrame(revealOnPhone);
+  },
+  { flush: "post" },
+);
+function measurePhoneKeyboard() {
+  const viewport = window.visualViewport;
+  if (!viewport || !workspaceBody.value) return;
+  const inset =
+    drawer.value && viewport.scale === 1
+      ? Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop)
+      : 0;
+  workspaceBody.value.style.setProperty("--phone-keyboard", inset + "px");
+  if (drawer.value && overlayOpen.value) {
+    window.requestAnimationFrame(() => {
+      revealOnPhone();
+      const field = document.activeElement;
+      if (field instanceof HTMLElement && field.closest(".property-panel"))
+        field.scrollIntoView({ block: "nearest" });
+    });
+  }
+}
+onMounted(() => {
+  measurePhoneKeyboard();
+  window.visualViewport?.addEventListener("resize", measurePhoneKeyboard);
+});
+onBeforeUnmount(() =>
+  window.visualViewport?.removeEventListener("resize", measurePhoneKeyboard),
+);
+function rendered() {
+  if (
+    !getLogicFlowInstance(logicFlowScope)?.getNodeModelById(games.layer.value)
+  )
+    hideProperties();
+}
 const { selection: editing, error: editorError } = editors;
 watch(
   [sidebarOpen, propertiesCollapsed],
@@ -535,7 +607,7 @@ onMounted(async () => {
   const body = workspaceBody.value;
   if (body) {
     const measure = () => {
-      floatingProperties.value = body.clientWidth < 640;
+      floatingProperties.value = drawer.value || body.clientWidth < 640;
     };
     measure();
     propertiesObserver = new ResizeObserver(measure);
@@ -546,7 +618,7 @@ onMounted(async () => {
   lf?.updateEditConfig({ textEdit: false });
   lf?.on(EventType.NODE_CLICK, showInspector);
   lf?.on(EventType.BLANK_CLICK, hideProperties);
-  lf?.on(EventType.GRAPH_RENDERED, hideProperties);
+  lf?.on(EventType.GRAPH_RENDERED, rendered);
   rememberCanvasSettings(logicFlowScope);
   // 初始化自动保存功能
   await filesStore.initializeWithPrompt();
@@ -570,7 +642,7 @@ onBeforeUnmount(() => {
   const lf = getLogicFlowInstance(logicFlowScope);
   lf?.off(EventType.NODE_CLICK, showInspector);
   lf?.off(EventType.BLANK_CLICK, hideProperties);
-  lf?.off(EventType.GRAPH_RENDERED, hideProperties);
+  lf?.off(EventType.GRAPH_RENDERED, rendered);
   document.removeEventListener("paste", onWorkspacePaste);
   window.removeEventListener("hashchange", openAI);
 });
@@ -855,7 +927,7 @@ watch(
           >
             <template #property-toggle>
               <button
-                v-if="!propertiesOpen && (!drawer || !sidebarOpen)"
+                v-if="!propertiesOpen && !drawer"
                 type="button"
                 class="open-inspector"
                 aria-label="展开属性"
@@ -945,7 +1017,18 @@ watch(
         </div>
       </div>
     </div>
-    <footer ref="problemStatus" class="problem-status-host" />
+    <footer class="problem-status-host">
+      <div ref="problemStatus" class="problem-status-target" />
+      <button
+        v-if="drawer && !propertiesOpen && !sidebarOpen"
+        type="button"
+        class="mobile-inspector-toggle"
+        aria-label="展开属性"
+        @click="showInspector"
+      >
+        属性<el-icon><ArrowUp /></el-icon>
+      </button>
+    </footer>
     <GameMemberPicker :editor="games" />
     <FormationAssetPicker
       v-if="suitPicker"
@@ -1030,8 +1113,29 @@ watch(
 }
 
 .problem-status-host {
+  display: flex;
   flex: none;
   min-width: 0;
+}
+.problem-status-target {
+  flex: 1;
+  min-width: 0;
+}
+.mobile-inspector-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 13px;
+  border: 0;
+  border-top: 1px solid var(--fc-border, var(--el-border-color-light));
+  background: var(--fc-bg, var(--el-bg-color-page));
+  color: var(--el-color-primary);
+  font: inherit;
+  font-size: var(--flow-text, 13px);
+  cursor: pointer;
+}
+.mobile-inspector-toggle:is(:hover, :focus-visible) {
+  background: var(--el-color-primary-light-9);
 }
 .workspace {
   flex: 1;
@@ -1228,11 +1332,14 @@ watch(
 }
 
 .flow-rail {
+  flex: 0 0 48px;
   background: var(--el-bg-color-page);
   display: flex;
   flex-direction: column;
   gap: 6px;
-  flex: 0 0 48px;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: none;
   border-right: 1px solid var(--el-border-color);
   align-items: center;
   padding-top: 9px;
@@ -1252,6 +1359,37 @@ watch(
   gap: 5px;
   border-radius: 6px;
   cursor: pointer;
+}
+@media (max-width: 719px) {
+  .properties-overlay #main-container {
+    container-type: normal;
+  }
+  .properties-overlay:not(.properties-collapsed) :deep(.property-dock) {
+    position: fixed;
+    --sheet-bottom: max(var(--phone-keyboard, 0px), var(--flow-status-height));
+    inset: auto 0 var(--sheet-bottom) 0;
+    height: min(54dvh, calc(100% - var(--sheet-bottom) - 94px));
+    z-index: 103;
+  }
+  .properties-overlay :deep(.property-panel) {
+    width: 100% !important;
+    max-width: 100%;
+    margin: 0;
+    border-radius: 12px 12px 0 0;
+    box-shadow: 0 -3px 14px #1c31421f;
+  }
+  .properties-overlay :deep(.property-panel .resize-handle) {
+    display: none;
+  }
+  .properties-overlay :deep(.property-panel .panel-header) {
+    height: 38px;
+    padding-right: 6px;
+  }
+  .properties-overlay .close-inspector {
+    height: 34px;
+    width: 34px;
+    margin-left: auto;
+  }
 }
 .flow-rail .preset-button {
   margin-top: auto;
