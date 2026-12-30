@@ -196,3 +196,58 @@ describe("YysEditorEmbed team code copy overlay", () => {
     wrapper.unmount();
   });
 });
+
+it("纯预览切换到带工具栏的编辑时加载主题，并更新已打开的列表", async () => {
+  const { default: Gallery } =
+    await import("@/components/flow/ThemeGallery.vue");
+  const fetchPack = vi.fn().mockResolvedValue({
+    ok: true,
+    json: async () => ({
+      schemaVersion: 1,
+      themes: [
+        {
+          id: "builtin-extra-2027-lake",
+          name: "水色",
+          base: "builtin-moon",
+          path: "2027/lake",
+          cover: "cover.webp",
+        },
+      ],
+    }),
+  });
+  vi.stubGlobal("fetch", fetchPack);
+  const wrapper = mount(YysEditorEmbed, {
+    props: {
+      mode: "preview",
+      data: graphData,
+      assetBaseUrl: "https://assets.example",
+    },
+    global: {
+      stubs: {
+        Toolbar: {
+          components: { Gallery },
+          template: '<Gallery selected="builtin-moon" />',
+        },
+        ComponentsPanel: true,
+        FlowEditor: true,
+        DialogManager: true,
+      },
+    },
+  });
+  try {
+    await wrapper.vm.$nextTick();
+    expect(fetchPack).not.toHaveBeenCalled();
+    await wrapper.setProps({ mode: "edit", showToolbar: true });
+    expect(fetchPack).toHaveBeenCalledTimes(1);
+    expect(fetchPack.mock.calls[0][0]).toBe(
+      "https://assets.example/flow/themes/catalog.json",
+    );
+    await vi.waitFor(() => expect(wrapper.text()).toContain("水色"));
+    await wrapper.setProps({ showToolbar: false });
+    await wrapper.setProps({ showToolbar: true });
+    expect(fetchPack).toHaveBeenCalledTimes(1);
+  } finally {
+    wrapper.unmount();
+    vi.unstubAllGlobals();
+  }
+});

@@ -32,7 +32,7 @@
         <div v-if="linked" class="linked-controls">
           <el-select v-model="theme" aria-label="组合风格" :disabled="applying">
             <el-option
-              v-for="item in pvpThemes"
+              v-for="item in orderThemes(pvpThemes, true)"
               :key="item.id"
               :label="item.name"
               :value="item.id"
@@ -290,6 +290,7 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import { pvpThemes } from "@/configs/pvpThemes";
+import { orderThemes } from "@/configs/themePack";
 import type { LinkedRole } from "@/utils/linkedTeams";
 import type { GraphDocument } from "@/ts/schema";
 import { useLinkedBatch } from "@/components/composables/useLinkedBatch";

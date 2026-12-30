@@ -16,7 +16,7 @@ import {
 import { instantiateTeamTemplate, validateTemplateGraph } from "./teamTemplate";
 import { createTeamVideoCover } from "./teamVideoCover";
 import { isRegularLongContent } from "./longContent";
-import { buildDreamFlight } from "./dreamFlightLayout";
+import { buildRegularGuide } from "./dreamFlightLayout";
 
 type RoutedEdge = GraphEdge & {
   sourceAnchorId?: string;
@@ -278,9 +278,10 @@ export function buildRegularGraph(
   project: DojoProject,
   qrImages: ReadonlyMap<string, string>,
   live?: GraphDocument,
+  mode: "layout" | "baseline" = "layout",
 ): GraphDocument {
   if (isRegularLongContent(project)) {
-    const pages = buildDreamFlight(project, qrImages, live);
+    const pages = buildRegularGuide(project, qrImages, live, mode);
     for (const entry of project.entries) {
       validateTemplateGraph({
         nodes: pages.nodes.filter(

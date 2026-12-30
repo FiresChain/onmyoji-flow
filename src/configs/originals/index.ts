@@ -1,3 +1,4 @@
+import type { ExtraTheme } from "../themePack";
 import { createInk } from "./ink";
 import { createMoon } from "./moon";
 import { createPalace } from "./palace";
@@ -5,6 +6,7 @@ import { createPulse } from "./pulse";
 import { createSakura } from "./sakura";
 import { createWhite } from "./white";
 
+export const regularExtras: ExtraTheme[] = [];
 const designs = {
   "builtin-moon": createMoon,
   "builtin-sakura": createSakura,
@@ -20,9 +22,12 @@ export const originalIds = Object.keys(designs) as (keyof typeof designs)[];
 export const dreamFlightId = "builtin-dream-flight";
 export const regularThemeIds = [dreamFlightId, ...originalIds] as const;
 export const isRegularTheme = (id: string) =>
-  id === dreamFlightId || isOriginalDesign(id);
+  id === dreamFlightId ||
+  isOriginalDesign(id) ||
+  regularExtras.some((t) => t.id === id);
 export const isOriginalDesign = (id: string) =>
-  Object.prototype.hasOwnProperty.call(designs, id);
+  Object.prototype.hasOwnProperty.call(designs, id) ||
+  regularExtras.some((t) => t.id === id && t.base !== "regular-guide");
 
 export function createOriginalTemplates(slots: 6 | 7 = 6) {
   return originalIds.map((id) => designs[id](slots));

@@ -261,3 +261,14 @@ onmyoji-flow/
 
 MIT
 
+
+
+## 可选的扩展主题
+
+带工具栏的编辑器从 `assetBaseUrl` 下的 `/flow/themes/catalog.json` 读取新增主题。自建镜像可同步该索引和各年份目录，并允许宿主跨域读取。缺失时沿用内置主题。首次部署支持此入口的 Flow 后，后续主题可在 onmyoji-data 的 `flow/themes/` 维护并通过 `npm run publish:themes` 独立发布，刷新编辑器即可加载。纯预览不请求主题。预览切换到编辑模式或后续启用工具栏时，编辑器会按需加载并刷新已打开的列表。开发时可用 `VITE_FLOW_THEME_URL` 指定测试索引。
+
+### 本地预览 Data 主题
+
+在同级的 `onmyoji-data` 运行 `npm run build:themes`，再在 Flow 运行 `npm run dev`。开发服务启动时如果发现 `../onmyoji-data/dist/flow/themes/catalog.json`，就会通过本机的 `/flow/themes/` 提供该目录中的主题。修改主题或活动名单后，在 Data 重建主题并刷新编辑器即可。首次生成索引时若 Flow 已在运行，需重启开发服务。
+
+显式设置的 `VITE_FLOW_THEME_URL` 优先。没有本地索引时仍从素材域名读取。生产构建与组件库不会打包同级 Data 目录。

@@ -1,3 +1,4 @@
+import { themeLayout } from "@/configs/themePack";
 import { sans, type Rect } from "@/configs/originals/card";
 import { normalizePropertiesWithStyle } from "@/ts/nodeStyle";
 import type { GraphDocument, GraphNode, NodeStyle } from "@/ts/schema";
@@ -96,7 +97,7 @@ export function createTeamVideoCover(
     cleanLine(options.title) || cleanLine(data.teamName) || "出战阵容",
   );
   const subtitle = fitLine(cleanLine(options.subtitle), 786, 51, 34);
-  const palace = options.theme === "builtin-palace";
+  const palace = themeLayout(options.theme) === "builtin-palace";
   const heroPaper = palace ? "#38150f" : theme.paper;
   const titleInk = palace ? theme.bannerText : theme.ink;
   const highlight = palace ? "#ffce8d" : theme.accent;

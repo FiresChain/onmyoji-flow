@@ -1,4 +1,5 @@
 import { createApp } from "vue";
+import { loadThemePack } from "./configs/themePack";
 import App from "./App.vue";
 import { setAssetBaseUrl } from "./utils/assetUrl";
 import {
@@ -78,9 +79,12 @@ const i18n = createI18n({
 const startApp = async () => {
   const catalogUrl = resolveAssetCatalogUrl(assetBaseUrl);
   // Localhost has its own CDN cache variant because the catalog varies by Origin.
-  await loadAssetCatalog(
-    import.meta.env.DEV ? `${catalogUrl}?dev=${Date.now()}` : catalogUrl,
-  );
+  await Promise.all([
+    loadThemePack(assetBaseUrl),
+    loadAssetCatalog(
+      import.meta.env.DEV ? `${catalogUrl}?dev=${Date.now()}` : catalogUrl,
+    ),
+  ]);
 
   const app = createApp(App);
   for (const [key, component] of Object.entries(ElementPlusIconsVue)) {

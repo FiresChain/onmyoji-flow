@@ -136,6 +136,7 @@ import {
   type FlowPlugin,
 } from "./flowRuntime";
 import { rewriteAssetUrlsDeep, setAssetBaseUrl } from "@/utils/assetUrl";
+import { isThemePackLoaded, loadThemePack } from "./configs/themePack";
 import { getTeamCodeCopyItems } from "@/utils/teamCodeCopy";
 import {
   DEFAULT_ASSET_BASE_URL,
@@ -408,7 +409,10 @@ const previewTransformVersion = ref(0);
 const isTouchPreviewSurface = ref(false);
 let embedResizeObserver: ResizeObserver | null = null;
 const editorContentHeight = ref("100%");
-const assetCatalogReady = ref(isAssetCatalogLoaded());
+const needsThemes = () => props.mode === "edit" && props.showToolbar;
+const assetCatalogReady = ref(
+  isAssetCatalogLoaded() && (!needsThemes() || isThemePackLoaded()),
+);
 let componentUnmounted = false;
 let componentMounted = false;
 let catalogUiInitialized = false;
@@ -443,7 +447,10 @@ const initializeCatalogUi = () => {
 
 const ensureAssetCatalog = async (assetBaseUrl?: string) => {
   try {
-    await loadAssetCatalog(resolveAssetCatalogUrl(assetBaseUrl));
+    await Promise.all([
+      needsThemes() && loadThemePack(assetBaseUrl),
+      loadAssetCatalog(resolveAssetCatalogUrl(assetBaseUrl)),
+    ]);
     if (!componentUnmounted) {
       assetCatalogReady.value = true;
       await nextTick();
@@ -975,6 +982,11 @@ watch(
   },
   { immediate: true },
 );
+
+// The host may enable editing after mounting a read-only preview.
+watch(needsThemes, (enabled) => {
+  if (enabled) void loadThemePack(props.assetBaseUrl);
+});
 
 // 监听模式变化
 watch(

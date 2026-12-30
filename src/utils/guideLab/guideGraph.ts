@@ -1,3 +1,4 @@
+import { themeLayout } from "@/configs/themePack";
 import { guideHeightLimit, guideNodeLimit } from "@/types/dojo";
 import { kai, serif } from "@/configs/originals/card";
 import type { GraphDocument } from "@/ts/schema";
@@ -148,14 +149,16 @@ export function buildGuideGraph(
   project?: Pick<GuideProject, "id" | "keys">,
 ): GraphDocument {
   const theme = linkedTeamTheme(themeId);
-  const dark = themeId === "builtin-moon" || themeId === "builtin-pulse";
+  const dark =
+    themeLayout(themeId) === "builtin-moon" ||
+    themeLayout(themeId) === "builtin-pulse";
   const blue = dark ? "#95cfff" : "#1459b3";
   const violet = dark ? "#d2bbff" : "#6543a1";
   const bronze = dark ? "#efca8b" : "#815224";
   const gold = dark ? "#cda970" : "#ad7c41";
   const paper = dark
     ? theme.paper
-    : themeId === "builtin-ink"
+    : themeLayout(themeId) === "builtin-ink"
       ? "#fffdf8"
       : theme.surface;
   const owner: LinkedGroup = {

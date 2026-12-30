@@ -1,3 +1,4 @@
+import { extraTheme, recolor } from "@/configs/themePack";
 import ink from "@/configs/originals/art/ink.webp?inline";
 import moon from "@/configs/originals/art/moon.webp?inline";
 import palace from "@/configs/originals/art/palace.webp?inline";
@@ -142,6 +143,20 @@ export function linkedTeamTheme(
   id: string,
   edition: PvpEdition = "ink",
 ): LinkedTeamTheme {
+  const extra = extraTheme(id);
+  if (extra) {
+    const result = recolor(
+      linkedTeamTheme(
+        extra.base === "regular-guide" ? "builtin-dream-flight" : extra.base,
+        edition,
+      ),
+      extra,
+    );
+    result.artName = extra.name;
+    if (extra.cover) result.art = extra.cover;
+    if (result.pvp) result.pvp.id = id;
+    return result;
+  }
   if (isPvpTheme(id)) {
     const legacy = edition === "legacy";
     const inkNumbers = edition === "ink" && !!getPvpTheme(id);

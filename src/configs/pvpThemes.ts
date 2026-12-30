@@ -4,7 +4,7 @@ export interface PvpThemeChoice {
   name: string;
 }
 
-export const pvpThemes: readonly PvpThemeChoice[] = [
+export const pvpThemes: PvpThemeChoice[] = [
   { id: "pvp-fwz-40", name: "倚梦飞行" },
   { id: "pvp-si-huo-shi", name: "思祸" },
   { id: "pvp-shen-long-ping", name: "神龙平" },

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { themeLayout, extraTheme } from "@/configs/themePack";
 import {
   computed,
   getCurrentInstance,
@@ -23,6 +24,7 @@ import {
   type regularSwitches,
 } from "@/types/dojo";
 import type { LinkedResult } from "@/utils/linkedTeams";
+import { useThemeWeekday } from "@/components/composables/useThemeWeekday";
 import ThemeGallery, { isQuickTheme, themeNames } from "./ThemeGallery.vue";
 import { isRegularLongContent } from "@/utils/longContent";
 import { getPvpTheme } from "@/configs/pvpThemes";
@@ -90,13 +92,17 @@ const custom = computed(() =>
 );
 const regularGuide = computed(() => isRegularLongContent(props.project));
 const selectedThemeId = computed(() => custom.value?.id ?? props.project.theme);
+const themeDay = useThemeWeekday();
 const showThemeName = computed(
-  () => !themesOpen.value || !isQuickTheme(selectedThemeId.value, dojo.value),
+  () =>
+    !themesOpen.value ||
+    !isQuickTheme(selectedThemeId.value, dojo.value, themeDay.value),
 );
 const currentThemeName = computed(
   () =>
     custom.value?.name ||
     pvpTheme.value?.name ||
+    extraTheme(props.project.theme)?.name ||
     themeNames[props.project.theme],
 );
 const basic = computed(
@@ -1203,11 +1209,13 @@ function update(
                 >御魂套装
                 <select
                   :value="
-                    project.theme === 'builtin-white'
+                    themeLayout(project.theme) === 'builtin-white'
                       ? 'text'
                       : (project.presentation.suits ?? 'both')
                   "
-                  :disabled="disabled || project.theme === 'builtin-white'"
+                  :disabled="
+                    disabled || themeLayout(project.theme) === 'builtin-white'
+                  "
                   @change="update('suits', $event)"
                 >
                   <option value="both">图文</option>

@@ -1,3 +1,4 @@
+import { themeLayout } from "@/configs/themePack";
 import { dreamFlightId } from "@/configs/originals";
 import dreamFlightWide from "@/configs/originals/art/dream-flight-wide.webp?inline";
 import type { GraphDocument, GraphNode } from "@/ts/schema";
@@ -58,7 +59,8 @@ export function resolveAuthorName(name: string, fallback: string) {
 export function isRegularLongContent(project: DojoProject) {
   return (
     project.layout !== "dojo" &&
-    project.theme === dreamFlightId &&
+    (project.theme === dreamFlightId ||
+      themeLayout(project.theme) === "regular-guide") &&
     (project.layout === "cover" || !project.customTemplate)
   );
 }
@@ -86,9 +88,9 @@ function currentRegularContent(project: DojoProject, graph: GraphDocument) {
   const avatar = node("avatar")?.properties.image?.url ?? author?.avatar ?? "";
   const url = node("cover")?.properties.image?.url ?? settings?.coverUrl;
   const themeCover =
-    project.layout === "cover"
+    project.layout === "cover" && project.theme === dreamFlightId
       ? dreamFlightWide
-      : linkedTeamTheme(dreamFlightId).art;
+      : linkedTeamTheme(project.theme).art;
   return {
     regular: true,
     followTheme: !settings?.coverUrl && (!url || url === themeCover),

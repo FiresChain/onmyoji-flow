@@ -23,11 +23,7 @@ import { cloneTemplateValue, graphAsRoot } from "@/utils/teamTemplate";
 import type { WorkspaceRoot } from "@/components/flow/TeamWorkspaceTree.vue";
 import type { TeamEntrySource } from "@/utils/teamEntryEdit";
 import type { TeamTemplate } from "@/types/teamTemplate";
-import {
-  dreamFlightId,
-  isOriginalDesign,
-  isRegularTheme,
-} from "@/configs/originals";
+import { isOriginalDesign, isRegularTheme } from "@/configs/originals";
 import { defaultPvpTheme, getPvpTheme } from "@/configs/pvpThemes";
 import { DEFAULT_TEAM_TEMPLATE_ID } from "@/configs/teamTemplates";
 import {
@@ -157,6 +153,7 @@ function projectGraph(
   images: ReadonlyMap<string, string>,
   live?: GraphDocument,
   retainedCaptions?: ReadonlySet<string>,
+  mode: "layout" | "baseline" = "layout",
 ): GraphDocument {
   if (!hasProjectContent(project)) return emptyGraph();
   // The saved layout is the merge baseline. Inline geometry changes use it on
@@ -214,7 +211,7 @@ function projectGraph(
             !!live &&
             hasGroupedLongConfigs(live),
         }).graph
-      : buildRegularGraph(project, images, live);
+      : buildRegularGraph(project, images, live, mode);
   const origin = project.origin;
   if (origin) {
     const shift = (point: { x: number; y: number }) => {
@@ -520,7 +517,7 @@ export function useDojoWorkspace({
     (items) => {
       const active = project.value;
       if (busy.value || !supportsLongContent(active))
-        throw new Error("请在常规倚梦飞行或 PVP 长图中使用常用内容");
+        throw new Error("请在常规长图或 PVP 长图中使用常用内容");
       const regularContent = isRegularLongContent(active)
         ? new Set(items.map((item) => item.kind))
         : undefined;
@@ -534,7 +531,7 @@ export function useDojoWorkspace({
       const active = project.value;
       const id = current.value?.id;
       if (id && supportsLongContent(active))
-        return `${active.layout === "dojo" ? "dojo" : dreamFlightId}:${id}`;
+        return `${active.layout === "dojo" ? "dojo" : active.theme}:${id}`;
     },
   );
   function create(dojo: boolean) {
@@ -591,7 +588,13 @@ export function useDojoWorkspace({
     // Compare edits against the grouped layout when loading an older long image.
     const previousImages = previous ? sources.urls(previous, live) : new Map();
     const previousGraph = previous
-      ? projectGraph(previous, previousImages, live, retainedCaptions)
+      ? projectGraph(
+          previous,
+          previousImages,
+          live,
+          retainedCaptions,
+          "baseline",
+        )
       : emptyGraph();
     if (!hasProjectContent(previous) && !next.origin) {
       const area = bounds(live);

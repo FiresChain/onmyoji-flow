@@ -12,8 +12,12 @@ const isLongCover = ref(false);
 const isAuthorAvatar = ref(false);
 const isTeamQr = ref(false);
 const isPvpOrnament = ref(false);
-const mirrored = ref(false);
 const nodeId = ref<string>();
+// The stable slot id also identifies frames in existing workspaces.
+const isPortraitFrame = computed(
+  () => isPvpOrnament.value && /_page_ringArt\d+$/.test(nodeId.value ?? ""),
+);
+const mirrored = ref(false);
 const imageUrl = ref("");
 const fit = ref<FitMode>("contain");
 const effect = ref<ImageEffect>();
@@ -58,6 +62,7 @@ const imageStyle = computed(() =>
       'team-qr': isTeamQr,
       'illustrated-image': effect,
       'pvp-ornament': isPvpOrnament,
+      'portrait-frame': isPortraitFrame,
     }"
     :style="imageStyle"
   >
@@ -85,6 +90,22 @@ const imageStyle = computed(() =>
         :key="effect"
         :effect="effect"
       />
+      <svg
+        v-if="isPortraitFrame"
+        class="frame-hit"
+        viewBox="0 0 100 100"
+        preserveAspectRatio="none"
+        aria-hidden="true"
+      >
+        <circle
+          cx="50"
+          cy="50"
+          r="40"
+          fill="none"
+          stroke="none"
+          stroke-width="10"
+        />
+      </svg>
     </div>
   </div>
 </template>
@@ -143,6 +164,24 @@ const imageStyle = computed(() =>
 .image-wrapper img {
   width: 100%;
   height: 100%;
+}
+
+/* Let the portrait receive native clicks and drags through the hollow center.
+   The portrait radius is 1 / (4 × 0.72) of the frame width (about 35%). */
+:global(.lf-canvas-overlay foreignObject:has(.image-node.portrait-frame)) {
+  pointer-events: none;
+}
+.portrait-frame .image-wrapper {
+  position: relative;
+}
+.frame-hit {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.frame-hit circle {
+  pointer-events: stroke;
 }
 
 .placeholder {

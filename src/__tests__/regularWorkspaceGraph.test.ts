@@ -94,6 +94,291 @@ const titleNode = (graph: GraphDocument) =>
   )!;
 
 describe("buildRegularGraph", () => {
+  const overlay = "builtin-extra-2027-bamboo";
+  const theme = "builtin-extra-2027-fire-kirin";
+  beforeAll(async () => {
+    const { loadThemePack } = await import("@/configs/themePack");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          schemaVersion: 1,
+          themes: [
+            {
+              id: overlay,
+              name: "水麒麟",
+              base: "regular-guide",
+              ornament: "overlay",
+              path: "2027/bamboo",
+              cover: "cover.png",
+              avatarFrame: "ring.png",
+              paperArt: "paper.png",
+              titleMark: "spark.png",
+              dividerMark: "swirl.png",
+              footerMark: "swirl.png",
+            },
+            {
+              id: theme,
+              name: "火麒麟",
+              ornament: "flame",
+              base: "regular-guide",
+              path: "2027/fire-kirin",
+              cover: "cover.jpg",
+              colors: { "#414F88": "#942E22" },
+            },
+          ],
+        }),
+      }),
+    );
+    try {
+      await loadThemePack("https://assets.example");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+  it.each(["portrait", "cover"] as const)(
+    "精修主题 %s 的作者不小于式神，长署名不遮挡阵容",
+    (layout) => {
+      const authorContent = {
+        name: "测试署名 · 阴阳寮攻略小分队",
+        bio: "多套阵容实测与操作说明，适用狩猎战和逢魔之时的配装排版示例",
+        avatar: "data:image/png;base64,YQ==",
+      };
+      for (const cover of [true, false]) {
+        const guide = {
+          ...project,
+          layout,
+          theme: overlay,
+          regular: { cover, authorContent },
+        };
+        const graph = buildRegularGraph(guide, images);
+        const avatars = graph.nodes.filter((n) =>
+          n.id.endsWith("_page_avatar"),
+        );
+        expect(avatars).toHaveLength(
+          layout === "cover" ? guide.entries.length : 1,
+        );
+        for (const avatar of avatars) {
+          const own = graph.nodes.filter(
+            (n) =>
+              layout === "portrait" ||
+              n.properties.meta?.teamCardId ===
+                avatar.properties.meta?.teamCardId,
+          );
+          const hero = own.find(
+            (n) => n.properties.assetLibrary === "shikigami",
+          )!;
+          expect(avatar.width).toBe(avatar.height);
+          expect(avatar.width!).toBeGreaterThanOrEqual(hero.width!);
+          const credit = own.filter((n) =>
+            /_page_(?:author|bio|avatar|signatureRim)$/.test(n.id),
+          );
+          const firstFrame = Math.min(
+            ...own
+              .filter((n) => n.id.includes("_page_ringArt"))
+              .map((n) => n.y! - n.height! / 2),
+          );
+          expect(
+            Math.max(...credit.map((n) => n.y! + n.height! / 2)),
+          ).toBeLessThan(firstFrame);
+          for (const n of credit.filter((n) => n.type === "textNode")) {
+            expect(n.y! - n.height! / 2).toBeGreaterThanOrEqual(0);
+            expect(Math.abs(n.x! - avatar.x!)).toBeGreaterThan(
+              (n.width! + avatar.width!) / 2,
+            );
+          }
+        }
+        expect(buildRegularGraph(guide, images, graph, "baseline")).toEqual(
+          graph,
+        );
+      }
+    },
+  );
+
+  it("水麒麟横版每队给可见作者信息留出独立空间，关闭后恢复原位", () => {
+    const authorContent = {
+      name: "测试署名",
+      bio: "原图美工与日期",
+      avatar: "data:image/png;base64,YQ==",
+    };
+    const guide: DojoProject = {
+      ...project,
+      theme: overlay,
+      layout: "cover",
+      title: "阵容攻略",
+    };
+    for (const visibility of [
+      {},
+      { authorAvatar: false },
+      { authorName: false, authorAvatar: false },
+      { authorBio: false, authorName: false },
+      { cover: false },
+    ]) {
+      const clean = buildRegularGraph(
+        { ...guide, regular: visibility },
+        images,
+      );
+      const regular = { authorContent, ...visibility };
+      const withAuthor = buildRegularGraph({ ...guide, regular }, images);
+      for (const entry of guide.entries) {
+        const own = withAuthor.nodes.filter(
+          (n) => n.properties.meta?.teamCardId === entry.id,
+        );
+        const credit = own.filter((n) =>
+          /作者署名|作者简介|作者头像/.test(n.properties.meta?.name ?? ""),
+        );
+        const portraits = own.filter(
+          (n) =>
+            n.properties.assetLibrary === "shikigami" ||
+            n.properties.image?.url?.endsWith("/ring.png"),
+        );
+        expect(credit).toHaveLength(
+          [
+            visibility.authorName,
+            visibility.authorBio,
+            visibility.authorAvatar,
+          ].filter((flag) => flag !== false).length,
+        );
+        expect(portraits.length).toBeGreaterThan(0);
+        expect(
+          Math.max(...credit.map((n) => n.y! + n.height! / 2)),
+        ).toBeLessThan(Math.min(...portraits.map((n) => n.y! - n.height! / 2)));
+      }
+      expect(
+        buildRegularGraph(
+          { ...guide, regular: { ...regular, author: false } },
+          images,
+        ),
+      ).toEqual(clean);
+    }
+  });
+  it("扩展常规长图共用横竖排版，按队归属原码，独立于单队卡片与倚梦飞行", async () => {
+    const { currentLongContent } = await import("@/utils/longContent");
+    const url = "https://assets.example/flow/themes/2027/fire-kirin/cover.jpg";
+    expect(createBuiltinTeamTemplates().some((t) => t.id === theme)).toBe(
+      false,
+    );
+    for (const layout of ["portrait", "cover"] as const) {
+      const guide = restoreDojo({
+        ...project,
+        layout,
+        theme,
+        title: "火麒麟",
+      })!;
+      expect(guide.theme).toBe(theme);
+      const graph = buildRegularGraph(guide, images);
+      expect(
+        graph.nodes.filter((n) => n.properties.image?.url === url),
+      ).toHaveLength(layout === "portrait" ? 1 : 2);
+      expect(
+        graph.nodes
+          .filter((n) => n.properties.image?.url === qr)
+          .map((n) => n.properties.meta?.teamCardId),
+      ).toEqual([first.id]);
+      expect(currentLongContent(guide, graph).followTheme).toBe(true);
+      const saved = restoreDojo({ ...guide, theme: overlay, note: "阴阳寮" })!;
+      expect(saved.theme).toBe(overlay);
+      const decorated = buildRegularGraph(saved, images);
+      const root = "https://assets.example/flow/themes/2027/bamboo/";
+      const graphics = decorated.nodes.filter((n) =>
+        n.properties.image?.url?.startsWith(root),
+      );
+      expect(
+        graphics.filter((n) => n.properties.image.url === root + "paper.png"),
+      ).toHaveLength(layout === "portrait" ? 1 : 2);
+      expect(
+        graphics.filter((n) => n.properties.image.url === root + "ring.png"),
+      ).toHaveLength(
+        decorated.nodes.filter((n) => n.properties.assetLibrary === "shikigami")
+          .length,
+      );
+      for (const n of graphics) {
+        expect(n.properties).toMatchObject({
+          width: n.width,
+          height: n.height,
+        });
+      }
+      if (layout === "cover") {
+        const pages = decorated.nodes.filter((n) =>
+          n.id.startsWith("linkedPaper_regular_"),
+        );
+        expect(pages).toHaveLength(guide.entries.length);
+        for (const page of pages) {
+          const own = decorated.nodes.filter(
+            (n) =>
+              n.properties.meta?.teamCardId ===
+              page.properties.meta?.teamCardId,
+          );
+          expect(
+            own.some((n) => n.properties.image?.url === root + "cover.png"),
+          ).toBe(true);
+          expect(
+            own.every(
+              (n) =>
+                n.y! - n.height! / 2 >= page.y! - page.height! / 2 - 0.01 &&
+                n.y! + n.height! / 2 <= page.y! + page.height! / 2 + 0.01,
+            ),
+          ).toBe(true);
+        }
+        const note = "保留换行\n手动切换技能";
+        const spread = buildRegularGraph(
+          {
+            ...saved,
+            entries: [
+              { ...first, speed: "甲 ＞ 乙", operation: note, scene: "风麒麟" },
+            ],
+          },
+          images,
+        );
+        const copy = spread.nodes.find((n) =>
+          n.properties.text?.content?.includes("手动切换技能"),
+        )!;
+        const speed = spread.nodes.find((n) =>
+          n.properties.text?.content?.includes("配速"),
+        )!;
+        const code = spread.nodes.find((n) => n.properties.image?.url === qr)!;
+        expect(speed.x! + speed.width! / 2).toBeLessThan(
+          copy.x! - copy.width! / 2,
+        );
+        expect(copy.x! + copy.width! / 2).toBeLessThan(
+          code.x! - code.width! / 2,
+        );
+      }
+      const other = buildRegularGraph(
+        { ...guide, theme: dreamFlightId },
+        images,
+      );
+      const switched = mergeDojoGraph(
+        decorated,
+        structuredClone(decorated),
+        other,
+      );
+      expect(
+        switched.nodes.some((n) => n.properties.image?.url?.startsWith(root)),
+      ).toBe(false);
+      const restored = mergeDojoGraph(other, switched, decorated);
+      expect(
+        restored.nodes.filter((n) => n.properties.image?.url === qr),
+      ).toHaveLength(1);
+      expect(
+        restored.nodes.some(
+          (n) => n.properties.image?.url === root + "spark.png",
+        ),
+      ).toBe(true);
+      expect(
+        graph.nodes.some(
+          (n) => n.properties.style.textStyle?.color === "#942E22",
+        ),
+      ).toBe(true);
+      expect(
+        buildRegularGraph(
+          { ...guide, theme: dreamFlightId },
+          images,
+        ).nodes.some((n) => n.properties.image?.url === url),
+      ).toBe(false);
+    }
+  });
   it("旧版已有的计算指标和御魂栏沿用当前式神的手写内容，不覆盖原码", () => {
     const team = entry("notes", "演示");
     const guide = {

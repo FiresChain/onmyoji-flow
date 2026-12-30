@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
+import { useThemeWeekday } from "@/components/composables/useThemeWeekday";
 import { Document } from "@element-plus/icons-vue";
 import { linkedTeamTheme } from "@/utils/linkedTeamArt";
 import type { TeamTemplate } from "@/types/teamTemplate";
@@ -12,17 +13,17 @@ const props = defineProps<{
   pvp?: boolean;
 }>();
 const emit = defineEmits<{ select: [id: string] }>();
-const isEventTheme = (id: string) =>
-  id === (props.pvp ? "pvp-fwz-40" : dreamFlightId);
 const legacyName = computed(() =>
   props.pvp ? themeNames[props.selected] : undefined,
 );
+const day = useThemeWeekday();
 const groups = computed(() => {
-  const builtins = builtinThemes(!!props.pvp, props.compact).map(
+  const builtins = builtinThemes(!!props.pvp, props.compact, day.value).map(
     ({ id, name }) => ({
       id,
       name,
-      image: linkedTeamTheme(id).art,
+      badge: themeBadge(id, !!props.pvp, day.value),
+      image: extraTheme(id)?.thumbnail ?? linkedTeamTheme(id).art,
     }),
   );
   if (props.compact || props.pvp) return [{ name: "", items: builtins }];
@@ -35,7 +36,7 @@ const groups = computed(() => {
           node.properties.templateBinding.kind === "fixed") &&
         node.properties.image?.url?.startsWith("data:image/"),
     );
-    return { id, name, image: art?.properties.image?.url };
+    return { id, name, image: art?.properties.image?.url, badge: undefined };
   });
   return mine.length
     ? [
@@ -47,6 +48,12 @@ const groups = computed(() => {
 </script>
 
 <script lang="ts">
+import {
+  extraTheme,
+  regularExtras,
+  orderThemes,
+  themeBadge,
+} from "@/configs/themePack";
 import { dreamFlightId, regularThemeIds } from "@/configs/originals";
 import { legacyPvpThemes, pvpThemes } from "@/configs/pvpThemes";
 
@@ -65,13 +72,17 @@ const regularThemes = regularThemeIds.map((id) => ({
   name: themeNames[id],
 }));
 
-function builtinThemes(pvp: boolean, compact = false) {
-  const choices = pvp ? pvpThemes : regularThemes;
-  return compact ? choices.slice(0, 6) : choices;
+function builtinThemes(pvp: boolean, compact = false, day?: number) {
+  return orderThemes(
+    pvp ? pvpThemes : [...regularThemes, ...regularExtras],
+    pvp,
+    day,
+    compact,
+  );
 }
 
-export function isQuickTheme(id: string, pvp: boolean) {
-  return builtinThemes(pvp, true).some((theme) => theme.id === id);
+export function isQuickTheme(id: string, pvp: boolean, day?: number) {
+  return builtinThemes(pvp, true, day).some((theme) => theme.id === id);
 }
 </script>
 
@@ -93,17 +104,13 @@ export function isQuickTheme(id: string, pvp: boolean) {
           :key="item.id"
           type="button"
           :aria-label="item.name"
-          :aria-description="isEventTheme(item.id) ? '活动主题' : undefined"
+          :aria-description="item.badge ? item.badge + '主题' : undefined"
           :title="item.name"
           :aria-pressed="selected === item.id"
           :disabled="disabled"
           @click="emit('select', item.id)"
         >
-          <span
-            class="thumb"
-            aria-hidden="true"
-            :data-badge="isEventTheme(item.id) ? '活动' : undefined"
-          >
+          <span class="thumb" aria-hidden="true" :data-badge="item.badge">
             <img v-if="item.image" :src="item.image" loading="lazy" alt="" />
             <Document v-else />
           </span>
@@ -191,6 +198,9 @@ export function isQuickTheme(id: string, pvp: boolean) {
   font:
     600 12px/1.4 "Microsoft YaHei",
     sans-serif;
+}
+.thumb[data-badge="今日"]::after {
+  background: #216561;
 }
 .compact .thumb[data-badge]::after {
   padding: 0 3px;
