@@ -35,6 +35,8 @@ export const linkedEntryIdPattern = /^[a-zA-Z0-9_-]{1,96}$/;
 export interface LinkedEntry extends TeamBatchEntry {
   id?: string;
   role?: LinkedRole;
+  /** A retained lineup build must not change other teams' automatic matches. */
+  explicitOnly?: true;
   scene?: string;
   operation?: string;
   speed?: string;
@@ -599,6 +601,7 @@ export function linkTeamSources(
     total: 0,
   };
   const builds = new Map<string, Build[]>();
+  const explicit = new Map<string, NativeBuild>();
   const textByRef = new Map<string, Build>();
   function addBuild(id: string, build: Build) {
     const buildsForHero = builds.get(id) ?? [];
@@ -624,7 +627,11 @@ export function linkTeamSources(
     position: string,
     ref?: TeamBuildRef,
   ) {
-    const matching = builds.get(id ?? "") ?? [];
+    const retained = ref && explicit.get(buildKey(ref.entryId, ref.slot)!);
+    const matching =
+      retained && configId(retained.member) === id
+        ? [retained]
+        : (builds.get(id ?? "") ?? []);
     const candidates = ref
       ? matching.filter(
           (build) => build.entryId === ref.entryId && build.slot === ref.slot,
@@ -686,7 +693,9 @@ export function linkTeamSources(
           (item) => item.slot === index && item.boundBy !== null,
         ),
       };
-      addBuild(id, build);
+      if (row.entry.explicitOnly && row.entry.id)
+        explicit.set(buildKey(row.entry.id, index)!, build);
+      else addBuild(id, build);
     }
     const configData = {
       ...data,

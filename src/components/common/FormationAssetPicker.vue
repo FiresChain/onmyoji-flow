@@ -89,6 +89,7 @@ function select(item: DisplayAssetRecord) {
   <GenericImageSelector
     :model-value="true"
     :config="config"
+    :has-current-build="featured && !!currentBuild"
     :featured-label="featured ? '已有配置' : undefined"
     v-model:search="search"
     :append-to="host ?? 'body'"
@@ -107,14 +108,15 @@ function select(item: DisplayAssetRecord) {
         />
       </slot>
     </template>
-    <template #featured="{ showAll }">
+    <template #featured="{ showAll, inline }">
       <BuildChoiceGrid
         v-if="matches.length"
+        :class="{ 'inline-builds': inline }"
         :items="matches"
         :current-build="currentBuild"
         @pick="pickBuild"
       />
-      <div v-else class="build-empty">
+      <div v-else-if="!inline" class="build-empty">
         没有匹配的配置
         <button type="button" @click="showAll">查看全部式神</button>
       </div>
@@ -123,6 +125,12 @@ function select(item: DisplayAssetRecord) {
 </template>
 
 <style scoped>
+.inline-builds {
+  grid-column: 1 / -1;
+  max-height: none;
+  overflow: visible;
+  padding: 0;
+}
 .build-empty {
   color: var(--el-text-color-secondary);
   font-size: 12px;

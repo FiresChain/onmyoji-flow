@@ -2,7 +2,10 @@
 import { resolveAssetUrl } from "@/utils/assetUrl";
 import type { BuildChoice } from "@/utils/buildChoices";
 defineProps<{
-  items: BuildChoice[];
+  items: (BuildChoice & {
+    variant?: number;
+    status?: "当前" | "本手已选";
+  })[];
   currentBuild?: string;
   showPosition?: boolean;
   editable?: boolean;
@@ -25,6 +28,7 @@ function pick(event: MouseEvent, key: string, editable?: boolean) {
       type="button"
       class="build-card"
       :aria-pressed="currentBuild === build.key"
+      :disabled="build.status === '本手已选'"
       :aria-haspopup="editable ? 'dialog' : undefined"
       :title="editable ? '双击编辑' : undefined"
       @click="pick($event, build.key, editable)"
@@ -48,7 +52,10 @@ function pick(event: MouseEvent, key: string, editable?: boolean) {
           @error="($event.currentTarget as HTMLImageElement).hidden = true"
         />
       </span>
-      <strong class="build-name">{{ build.name }}</strong>
+      <strong class="build-name"
+        >{{ build.name }}<span v-if="build.variant"> {{ build.variant }}</span>
+        <small v-if="build.status">{{ build.status }}</small>
+      </strong>
       <span v-if="build.summary" class="build-summary">{{
         build.summary
       }}</span>
@@ -133,7 +140,19 @@ function pick(event: MouseEvent, key: string, editable?: boolean) {
   color: var(--el-text-color-primary);
   cursor: pointer;
 }
-.build-card:hover,
+.build-card:disabled {
+  cursor: not-allowed;
+  opacity: 0.58;
+}
+.build-name small {
+  margin-left: 6px;
+  color: var(--el-text-color-secondary);
+  font-weight: normal;
+}
+.build-card[aria-pressed="true"] small {
+  color: var(--el-color-primary);
+}
+.build-card:enabled:hover,
 .build-card[aria-pressed="true"],
 .build-card:focus-visible {
   border-color: var(--el-color-primary);

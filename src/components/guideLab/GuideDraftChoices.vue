@@ -68,15 +68,36 @@ const selectedNames = computed(() => names.value.map(guidePortraitName));
 const available = computed(() =>
   props.options.filter(({ name }) => !duplicate(name)),
 );
-const availableBuilds = computed(() =>
-  props.builds?.filter((b) => {
-    if (props.panel && props.catalogOnly && !("heroId" in b && b.heroId))
-      return false;
-    return !refsForHand.value?.some(
-      (id, index) => id === b.key && index !== editIndex.value,
-    );
-  }),
-);
+const availableBuilds = computed(() => {
+  const used = new Set(
+    refsForHand.value?.filter((_, index) => index !== editIndex.value),
+  );
+  if (!props.panel) return props.builds?.filter((b) => !used.has(b.key));
+  const choices = props.builds?.filter(
+    (b) => !props.catalogOnly || ("heroId" in b && b.heroId),
+  );
+  const groups = new Map<string, string[]>();
+  for (const choice of choices ?? []) {
+    const name = guideHeroKey(choice.name);
+    const keys = groups.get(name) ?? [];
+    keys.push(choice.key);
+    groups.set(name, keys);
+  }
+  return choices?.map((choice) => {
+    const keys = groups.get(guideHeroKey(choice.name))!;
+    return {
+      ...choice,
+      variant: keys.length > 1 ? keys.indexOf(choice.key) + 1 : undefined,
+      status:
+        editIndex.value !== null &&
+        refsForHand.value?.[editIndex.value] === choice.key
+          ? ("当前" as const)
+          : used.has(choice.key)
+            ? ("本手已选" as const)
+            : undefined,
+    };
+  });
+});
 const pickerLibrary = computed(() => props.options[0]?.library);
 const summaries = computed(() =>
   names.value.map((name, index) => {
@@ -126,7 +147,10 @@ function close() {
 function pickBuild(key: string) {
   const choice = availableBuilds.value?.find((b) => b.key === key);
   if (!choice) return;
-  if (props.panel) return commit(choice.name, choice.key);
+  if (props.panel) {
+    if ("status" in choice && choice.status) return close();
+    return commit(choice.name, choice.key);
+  }
   if ("ref" in choice) {
     if (!props.catalogOnly) return commitBuild(choice.name, choice.key);
     if (editIndex.value !== null)

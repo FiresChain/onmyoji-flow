@@ -105,7 +105,7 @@ export function sourceTarget(source: BuildSource): GameTarget {
       };
 }
 
-function referenceKey(source: BuildSource) {
+export function referenceKey(source: BuildSource) {
   return source.kind === "text"
     ? (source.build.buildId ?? source.id)
     : source.entry.id + ":" + source.slot;

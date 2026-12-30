@@ -18,11 +18,7 @@ import { contentTextSource } from "@/utils/guideContentText";
 import { applyGameEdit, getGameBuilds, getGameLineup } from "@/utils/gameEdits";
 import type { GameEdit, GameTarget } from "@/types/gameWorkspace";
 import type { DojoProject } from "@/types/dojo";
-import {
-  createTeamEntryDraft,
-  entryConfigEnabled,
-  entryTarget,
-} from "@/utils/teamEntryEdit";
+import { createTeamEntryDraft } from "@/utils/teamEntryEdit";
 import { boundSuitPicker, type BoundSuitPicker } from "@/utils/boundEquipment";
 import type { DisplayAssetRecord } from "@/configs/assetCatalog";
 import { createGameTargets } from "@/utils/gameTargets";
@@ -167,31 +163,19 @@ export function useGameWorkspace(
     const slot = origin.slot;
     if (slot === undefined) return false;
     const oldName = view.value?.hands[slot]?.[origin.candidate ?? 0]?.name;
-    const source =
-      entry && !origin.candidate
-        ? createTeamEntryDraft(entry).source
-        : undefined;
-    const member = source?.formation.members[slot];
-    const owns = !!(
-      source &&
-      member &&
-      (slot
-        ? entryConfigEnabled(source, slot) ||
-          entryTarget(source, slot) ||
-          member.yuhunSetGroups?.length ||
-          member.twoPieceEffectIds?.length
-        : member.skills?.length)
-    );
+    const replacesSkills =
+      slot === 0 &&
+      entry &&
+      !origin.candidate &&
+      createTeamEntryDraft(entry).source.formation.members[0]?.skills?.length;
     try {
       const result = applyGameEdit(previous, origin, action);
       if (result.project === previous) return true;
-      if (owns) {
+      if (replacesSkills) {
         try {
           await confirmFlowAction({
-            title: slot ? "更改该手首选？" : "更换阴阳师？",
-            message: slot
-              ? "原式神的码内御魂目标将被移除。可通过撤销恢复。"
-              : "原阴阳师的技能配置将被移除。可通过撤销恢复。",
+            title: "更换阴阳师？",
+            message: "原阴阳师的技能配置将被移除。可通过撤销恢复。",
             action: "继续修改",
             cancel: "取消",
             destructive: true,

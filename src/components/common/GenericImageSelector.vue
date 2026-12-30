@@ -57,6 +57,12 @@
           class="selector-grid"
           :style="{ '--asset-size': imageSize + 'px' }"
         >
+          <slot
+            v-if="featuredLabel && group.name === 'ALL'"
+            name="featured"
+            :inline="true"
+            :show-all="showAll"
+          />
           <div
             v-for="(item, index) in filteredItems(group)"
             :key="getItemKey(item, index)"
@@ -65,7 +71,7 @@
             <button
               type="button"
               class="selector-button"
-              :aria-pressed="isCurrent(item)"
+              :aria-pressed="!hasCurrentBuild && isCurrent(item)"
               @click="handleSelect(item)"
             >
               <img
@@ -110,6 +116,7 @@ import {
 const props = defineProps<{
   config: SelectorConfig;
   featuredLabel?: string;
+  hasCurrentBuild?: boolean;
   modelValue: boolean;
 }>();
 
@@ -129,6 +136,9 @@ const activeTab = ref(props.featuredLabel ? "featured" : "ALL");
 function showAll() {
   activeTab.value = "ALL";
 }
+watch(searchText, (query) => {
+  if (activeTab.value === "featured" && query.trim()) showAll();
+});
 const imageSize = computed(() => props.config.itemRender.imageSize || 100);
 const imageField = computed(() => props.config.itemRender.imageField);
 const uploadInputRef = ref<HTMLInputElement | null>(null);

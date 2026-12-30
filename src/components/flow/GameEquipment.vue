@@ -32,7 +32,6 @@ import {
 
 const props = defineProps<{
   project: DojoProject;
-  configuration?: boolean;
   candidate?: boolean;
   target: GameTarget;
   view: GameLineupView;
@@ -70,19 +69,48 @@ const takenMasters = computed(() => {
   );
 });
 const isMaster = computed(() => setup.value?.scope.slot === 0);
-const regularStats = computed(() => {
+const stats = computed(() => {
   const item = setup.value;
-  if (
-    props.view.kind !== "regular" ||
-    !item?.code ||
-    !item.ownBuild ||
-    !item.scope.slot ||
-    !isAssetCatalogLoaded()
-  )
-    return [];
-  const member = resolveTeamCodeFormation(item.code.draft.source).members[
-    item.scope.slot
-  ];
+  if (!item) return [];
+  if (isMaster.value) {
+    const skills = item.code
+      ? item.summary
+      : item.master?.skills.join(" / ") || item.summary;
+    return [
+      ["技能", skills],
+      ["适用场景", item.master?.when],
+    ].filter(([, value]) => value);
+  }
+  const source = item.source;
+  if (source?.kind === "text") {
+    const { sets, twoPiece, main246, metric, requirements, notes } =
+      source.build;
+    const main = main246.map((group) => group?.join("或") || "X");
+    const conditions = requirements.map(
+      ({ kind, value }) =>
+        (kind === "soft" ? "建议" : kind === "fallback" ? "备选" : "") + value,
+    );
+    return [
+      ["御魂", [sets, twoPiece].filter(Boolean).join(" ＋ ")],
+      ["二四六号位", main.some((v) => v !== "X") ? main.join("/") : ""],
+      ["计算指标", metric],
+      ["属性范围", conditions.join("\n")],
+      [
+        "备注",
+        notes
+          .filter((note) => !requirements.some((r) => r.value === note))
+          .join("\n"),
+      ],
+    ].filter(([, value]) => value);
+  }
+  if (!isAssetCatalogLoaded()) return [];
+  const code =
+    source?.kind === "code"
+      ? { source: createTeamEntryDraft(source.entry).source, slot: source.slot }
+      : item.ownBuild &&
+        item.code && { source: item.code.draft.source, slot: item.scope.slot };
+  if (!code) return [];
+  const member = resolveTeamCodeFormation(code.source).members[code.slot];
   if (!member || member.yuhunDisabled) return [];
   const f = member.fields;
   return [
@@ -123,15 +151,15 @@ function open(mode: Session["mode"]) {
     setup: current,
     mode,
   };
-  if (mode === "local" && current.localText) {
+  if (mode === "local" && current.localText && !current.source) {
     session.value = {
       ...base,
       target: {
         kind: "build",
-        original: textEquipmentCopy(current.pick.name, current.source),
+        original: textEquipmentCopy(current.pick.name, undefined),
       },
-      title: current.pick.name + " · 仅此候选",
-      description: "保存后将这份配装另存到配置表，并关联到当前候选。",
+      title: current.pick.name + " · 新建配装",
+      description: "保存后将新增配装并关联到当前候选。",
     };
   } else if (mode === "shared" && current.source) {
     const { source } = current;
@@ -193,9 +221,11 @@ function editConfiguration() {
   const item = setup.value;
   if (!item) return false;
   if (isMaster.value) open(item.code ? "code" : "master");
+  else if (props.candidate && item.source) open("shared");
   else if (item.ownBuild && item.code) open("code");
   else if (item.source) open("shared");
   else if (item.code) open("code");
+  else if (item.localText) open("local");
   return !!session.value;
 }
 defineExpose({ editConfiguration });
@@ -265,16 +295,16 @@ function team(value: TeamEntryDraft) {
     class="game-equipment"
     aria-label="式神配装和阴阳师技能"
   >
-    <dl v-if="regularStats.length" class="equipment-fields">
-      <div v-for="[label, value] in regularStats" :key="label">
+    <dl v-if="stats.length" class="equipment-fields">
+      <div v-for="[label, value] in stats" :key="label">
         <dt>{{ label }}</dt>
         <dd>{{ value }}</dd>
       </div>
     </dl>
-    <p v-else-if="!configuration && setup.summary" class="equipment-summary">
+    <p v-else-if="setup.summary" class="equipment-summary">
       {{ setup.summary }}
     </p>
-    <p v-else-if="!configuration" class="equipment-muted">
+    <p v-else class="equipment-muted">
       {{ isMaster ? "暂无技能说明" : "暂无配装说明" }}
     </p>
     <div v-if="sourceLabel" class="equipment-source">
@@ -292,30 +322,24 @@ function team(value: TeamEntryDraft) {
         >{{ setup.masterUses }} 套阵容</span
       >
     </div>
-    <div v-if="candidate" class="equipment-actions">
+    <div class="equipment-actions">
       <el-button
-        v-if="setup.source"
+        v-if="isMaster || setup.source || setup.code || setup.localText"
         size="small"
         class="flow-action"
-        @click="open('shared')"
-        >编辑共用配装</el-button
+        @click="editConfiguration"
       >
+        {{ isMaster ? "技能配置" : "御魂配置" }}
+      </el-button>
       <el-button
-        v-if="setup.localText"
-        size="small"
-        class="flow-action"
-        @click="open('local')"
-        >{{ setup.source ? "另存给此候选" : "新建候选配装" }}</el-button
-      >
-      <el-button
-        v-if="setup.code"
+        v-if="candidate && setup.source && setup.code"
         size="small"
         class="flow-action"
         @click="open('code')"
         >本手配装</el-button
       >
+      <slot />
     </div>
-    <slot v-else name="actions" :edit="editConfiguration" />
     <GuideConfigDialog
       v-if="session && assets"
       focused
@@ -392,10 +416,11 @@ p {
 }
 .equipment-actions {
   display: flex;
+  justify-content: flex-end;
   gap: 8px;
   flex-wrap: wrap;
 }
-.equipment-actions .el-button {
+.equipment-actions :deep(.el-button) {
   margin: 0;
 }
 </style>

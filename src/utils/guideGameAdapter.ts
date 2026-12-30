@@ -39,6 +39,7 @@ export interface GuideGameDetails {
   operation?: string | null;
   matchupId?: string;
   edited?: true;
+  explicitOnly?: true;
   qrModules?: number;
   fingerprint?: string;
   onmyoji?: GuideCandidate[];
@@ -111,6 +112,7 @@ function gameDetails(
       : {}),
     matchupId,
     edited,
+    ...(entry.explicitOnly && { explicitOnly: true as const }),
     qrModules: entry.qrModules,
     fingerprint: entry.fingerprint,
     ...(Object.keys(emptySlots).length ? { emptySlots } : {}),
@@ -568,6 +570,9 @@ export function gameEntry(
   return {
     ...entry,
     id: row.id,
+    ...(!lineup && game.explicitOnly === true
+      ? { explicitOnly: true as const }
+      : {}),
     ...(game.edited === true ? { edited: true } : {}),
     ...(typeof game.qrModules === "number" &&
     game.qrModules >= 29 &&

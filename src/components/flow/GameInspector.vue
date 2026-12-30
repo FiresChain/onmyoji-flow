@@ -53,7 +53,7 @@ const candidate = computed(() => {
   if (
     !hasLineup.value ||
     inConfiguration.value ||
-    !item?.slot ||
+    item?.slot === undefined ||
     !current.value
   )
     return false;
@@ -63,6 +63,7 @@ const candidate = computed(() => {
     item.field === "portrait" ||
     item.field === "name" ||
     item.field === "gear" ||
+    item.field === "skill" ||
     item.field === "build"
   );
 });
@@ -180,7 +181,7 @@ function commitCopy() {
                 : "阵容"
         }}</strong>
         <el-button
-          v-if="!showMember || candidate"
+          v-if="!showMember"
           size="small"
           class="flow-action"
           @click="emit('openEditor')"
@@ -192,26 +193,15 @@ function commitCopy() {
         v-if="showMember"
         ref="gear"
         :candidate="candidate"
-        :configuration="inConfiguration"
         @select="editor.locateConfig"
         :project="project"
         :view="view"
         :target="local"
         :save="save"
       >
-        <template #actions="{ edit }">
-          <div class="related-actions">
-            <el-button class="flow-action" size="small" @click="edit">
-              {{ slot ? "御魂配置" : "技能配置" }}
-            </el-button>
-            <el-button
-              class="flow-action"
-              size="small"
-              @click="emit('openEditor')"
-              >{{ teamAction }}</el-button
-            >
-          </div>
-        </template>
+        <el-button class="flow-action" size="small" @click="emit('openEditor')">
+          {{ teamAction }}
+        </el-button>
       </GameEquipment>
       <GameConfigBrowser
         v-if="inConfiguration"
@@ -295,14 +285,6 @@ function commitCopy() {
   padding: 0;
   overflow: visible;
   gap: 8px;
-}
-.related-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-}
-.related-actions .el-button {
-  margin: 0;
 }
 .editor-heading {
   display: flex;

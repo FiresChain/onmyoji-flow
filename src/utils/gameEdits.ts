@@ -29,6 +29,10 @@ import {
   applyTeamEntryDraft,
   createTeamEntryDraft,
   entryConfigEnabled,
+  entryTarget,
+  hasMemberEquipment,
+  newDojoEntry,
+  type TeamEntrySource,
   replaceTeamEntryMember,
   setTeamBuildRef,
   setTeamEntryConfig,
@@ -606,6 +610,18 @@ function updateCodeReferences(
   };
 }
 
+// Promote just the displaced member, never the original team or its QR.
+function retainEquipment(source: TeamEntrySource, slot: number, title: string) {
+  const entry = newDojoEntry("config", title);
+  const saved = entry.source as TeamEntrySource;
+  const member = source.formation.members[slot];
+  saved.formation.members[1] = { ...member, index: 1 };
+  const target = entryTarget(source, slot);
+  if (target) saved.editableTargets = [{ ...target, entityIndex: 1 }];
+  setTeamEntryConfig(saved, 1, true);
+  return { ...entry, explicitOnly: true as const };
+}
+
 function editCode(
   project: DojoProject,
   target: GameTarget,
@@ -681,6 +697,13 @@ function editCode(
       buildIdFromRef(a.buildRef) === buildIdFromRef(b.buildRef),
   );
   if (!change) return { project, target };
+  const battlePrimary = isBattle && slot > 0 && !target.candidate;
+  const retained =
+    battlePrimary && hasMemberEquipment(source, slot)
+      ? retainEquipment(source, slot, entry.title || "御魂配置")
+      : undefined;
+  // Starting from an empty slot also clears inline data when only the reference changes.
+  if (battlePrimary) replaceTeamEntryMember(source, slot, null);
   writeCodeHand(draft, slot, old, change.picks, config);
   const nextTarget = { ...lineupTarget, candidate: change.index };
   const error = teamEntryDraftError(entry, draft);
@@ -705,6 +728,7 @@ function editCode(
     );
   const edited = applyTeamEntryDraft(entry, draft);
   const entries = project.entries.map((row) => (row === entry ? edited : row));
+  if (retained) entries.push(retained);
   const next: DojoProject = {
     ...project,
     entries,

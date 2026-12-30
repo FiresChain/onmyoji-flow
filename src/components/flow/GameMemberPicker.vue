@@ -3,6 +3,7 @@ import { computed } from "vue";
 import type { GameWorkspace } from "@/components/composables/useGameWorkspace";
 import GuideDraftChoices from "@/components/guideLab/GuideDraftChoices.vue";
 import GuideDraftPortrait from "@/components/guideLab/GuideDraftPortrait.vue";
+import { getGameEquipment, referenceKey } from "@/utils/gameEquipment";
 import { getGameLineup } from "@/utils/gameEdits";
 import { guideEditorAssets } from "@/utils/guideLab/draftEditor";
 
@@ -17,15 +18,26 @@ const choice = computed(() => {
   const slot = origin.slot;
   if (!view || slot === undefined) return;
   const assets = guideEditorAssets();
+  const configs = slot && view.canEditAlternatives ? builds.value : undefined;
+  const picks = (view.hands[slot] ?? []).map((pick, candidate) => {
+    if (pick.buildKey || !configs?.length) return pick;
+    // Automatically matched equipment has no explicit reference in the draft.
+    const source = getGameEquipment(
+      previous,
+      { ...origin, candidate },
+      view,
+    )?.source;
+    return source ? { ...pick, buildKey: referenceKey(source) } : pick;
+  });
   return {
     previous,
     origin,
     name: slot ? `第 ${slot} 手` : "阴阳师",
     options: slot ? assets.heroes : assets.masters,
-    builds: slot && view.canEditAlternatives ? builds.value : undefined,
+    builds: configs,
     catalogOnly: view.kind !== "text",
     panel: {
-      picks: view.hands[slot] ?? [],
+      picks,
       alternatives: view.canEditAlternatives,
     },
   };

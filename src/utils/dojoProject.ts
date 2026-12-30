@@ -431,6 +431,9 @@ export function restoreDojo(input: unknown): DojoProject | undefined {
         ...dojoEntry(row),
         ...(columnNotes && { columnNotes }),
         id: row.id,
+        ...(row.role === "config" && row.explicitOnly === true
+          ? { explicitOnly: true as const }
+          : {}),
         ...(row.edited === true ? { edited: true as const } : {}),
         ...(typeof row.qrModules === "number" &&
         row.qrModules >= 29 &&

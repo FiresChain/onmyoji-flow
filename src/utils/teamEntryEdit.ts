@@ -90,6 +90,27 @@ export function entryTarget(source: TeamEntrySource, slot: number) {
   );
 }
 
+// An enabled but otherwise blank slot is created by the member picker.
+export function hasMemberEquipment(source: TeamEntrySource, slot: number) {
+  const member = source.formation.members[slot];
+  const target = entryTarget(source, slot);
+  return !!(
+    member.yuhunSetGroups?.some((group) => group.length) ||
+    member.twoPieceEffectIds?.length ||
+    target?.metricId ||
+    target?.targetScore ||
+    target?.suitRequirements?.length ||
+    target?.ranges?.length ||
+    target?.highestStat ||
+    Object.values(target?.mainStats ?? {}).some((stats) => stats.length) ||
+    Object.values(target?.extraAttributes ?? {}).some(Boolean) ||
+    target?.sixStarOnly ||
+    target?.maxLevelOnly ||
+    target?.excludeOccupied ||
+    target?.scope === "unequipped"
+  );
+}
+
 export function entryConfigEnabled(source: TeamEntrySource, slot: number) {
   const member = source.formation.members[slot];
   const entity = source.entities?.find((item) => item.index === slot);
