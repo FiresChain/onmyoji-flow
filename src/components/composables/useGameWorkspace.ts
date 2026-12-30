@@ -18,7 +18,6 @@ import { contentTextSource } from "@/utils/guideContentText";
 import { applyGameEdit, getGameBuilds, getGameLineup } from "@/utils/gameEdits";
 import type { GameEdit, GameTarget } from "@/types/gameWorkspace";
 import type { DojoProject } from "@/types/dojo";
-import { createTeamEntryDraft } from "@/utils/teamEntryEdit";
 import { boundSuitPicker, type BoundSuitPicker } from "@/utils/boundEquipment";
 import type { DisplayAssetRecord } from "@/configs/assetCatalog";
 import { createGameTargets } from "@/utils/gameTargets";
@@ -157,33 +156,12 @@ export function useGameWorkspace(
     const model = instance()?.getNodeModelById(id);
     if (!file || !model || previous !== project.value || busy.value)
       return false;
-    const entry = previous.entries.find(
-      (e) => e.id === (origin.lineupId ?? origin.entryId),
-    );
     const slot = origin.slot;
     if (slot === undefined) return false;
     const oldName = view.value?.hands[slot]?.[origin.candidate ?? 0]?.name;
-    const replacesSkills =
-      slot === 0 &&
-      entry &&
-      !origin.candidate &&
-      createTeamEntryDraft(entry).source.formation.members[0]?.skills?.length;
     try {
       const result = applyGameEdit(previous, origin, action);
       if (result.project === previous) return true;
-      if (replacesSkills) {
-        try {
-          await confirmFlowAction({
-            title: "更换阴阳师？",
-            message: "原阴阳师的技能配置将被移除。可通过撤销恢复。",
-            action: "继续修改",
-            cancel: "取消",
-            destructive: true,
-          });
-        } catch {
-          return false;
-        }
-      }
       if (
         disposed ||
         current.value !== file ||

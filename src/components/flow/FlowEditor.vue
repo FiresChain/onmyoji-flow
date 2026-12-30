@@ -157,6 +157,7 @@
           v-if="selectedNode?.properties?.meta?.teamCardId"
           :key="selectedNode.properties.meta.teamCardId"
           :card-id="selectedNode.properties.meta.teamCardId"
+          :checkpoint="historyControls?.checkpoint"
           @change="onTeamCardChange"
         />
       </div>

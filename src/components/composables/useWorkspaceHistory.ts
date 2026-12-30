@@ -18,6 +18,7 @@ type Timeline = { frames: Frame[]; cursor: number };
 export interface WorkspaceHistoryControls {
   canUndo: boolean;
   canRedo: boolean;
+  checkpoint(): boolean;
   undo(): void;
   redo(): void;
 }
@@ -52,6 +53,12 @@ export function useWorkspaceHistory(options: {
   const controls = reactive<WorkspaceHistoryControls>({
     canUndo: false,
     canRedo: false,
+    checkpoint() {
+      if (!owner || owner !== options.current() || replay || options.blocked())
+        return false;
+      record();
+      return true;
+    },
     undo: () => step(-1),
     redo: () => step(1),
   });

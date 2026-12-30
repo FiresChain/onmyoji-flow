@@ -1369,28 +1369,12 @@ export function useDojoWorkspace({
       id,
     );
   }
-  async function remove(root: string, id: string) {
-    const file = store.getTab(root);
-    const entry = workspaceProject(file?.teamOutput)?.entries.find(
-      (e) => e.id === id,
-    );
-    if (!entry) return;
-    try {
-      await confirmFlowAction({
-        title: "移除阵容",
-        message:
-          "移除「" + entry.title + "」并重新排列画布？手动添加的元素会保留。",
-        action: "移除",
-        cancel: "取消",
-        destructive: true,
-      });
-    } catch {
-      return;
-    }
-    if (store.getTab(root) === file)
-      change(root, (p) => {
-        p.entries = p.entries.filter((e) => e.id !== id);
-      });
+  function remove(root: string, id: string) {
+    const project = workspaceProject(store.getTab(root)?.teamOutput);
+    if (!project?.entries.some((entry) => entry.id === id)) return;
+    change(root, (p) => {
+      p.entries = p.entries.filter((entry) => entry.id !== id);
+    });
   }
   function modeSwitchDisabledReason(id: string) {
     const file = store.getTab(id);

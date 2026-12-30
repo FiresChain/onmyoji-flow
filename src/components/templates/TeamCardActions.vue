@@ -7,7 +7,7 @@ import { useLogicFlowScope, getLogicFlowInstance } from "@/ts/useLogicFlow";
 import type { GraphDocument } from "@/ts/schema";
 import { importedCard, cardMoveRoots } from "@/utils/teamCardLayout";
 
-const props = defineProps<{ cardId: string }>();
+const props = defineProps<{ cardId: string; checkpoint?: () => boolean }>();
 const emit = defineEmits<{ change: [removed: boolean] }>();
 const { t } = useSafeI18n();
 const { showMessage } = useGlobalMessage();
@@ -19,7 +19,8 @@ const x = ref(0),
 async function apply(remove: boolean) {
   const lf = getLogicFlowInstance(scope);
   if (!lf) return;
-  if (remove) {
+  // Embedded hosts without workspace history keep the destructive confirmation.
+  if (remove && !props.checkpoint) {
     open.value = false;
     try {
       await confirmFlowAction({
@@ -50,6 +51,9 @@ async function apply(remove: boolean) {
     if (card.nodes.some((n) => n.properties.meta?.locked))
       throw new Error(t("card.locked"));
     if (remove) {
+      // Snapshot both sides of this multi-node edit before debounced graph events.
+      if (props.checkpoint && !props.checkpoint())
+        throw new Error(t("card.failed"));
       lf.clearSelectElements();
       // Delete children first: removing a group also removes its children.
       for (const item of [...card.nodes].sort(
@@ -59,6 +63,7 @@ async function apply(remove: boolean) {
       )) {
         if (lf.getNodeModelById(item.id)) lf.deleteNode(item.id);
       }
+      props.checkpoint?.();
     } else {
       if (!Number.isFinite(x.value) || !Number.isFinite(y.value)) return;
       lf.graphModel.moveNodes(cardMoveRoots(card), x.value, y.value);
