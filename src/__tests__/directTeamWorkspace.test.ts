@@ -827,6 +827,7 @@ it("跨页移动沿用目标横版预设，清除来源卡片但保留未保存�
     ),
   ).toBe(true);
   expect(graph.nodes.some((n) => n.id === "note")).toBe(true);
+  expect(confirm).not.toHaveBeenCalled();
   expect(decode).toHaveBeenCalledOnce();
 });
 it("移动会丢失手改字段时保留两页，目标页不增加阵容", async () => {
