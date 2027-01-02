@@ -49,6 +49,92 @@
       }
       window.addEventListener("error", flowResourceError, true);
     </script>
+    <script>
+      // Start alongside the stylesheet. Rendering depends on the stylesheet,
+      // but downloading and counting bytes do not.
+      function startFlowDownload(url, size) {
+        const root = document.documentElement;
+        function start(source) {
+          if (!source && document.readyState === "loading") {
+            const preload = document.createElement("link");
+            preload.rel = "modulepreload";
+            preload.crossOrigin = "anonymous";
+            preload.href = url;
+            document.head.append(preload);
+            document.addEventListener("DOMContentLoaded", () => start(), {once:true});
+            return;
+          }
+          const script = document.createElement("script");
+          script.type = "module";
+          script.crossOrigin = "anonymous";
+          if (source) {
+            const blob = URL.createObjectURL(source);
+            // Lazy modules import the entry by its canonical URL. Point those
+            // imports at the already evaluated module to avoid a second mount.
+            const map = document.createElement("script");
+            map.type = "importmap";
+            const canonical = new URL(url,location.href);
+            canonical.search = "";
+            map.textContent = JSON.stringify({imports:{[canonical.href]:blob}});
+            document.head.append(map);
+            script.src = blob;
+            script.onload = () => URL.revokeObjectURL(blob);
+          } else script.src = url;
+          document.head.append(script);
+        }
+        if (!window.fetch || !window.ReadableStream || !URL.createObjectURL || !HTMLScriptElement.supports?.("importmap")) return start();
+        // The module URL is content-hashed. Revisit it natively while the
+        // previous response is fresh, without a second cache read for progress.
+        const marker = "flow.entry.fresh";
+        try {
+          const cached = JSON.parse(localStorage.getItem(marker));
+          if (cached?.url === url && cached.until > Date.now()) return start();
+        } catch { /* Storage is optional. */ }
+        let last = performance.now(), bytes = 0, previous = 0;
+        const report = (done) => {
+          const now = performance.now();
+          if (!done && now-last < 120) return;
+          const rate = (bytes-previous)/Math.max(1,now-last);
+          last = now;
+          previous = bytes;
+          document.getElementById("flow-start")?.download?.(bytes,size,rate,done);
+        };
+        fetch(url, {priority:"high",mode:"same-origin",redirect:"error"}).then(async response => {
+          if (!response.ok) throw Error("HTTP " + response.status);
+          if (!/^((application|text)\/(javascript|ecmascript))\b/i.test(response.headers.get("content-type") || "")) throw Error("Unexpected module type");
+          const chunks = [];
+          if (response.body) {
+            const reader = response.body.getReader();
+            for (;;) {
+              const { done, value } = await reader.read();
+              if (done) break;
+              chunks.push(value);
+              bytes += value.byteLength;
+              report(false);
+            }
+          } else {
+            const data = await response.arrayBuffer();
+            bytes = data.byteLength;
+            chunks.push(data);
+          }
+          if(bytes !== size) throw Error("Incomplete editor download");
+          const source = new Blob(chunks, {type:"text/javascript"});
+          const policy = response.headers.get("cache-control") || "";
+          const ttl = Number(policy.match(/(?:^|,\s*)max-age=(\d+)/i)?.[1]) - Number(response.headers.get("age") || 0);
+          if (ttl > 0 && !/no-store|no-cache/i.test(policy) && !url.includes("?")) {
+            try {
+              localStorage.setItem(marker, JSON.stringify({url,until:Date.now()+ttl*1000}));
+            } catch { /* Storage is optional. */ }
+          }
+          report(true);
+          if(document.readyState === "loading") document.addEventListener("DOMContentLoaded", () => start(source),{once:true});
+          else start(source);
+        }).catch(() => {
+          root.dataset.flowError = "true";
+          document.getElementById("flow-start")?.fail?.();
+        });
+      }
+    </script>
     <style>
       #flow-start { position:fixed; inset:0; z-index:9999; display:grid; place-items:center; overflow:auto; background:var(--fc-bg,#f5f7fa); color:var(--fc-ink,#202938); font:14px/1.65 system-ui,sans-serif; }
       #flow-start>div { width:min(420px,85vw); padding:28px 0; }
@@ -58,9 +144,11 @@
       #flow-start .row { display:flex; align-items:center; justify-content:space-between; font-variant-numeric:tabular-nums; }
       #flow-start strong,#flow-start button { color:var(--fc-accent,#315edb); }
       #flow-start .track { height:6px; background:var(--fc-border,#dfe5ee); margin:10px 0; border-radius:6px; overflow:hidden; }
-      #flow-start i { display:block; width:var(--done,1%); height:100%; border-radius:6px; background:var(--fc-accent,#315edb); transition:width .15s; position:relative; overflow:hidden; }
+      #flow-start i { display:block; width:var(--done,0%); height:100%; border-radius:6px; background:var(--fc-accent,#315edb); transition:width .15s; position:relative; overflow:hidden; }
       #flow-start i:after { content:""; position:absolute; inset:0; background:linear-gradient(90deg,transparent,#ffffff90,transparent); animation:flow-sweep 1.3s linear infinite; }
       #flow-start .hint,#flow-start a { font-size:12px; color:var(--fc-muted,#606c7d); }
+      #flow-start .bytes { color:var(--fc-muted,#606c7d); font-size:13px; }
+      #flow-start .bytes[hidden] { display:none }
       #flow-start .hint { min-height:24px; margin-bottom:20px; }
       #flow-start button { background:none; border:0; cursor:pointer; padding:2px 0 2px 8px; white-space:nowrap; font:inherit; text-decoration:underline; }
       #flow-start.ready { pointer-events:none; opacity:0; transition:opacity .12s .06s; }
@@ -75,8 +163,9 @@
         <h1>阴阳师攻略编辑器</h1>
         <p>导入阴阳师阵容码或二维码，生成可编辑的阵容图，编排斗技翻牌与御魂配置，导出 PNG 攻略长图。</p>
         <section hidden>
-          <div class="row"><span role="status">正在加载编辑器</span><strong>1%</strong></div>
-          <div class="track" role="progressbar" aria-label="启动进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="1"><i></i></div>
+          <div class="row"><span role="status">正在加载编辑器</span><strong>0%</strong></div>
+          <div class="track" role="progressbar" aria-label="启动进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div>
+          <div class="row bytes" hidden><span></span><span></span></div>
           <div class="row hint"><span></span><button type="button" hidden>重新加载</button></div>
         </section>
         <noscript><p>启用 JavaScript 后即可使用。</p></noscript>
@@ -94,15 +183,30 @@
         const value = screen.querySelector("strong");
         screen.querySelector("section").hidden = false;
         retry.onclick = () => location.reload();
-        let observer;
+        const details = screen.querySelector(".bytes");
+        screen.download = (loaded,total,rate,done) => {
+          if(track.hidden) return;
+          if(done) return screen.step("正在初始化编辑器");
+          if (loaded >= total) return;
+          const percent = Math.min(99,Math.floor(100*loaded/total));
+          track.style.setProperty("--done", percent+"%");
+          track.setAttribute("aria-valuenow",String(percent));
+          value.textContent = percent+"%";
+          label.textContent = "正在下载编辑器";
+          details.hidden = false;
+          details.firstElementChild.textContent = "解压后已读取 " + (loaded/1000).toFixed(1) + " / " + (total/1000).toFixed(1) + " KB";
+          details.dataset.updated = String(performance.now());
+          details.lastElementChild.textContent = Math.round(rate)+" KB/s";
+        };
         const timer = setInterval(() => {
           const seconds = Math.floor(performance.now()/1000);
+          if (!details.hidden && performance.now()-Number(details.dataset.updated)>1200) details.lastElementChild.textContent="0 KB/s";
           hint.textContent = "已用 " + seconds + " 秒" + (seconds >= 8 ? " · 等待时间较长，请检查网络连接" : "");
           retry.hidden = seconds < 8;
         }, 1000);
         function stop() {
           clearInterval(timer);
-          observer?.disconnect();
+          details.hidden = true;
           window.removeEventListener("error", flowResourceError, true);
         }
         screen.fail = () => {
@@ -112,29 +216,28 @@
           retry.hidden = false;
           track.hidden = value.hidden = true;
         };
-        // Milestones, not an estimate based on a timer. Never delay the editor.
-        screen.step = (percent, text) => {
-          if (track.hidden || percent <= Number(track.getAttribute("aria-valuenow"))) return;
-          track.setAttribute("aria-valuenow", String(percent));
-          track.style.setProperty("--done", percent + "%");
+        screen.catalog = (loaded, rate) => {
+          if (track.hidden) return;
+          details.hidden = false;
+          details.dataset.updated = String(performance.now());
+          details.firstElementChild.textContent = "已读取 " + (loaded / 1000).toFixed(1) + " KB";
+          details.lastElementChild.textContent = Math.round(rate) + " KB/s";
+          track.removeAttribute("aria-valuenow");
+        };
+        screen.step = (text,ready=false) => {
+          if (track.hidden) return;
+          details.hidden = true;
+          track.style.setProperty("--done","100%");
+          track.setAttribute("aria-valuenow","100");
           label.textContent = text;
-          value.textContent = percent + "%";
-          if (percent === 100) {
+          value.textContent = ready ? "100%" : "";
+          if (ready) {
             stop();
             screen.classList.add("ready");
             setTimeout(() => screen.remove(), 180);
           }
         };
-        if (document.documentElement.dataset.flowError) return screen.fail();
-        if (window.PerformanceObserver && PerformanceObserver.supportedEntryTypes?.includes("resource")) {
-          observer = new PerformanceObserver(list => {
-            for (const entry of list.getEntries()) {
-              if (entry.name.endsWith(".css") && entry.initiatorType === "link") screen.step(15,"正在加载编辑器");
-              if (entry.name.endsWith("/assets/catalog.json")) screen.step(30,"正在加载编辑器");
-            }
-          });
-          observer.observe({ type: "resource", buffered: true });
-        }
+        if (document.documentElement.dataset.flowError) screen.fail();
       })();
     </script>
     <script type="module" src="/src/main.js"></script>

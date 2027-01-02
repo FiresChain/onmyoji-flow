@@ -77,7 +77,7 @@ const i18n = createI18n({
 
 const splash = () => document.getElementById("flow-start");
 const startApp = async () => {
-  splash()?.step(72, "正在准备素材目录");
+  splash()?.step("正在准备素材目录");
   const catalogUrl = resolveAssetCatalogUrl(assetBaseUrl);
   // Localhost has its own CDN cache variant because the catalog varies by Origin.
   await prepareEditor(
@@ -85,9 +85,9 @@ const startApp = async () => {
     import.meta.env.DEV ? `${catalogUrl}?dev=${Date.now()}` : catalogUrl,
   );
 
-  splash()?.step(90, "正在打开工作区");
+  splash()?.step("正在打开工作区");
   const app = createApp(App, {
-    onWorkspaceReady: () => splash()?.step(100, "工作区已就绪"),
+    onWorkspaceReady: () => splash()?.step("工作区已就绪", true),
   });
   for (const [key, component] of Object.entries(ElementPlusIconsVue)) {
     app.component(key, component);

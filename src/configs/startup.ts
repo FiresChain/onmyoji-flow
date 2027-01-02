@@ -35,7 +35,14 @@ async function request(url: string) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 4000);
   try {
-    const catalog = await loadAssetCatalog(url, controller.signal);
+    const splash = document.getElementById("flow-start") as
+      | (HTMLElement & { catalog?: (loaded: number, rate: number) => void })
+      | null;
+    const catalog = await loadAssetCatalog(
+      url,
+      controller.signal,
+      splash?.catalog,
+    );
     if (!import.meta.env.DEV) void remember(url, catalog);
   } finally {
     clearTimeout(timer);

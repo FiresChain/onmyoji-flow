@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { isBuiltinArt, previewArt } from "@/utils/builtinArt";
-import { computed, reactive, onBeforeUnmount } from "vue";
+import { computed, reactive, onBeforeUnmount, type ObjectDirective } from "vue";
+import { downloadThemeImage, type Transfer } from "@/utils/themeTransfer";
 import { useThemeWeekday } from "@/components/composables/useThemeWeekday";
 import { Document } from "@element-plus/icons-vue";
 import type { TeamTemplate } from "@/types/teamTemplate";
@@ -16,6 +17,41 @@ const props = defineProps<{
 const emit = defineEmits<{ select: [id: string] }>();
 const previewsReady = reactive(new Map<string, "ready" | "error">());
 const covers = reactive(new Map<string, "loading" | "error">());
+const progress = reactive(new Map<string, Transfer>());
+const track =
+  typeof IntersectionObserver !== "undefined" &&
+  typeof XMLHttpRequest !== "undefined";
+let observer: IntersectionObserver | undefined;
+const vPreview: ObjectDirective<HTMLImageElement, string> = {
+  mounted(el, { value: url }) {
+    if (!track || url.startsWith("data:")) return;
+    observer ??= new IntersectionObserver(
+      (records) => {
+        for (const record of records) {
+          if (!record.isIntersecting) continue;
+          const img = record.target as HTMLImageElement;
+          observer?.unobserve(img);
+          const src = img.dataset.preview!;
+          downloadThemeImage(src, (data) => progress.set(src, data))
+            .then(
+              (data) => {
+                if (img.isConnected) img.src = data;
+              },
+              () => {
+                if (img.isConnected) img.src = src;
+              },
+            )
+            .finally(() => progress.delete(src));
+        }
+      },
+      { rootMargin: "120px" },
+    );
+    observer.observe(el);
+  },
+  unmounted(el) {
+    observer?.unobserve(el);
+  },
+};
 const pending = new Map<string, HTMLImageElement>();
 function loadCover(id: string) {
   if (props.templates?.some((t) => t.id === id) || pending.has(id)) return;
@@ -32,15 +68,59 @@ function loadCover(id: string) {
     pending.delete(id);
     covers.set(id, "error");
   };
-  image.src = cover;
+  if (!track) {
+    image.src = cover;
+    return;
+  }
+  downloadThemeImage(cover, (data) => progress.set(id, data))
+    .then(
+      (data) => {
+        image.src = data;
+      },
+      () => {
+        image.src = cover;
+      },
+    )
+    .finally(() => progress.delete(id));
 }
 onBeforeUnmount(() => {
+  observer?.disconnect();
   for (const image of pending.values()) image.onload = image.onerror = null;
 });
 function choose(id: string) {
   loadCover(id);
   emit("select", id);
 }
+function transfer(id: string, image?: string) {
+  return progress.get(id) ?? (image ? progress.get(image) : undefined);
+}
+function percent(data?: Transfer) {
+  return data?.total
+    ? Math.min(99, Math.floor((100 * data.loaded) / data.total))
+    : undefined;
+}
+function describe(id: string, image?: string) {
+  const data = transfer(id, image);
+  if (!data) return status(id, image);
+  const loaded = (data.loaded / 1000).toFixed(1);
+  return (
+    (data.total ? loaded + " / " + (data.total / 1000).toFixed(1) : loaded) +
+    " KB · " +
+    Math.round(data.rate) +
+    " KB/s"
+  );
+}
+function transferLabel(id: string, image?: string) {
+  const data = transfer(id, image);
+  if (!data) return status(id, image);
+  const pct = percent(data);
+  return pct == null ? (data.loaded / 1000).toFixed(1) + " KB" : pct + "%";
+}
+const activeCover = computed(() =>
+  groups.value
+    .flatMap((group) => group.items)
+    .find((item) => progress.has(item.id)),
+);
 function status(id: string, image?: string) {
   if (covers.get(id) === "loading") return "加载原图";
   if (covers.get(id) === "error") return "原图失败";
@@ -138,6 +218,9 @@ export function isQuickTheme(id: string, pvp: boolean, day?: number) {
     role="group"
     aria-label="主题风格"
   >
+    <div v-if="activeCover" class="transfer-detail">
+      {{ activeCover.name }} · {{ describe(activeCover.id) }}
+    </div>
     <p v-if="legacyName && !compact" class="legacy-name">
       当前主题 · {{ legacyName }}
     </p>
@@ -157,7 +240,11 @@ export function isQuickTheme(id: string, pvp: boolean, day?: number) {
           :aria-busy="
             status(item.id, item.image).startsWith('加载') || undefined
           "
-          :title="item.name"
+          :title="
+            transfer(item.id, item.image)
+              ? item.name + ' · ' + describe(item.id, item.image)
+              : item.name
+          "
           :aria-pressed="selected === item.id"
           :disabled="disabled"
           @click="choose(item.id)"
@@ -166,7 +253,13 @@ export function isQuickTheme(id: string, pvp: boolean, day?: number) {
             <img
               v-if="item.image"
               :key="item.image"
-              :src="item.image"
+              v-preview="item.image"
+              :data-preview="item.image"
+              :src="
+                !track || item.image.startsWith('data:')
+                  ? item.image
+                  : undefined
+              "
               loading="lazy"
               alt=""
               @load="previewsReady.set(item.image, 'ready')"
@@ -176,7 +269,13 @@ export function isQuickTheme(id: string, pvp: boolean, day?: number) {
             <span
               v-if="status(item.id, item.image)"
               class="image-status"
-              :data-label="status(item.id, item.image)"
+              :data-label="transferLabel(item.id, item.image)"
+              :class="{
+                measured: percent(transfer(item.id, item.image)) != null,
+              }"
+              :style="{
+                '--progress': percent(transfer(item.id, item.image)) + '%',
+              }"
             ></span>
           </span>
           <span class="theme-label">{{ item.name }}</span>
@@ -187,6 +286,15 @@ export function isQuickTheme(id: string, pvp: boolean, day?: number) {
 </template>
 
 <style scoped>
+.transfer-detail {
+  font:
+    11px/1.6 system-ui,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+  color: var(--el-color-primary);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
 .gallery h4 {
   margin: 10px 0 5px;
   font-size: inherit;
@@ -309,6 +417,10 @@ button[aria-busy="true"] .image-status::after {
   height: 2px;
   background: #9cc5ff;
   animation: loading-art 1s ease-in-out infinite alternate;
+}
+button[aria-busy="true"] .image-status.measured::after {
+  animation: none;
+  width: var(--progress);
 }
 @keyframes show-status {
   from {

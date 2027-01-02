@@ -1,4 +1,5 @@
 import type LogicFlow from "@logicflow/core";
+import { waitForThemeImages } from "./themeTransfer";
 import { nextTick } from "vue";
 import { readImageDataUrl } from "./pastedImageNode";
 
@@ -136,6 +137,12 @@ export async function withSnapshotImageSources<T>(
   const root: HTMLElement | undefined = lf.graphModel?.rootEl;
   const base = root?.querySelector(".lf-base");
   if (!base) return capture();
+  if (base.querySelector("img[data-loading-src]")) {
+    await waitForThemeImages(base);
+    await nextTick();
+    if (!root.contains(base) || base.querySelector("img[data-loading-src]"))
+      throw new Error("画布图片已变更，请重新出图");
+  }
 
   const images = Array.from(
     base.querySelectorAll<CanvasImage>("img, svg image"),

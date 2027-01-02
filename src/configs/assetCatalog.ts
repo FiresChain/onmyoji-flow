@@ -75,6 +75,7 @@ export const resolveAssetCatalogUrl = (
 export const loadAssetCatalog = (
   catalogUrl = DEFAULT_CATALOG_URL,
   signal?: AbortSignal,
+  report?: (loaded: number, rate: number) => void,
 ): Promise<AssetCatalog> => {
   if (loadedCatalog.value) {
     return Promise.resolve(loadedCatalog.value);
@@ -90,7 +91,29 @@ export const loadAssetCatalog = (
           `Failed to load asset catalog: ${response.status} ${response.statusText}`,
         );
       }
-      const catalog = validateCatalog(await response.json());
+      let json = response;
+      if (report && response.body && typeof TransformStream !== "undefined") {
+        let last = performance.now(),
+          loaded = 0,
+          previous = 0;
+        json = new Response(
+          response.body.pipeThrough(
+            new TransformStream<Uint8Array, Uint8Array>({
+              transform(chunk, controller) {
+                loaded += chunk.byteLength;
+                const now = performance.now();
+                if (now - last >= 120) {
+                  report(loaded, (loaded - previous) / (now - last));
+                  previous = loaded;
+                  last = now;
+                }
+                controller.enqueue(chunk);
+              },
+            }),
+          ),
+        );
+      }
+      const catalog = validateCatalog(await json.json());
       loadedCatalog.value = catalog;
       return catalog;
     })

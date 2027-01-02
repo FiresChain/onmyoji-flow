@@ -77,6 +77,46 @@ const standaloneArt = {
   },
 }
 
+// A streamed entry runs from a blob URL, which has no relative path.
+// Preserve Vite's preload wrappers, but resolve lazy chunks from the app base.
+const entryProgress = {
+  name: 'flow-entry-progress',
+  apply: 'build',
+  augmentChunkHash(chunk) {
+    if (chunk.isEntry) return 'flow-stream-v2:' + buildEnv.BASE_URL
+  },
+  generateBundle: {
+    order: 'post',
+    handler(_, bundle) {
+      const page = bundle['index.html']
+      if (!page) return
+      // Vite finalizes preload dependencies after transformIndexHtml.
+      page.source = String(page.source).replace(/<script type="module" crossorigin src="([^"]+)"><\/script>/, (tag, url) => {
+        const entry = Object.values(bundle).find(item => item.type === 'chunk' && item.isEntry && url.endsWith('/' + item.fileName))
+        if (!entry) return tag
+        // Fall back to the native module tag for an unfamiliar output graph.
+        if (entry.imports.length) return tag
+        let code = entry.code
+        for (const file of entry.dynamicImports) {
+          if (!file.startsWith('assets/')) return tag
+          const specifier = './' + file.slice('assets/'.length)
+          const target = JSON.stringify(buildEnv.BASE_URL + file)
+          const before = code
+          for (const quote of ['"', "'", '`']) {
+            code = code.replaceAll('import(' + quote + specifier + quote + ')',
+              'import(new URL(' + target + ', location.origin).href)')
+          }
+          if (code === before) return tag
+        }
+        // Vite resolves CSS/JS preloads through import.meta.resolve. A blob
+        // has no directory. Supply the page-relative base used by Pages.
+        entry.code = 'if(import.meta.url.startsWith("blob:"))import.meta.resolve=s=>new URL(s,document.baseURI).href;\n' + code
+        return `<script>startFlowDownload(${JSON.stringify(url)}, ${Buffer.byteLength(entry.code)})</script>`
+      })
+    },
+  },
+}
+
 // https://vitejs.dev/config/
 export default defineConfig({
   base: normalizeBase(process.env.VITE_APP_BASE_URL || '/'),
@@ -84,6 +124,7 @@ export default defineConfig({
     vue(),
     localThemes,
     standaloneArt,
+    entryProgress,
   ],
   resolve: {
     alias: {

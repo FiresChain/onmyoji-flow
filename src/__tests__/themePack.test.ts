@@ -48,6 +48,8 @@ it("扩展包失效时保留内置主题，重试后新增主题可显示、恢�
     const { restoreDojo, emptyDojo, emptyRegular } =
       await import("@/utils/dojoProject");
     const { linkedTeamTheme } = await import("@/utils/linkedTeamArt");
+    // Keep the native image fallback covered for hosts without lazy observation.
+    vi.stubGlobal("IntersectionObserver", undefined);
     const BrowserImage = Image;
     for (const pvp of [false, true]) {
       const theme = pvp ? "pvp-extra-2028-lake" : "builtin-extra-2027-lake";

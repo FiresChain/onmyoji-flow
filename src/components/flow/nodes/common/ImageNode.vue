@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
+import { useThemeSource } from "@/utils/themeTransfer";
 import { IMAGE_EFFECTS, type ImageEffect } from "@/ts/schema";
 import { useNodeAppearance } from "@/ts/useNodeAppearance";
 import { useSafeI18n } from "@/ts/useSafeI18n";
@@ -19,6 +20,7 @@ const isPortraitFrame = computed(
 );
 const mirrored = ref(false);
 const imageUrl = ref("");
+const displayUrl = useThemeSource(imageUrl);
 const fit = ref<FitMode>("contain");
 const effect = ref<ImageEffect>();
 const { t } = useSafeI18n();
@@ -70,7 +72,8 @@ const imageStyle = computed(() =>
       <img
         v-if="imageUrl"
         :snapshot-owner-id.camel.prop="nodeId"
-        :src="imageUrl"
+        :src="displayUrl"
+        :data-loading-src="!displayUrl ? imageUrl : undefined"
         :alt="t('flow.imageNode.alt')"
         :style="{
           objectFit: fit,

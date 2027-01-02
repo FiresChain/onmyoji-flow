@@ -11,19 +11,25 @@ let host: HTMLElement | null;
 
 function images() {
   return Array.from(
-    host?.querySelectorAll<HTMLImageElement>("img[src]") ?? [],
-  ).filter((image) => image.src && !image.src.startsWith("data:"));
+    host?.querySelectorAll<HTMLImageElement>(
+      "img[src],img[data-loading-src]",
+    ) ?? [],
+  ).filter(
+    (image) =>
+      image.dataset.loadingSrc || (image.src && !image.src.startsWith("data:")),
+  );
 }
 
 function measure() {
   frame = 0;
   // A portrait can appear many times. Count each network resource once.
   const resources = new Map<string, HTMLImageElement>();
-  for (const image of images()) resources.set(image.src, image);
+  for (const image of images())
+    resources.set(image.dataset.loadingSrc || image.src, image);
   let ready = 0,
     errors = 0;
   for (const image of resources.values()) {
-    if (!image.complete) continue;
+    if (image.dataset.loadingSrc || !image.complete) continue;
     if (image.naturalWidth) ready++;
     else errors++;
   }
@@ -61,7 +67,7 @@ onMounted(() => {
     subtree: true,
     childList: true,
     attributes: true,
-    attributeFilter: ["src"],
+    attributeFilter: ["src", "data-loading-src"],
   });
   host.addEventListener("load", schedule, true);
   host.addEventListener("error", schedule, true);
