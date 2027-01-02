@@ -1,3 +1,4 @@
+import { portableJSON } from "@/utils/portableArt";
 import { confirmFlowAction } from "@/utils/flowConfirm";
 import { useProblemSink } from "@/ts/useEditorProblems";
 import { useSnapshotPreview, type CapturedCanvas } from "./useSnapshotPreview";
@@ -494,19 +495,16 @@ export function useToolbarImportExportCommands(
         return;
       }
     }
-    filesStore.exportData();
+    await filesStore.exportData();
   };
 
   const handlePreviewData = () => {
     filesStore.updateTab();
 
-    setTimeout(() => {
+    setTimeout(async () => {
       try {
-        state.previewDataContent = JSON.stringify(
-          filesStore.workspaceDocument(),
-          null,
-          2,
-        );
+        const text = portableJSON(filesStore.workspaceDocument());
+        state.previewDataContent = typeof text === "string" ? text : await text;
         state.showDataPreviewDialog = true;
       } catch (error) {
         console.error("生成预览数据失败:", error);

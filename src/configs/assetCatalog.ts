@@ -1,3 +1,4 @@
+import { shallowRef } from "vue";
 import type { AssetLibraryId, AssetLocale } from "@/types/assets";
 import {
   resolveAssetLocale,
@@ -25,7 +26,11 @@ export type AssetCatalog = {
   libraries: CatalogLibraries;
 };
 
-let loadedCatalog: AssetCatalog | null = null;
+const loadedCatalog = shallowRef<AssetCatalog | null>(null);
+let basicMode = false;
+export function enableBasicEditor() {
+  basicMode = true;
+}
 let catalogLoadPromise: Promise<AssetCatalog> | null = null;
 
 const validateCatalog = (value: unknown): AssetCatalog => {
@@ -69,15 +74,16 @@ export const resolveAssetCatalogUrl = (
 
 export const loadAssetCatalog = (
   catalogUrl = DEFAULT_CATALOG_URL,
+  signal?: AbortSignal,
 ): Promise<AssetCatalog> => {
-  if (loadedCatalog) {
-    return Promise.resolve(loadedCatalog);
+  if (loadedCatalog.value) {
+    return Promise.resolve(loadedCatalog.value);
   }
   if (catalogLoadPromise) {
     return catalogLoadPromise;
   }
 
-  catalogLoadPromise = fetch(catalogUrl)
+  catalogLoadPromise = fetch(catalogUrl, { signal })
     .then(async (response) => {
       if (!response.ok) {
         throw new Error(
@@ -85,7 +91,7 @@ export const loadAssetCatalog = (
         );
       }
       const catalog = validateCatalog(await response.json());
-      loadedCatalog = catalog;
+      loadedCatalog.value = catalog;
       return catalog;
     })
     .catch((error) => {
@@ -96,15 +102,19 @@ export const loadAssetCatalog = (
   return catalogLoadPromise;
 };
 
-export const isAssetCatalogLoaded = (): boolean => loadedCatalog !== null;
+export const isAssetCatalogLoaded = (): boolean => loadedCatalog.value !== null;
+
+export function restoreCatalog(value: unknown) {
+  loadedCatalog.value ??= validateCatalog(value);
+}
 
 const getCatalogLibraries = (): CatalogLibraries => {
-  if (!loadedCatalog) {
+  if (!loadedCatalog.value) {
     throw new Error(
       "Asset catalog is not loaded; call and await loadAssetCatalog() before rendering onmyoji-flow",
     );
   }
-  return loadedCatalog.libraries;
+  return loadedCatalog.value.libraries;
 };
 
 type LocalizedText = Record<string, string>;
@@ -259,6 +269,7 @@ export const getAssetDataSource = (
   library: AssetLibraryId,
   localeInput?: unknown,
 ): DisplayAssetRecord[] => {
+  if (basicMode && !loadedCatalog.value) return [];
   const locale = resolveAssetLocale(localeInput);
   const normalizedLibrary = normalizeAssetLibraryIdWithFallback(library);
   if (normalizedLibrary === "shikigami") {

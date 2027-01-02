@@ -1,3 +1,4 @@
+import { portableJSON } from "@/utils/portableArt";
 import {
   computed,
   getCurrentScope,
@@ -1156,8 +1157,8 @@ export function useTeamTemplates(options: Options) {
       managerVisible.value = true;
       options.showMessage("success", "阵容模板已保存");
     });
-  const download = (all: boolean | "originals") =>
-    attempt(() => {
+  const download = async (all: boolean | "originals") => {
+    try {
       const payload =
         all === "originals"
           ? createOriginalBundle()
@@ -1166,7 +1167,7 @@ export function useTeamTemplates(options: Options) {
             : managedTemplate.value;
       if (!payload) return;
       const url = URL.createObjectURL(
-        new Blob([JSON.stringify(payload, null, 2)], {
+        new Blob([await portableJSON(payload)], {
           type: "application/json",
         }),
       );
@@ -1180,7 +1181,10 @@ export function useTeamTemplates(options: Options) {
             : "onmyoji-flow-template.json";
       link.click();
       URL.revokeObjectURL(url);
-    });
+    } catch (error) {
+      report(error);
+    }
+  };
   const importFile = async (event: Event) => {
     const input = event.target as HTMLInputElement;
     try {

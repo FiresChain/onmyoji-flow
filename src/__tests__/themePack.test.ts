@@ -48,6 +48,7 @@ it("扩展包失效时保留内置主题，重试后新增主题可显示、恢�
     const { restoreDojo, emptyDojo, emptyRegular } =
       await import("@/utils/dojoProject");
     const { linkedTeamTheme } = await import("@/utils/linkedTeamArt");
+    const BrowserImage = Image;
     for (const pvp of [false, true]) {
       const theme = pvp ? "pvp-extra-2028-lake" : "builtin-extra-2027-lake";
       const gallery = mount(Gallery, { props: { pvp, selected: theme } });
@@ -56,6 +57,27 @@ it("扩展包失效时保留内置主题，重试后新增主题可显示、恢�
       const path = root + (pvp ? "2028" : "2027") + "/lake/";
       expect(item.get("img").attributes("src")).toBe(path + "thumb.webp");
       expect(linkedTeamTheme(theme).art).toBe(path + "cover.webp");
+      const original = new BrowserImage();
+      vi.stubGlobal(
+        "Image",
+        class {
+          constructor() {
+            return original;
+          }
+        },
+      );
+      expect(item.attributes("aria-busy")).toBe("true");
+      await item.get("img").trigger("load");
+      expect(item.attributes("aria-busy")).toBeUndefined();
+      expect(original.getAttribute("src")).toBeNull();
+      await item.trigger("click");
+      expect(original.src).toBe(path + "cover.webp");
+      expect(item.attributes("aria-busy")).toBe("true");
+      expect(gallery.emitted("select")).toEqual([[theme]]);
+      original.dispatchEvent(new Event("load"));
+      await gallery.vm.$nextTick();
+      expect(item.attributes("aria-busy")).toBeUndefined();
+      vi.stubGlobal("Image", BrowserImage);
       expect(
         restoreDojo({
           ...(pvp ? emptyDojo() : emptyRegular()),

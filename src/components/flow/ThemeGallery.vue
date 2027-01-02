@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { isBuiltinArt, previewArt } from "@/utils/builtinArt";
+import { computed, reactive, onBeforeUnmount } from "vue";
 import { useThemeWeekday } from "@/components/composables/useThemeWeekday";
 import { Document } from "@element-plus/icons-vue";
-import { linkedTeamTheme } from "@/utils/linkedTeamArt";
 import type { TeamTemplate } from "@/types/teamTemplate";
+import { linkedTeamTheme } from "@/utils/linkedTeamArt";
 
 const props = defineProps<{
   selected: string;
@@ -13,6 +14,40 @@ const props = defineProps<{
   pvp?: boolean;
 }>();
 const emit = defineEmits<{ select: [id: string] }>();
+const previewsReady = reactive(new Map<string, "ready" | "error">());
+const covers = reactive(new Map<string, "loading" | "error">());
+const pending = new Map<string, HTMLImageElement>();
+function loadCover(id: string) {
+  if (props.templates?.some((t) => t.id === id) || pending.has(id)) return;
+  const cover = linkedTeamTheme(id).art;
+  if (!cover || cover.startsWith("data:")) return;
+  const image = new Image();
+  pending.set(id, image);
+  covers.set(id, "loading");
+  image.onload = () => {
+    pending.delete(id);
+    covers.delete(id);
+  };
+  image.onerror = () => {
+    pending.delete(id);
+    covers.set(id, "error");
+  };
+  image.src = cover;
+}
+onBeforeUnmount(() => {
+  for (const image of pending.values()) image.onload = image.onerror = null;
+});
+function choose(id: string) {
+  loadCover(id);
+  emit("select", id);
+}
+function status(id: string, image?: string) {
+  if (covers.get(id) === "loading") return "加载原图";
+  if (covers.get(id) === "error") return "原图失败";
+  if (!image || image.startsWith("data:")) return "";
+  const state = previewsReady.get(image);
+  return state === "error" ? "预览失败" : state ? "" : "加载预览";
+}
 const legacyName = computed(() =>
   props.pvp ? themeNames[props.selected] : undefined,
 );
@@ -23,7 +58,9 @@ const groups = computed(() => {
       id,
       name,
       badge: themeBadge(id, !!props.pvp, day.value),
-      image: extraTheme(id)?.thumbnail ?? linkedTeamTheme(id).art,
+      image:
+        extraTheme(id)?.thumbnail ??
+        previewArt(linkedTeamTheme(extraTheme(id)?.base ?? id).art),
     }),
   );
   if (props.compact || props.pvp) return [{ name: "", items: builtins }];
@@ -34,9 +71,17 @@ const groups = computed(() => {
         node.type === "imageNode" &&
         (!node.properties.templateBinding ||
           node.properties.templateBinding.kind === "fixed") &&
-        node.properties.image?.url?.startsWith("data:image/"),
+        (node.properties.image?.url?.startsWith("data:image/") ||
+          isBuiltinArt(node.properties.image?.url)),
     );
-    return { id, name, image: art?.properties.image?.url, badge: undefined };
+    return {
+      id,
+      name,
+      image: art?.properties.image?.url
+        ? previewArt(art.properties.image.url)
+        : undefined,
+      badge: undefined,
+    };
   });
   return mine.length
     ? [
@@ -104,15 +149,35 @@ export function isQuickTheme(id: string, pvp: boolean, day?: number) {
           :key="item.id"
           type="button"
           :aria-label="item.name"
-          :aria-description="item.badge ? item.badge + '主题' : undefined"
+          :aria-description="
+            item.badge
+              ? item.badge + '主题'
+              : status(item.id, item.image) || undefined
+          "
+          :aria-busy="
+            status(item.id, item.image).startsWith('加载') || undefined
+          "
           :title="item.name"
           :aria-pressed="selected === item.id"
           :disabled="disabled"
-          @click="emit('select', item.id)"
+          @click="choose(item.id)"
         >
           <span class="thumb" aria-hidden="true" :data-badge="item.badge">
-            <img v-if="item.image" :src="item.image" loading="lazy" alt="" />
+            <img
+              v-if="item.image"
+              :key="item.image"
+              :src="item.image"
+              loading="lazy"
+              alt=""
+              @load="previewsReady.set(item.image, 'ready')"
+              @error="previewsReady.set(item.image, 'error')"
+            />
             <Document v-else />
+            <span
+              v-if="status(item.id, item.image)"
+              class="image-status"
+              :data-label="status(item.id, item.image)"
+            ></span>
           </span>
           <span class="theme-label">{{ item.name }}</span>
         </button>
@@ -221,6 +286,48 @@ export function isQuickTheme(id: string, pvp: boolean, day?: number) {
 }
 .pvp .thumb {
   aspect-ratio: 16 / 9;
+}
+.image-status {
+  position: absolute;
+  inset: auto 0 0;
+  font:
+    10px/1.6 system-ui,
+    sans-serif;
+  color: white;
+  background: #192643d9;
+}
+.image-status::before {
+  content: attr(data-label);
+}
+button[aria-busy="true"] .image-status {
+  animation: show-status 0.18s step-end;
+}
+button[aria-busy="true"] .image-status::after {
+  content: "";
+  display: block;
+  width: 42%;
+  height: 2px;
+  background: #9cc5ff;
+  animation: loading-art 1s ease-in-out infinite alternate;
+}
+@keyframes show-status {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes loading-art {
+  to {
+    transform: translateX(140%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  button[aria-busy="true"] .image-status::after {
+    animation: none;
+    width: 100%;
+  }
 }
 .thumb svg {
   width: 18px;

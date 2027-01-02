@@ -1,3 +1,4 @@
+import { portableJSON } from "@/utils/portableArt";
 import { defineStore } from "pinia";
 import { ref, computed, markRaw, onScopeDispose } from "vue";
 import type { DojoProject } from "@/types/dojo";
@@ -299,7 +300,7 @@ export const useFilesStore = defineStore("files", () => {
     }
   };
 
-  // Preview, download and autosave all serialize the same portable document.
+  // Downloads and previews embed built-in graphics after taking this snapshot.
   function workspaceDocument(): PersistedRoot {
     const files = fileList.value.map((file) => {
       if (!file.teamOutput) return file;
@@ -317,15 +318,18 @@ export const useFilesStore = defineStore("files", () => {
     };
   }
 
-  const exportData = () => {
+  const exportData = async () => {
     try {
       syncLogicFlowDataToStore(activeFileId.value, { requireReadable: true });
       const payload = workspaceDocument();
       validateRootDocumentOrThrow(payload, "export");
-      const text = JSON.stringify(payload, null, 2);
+      const text = portableJSON(payload);
       const receipt = `已请求浏览器下载工作区 JSON。当前画布「${payload.activeFile}」，共 ${payload.fileList.length} 个画布，格式 v${payload.schemaVersion}。`;
       persistState();
-      downloadWorkspace(text, "onmyoji-flow-files.json");
+      downloadWorkspace(
+        typeof text === "string" ? text : await text,
+        "onmyoji-flow-files.json",
+      );
       showMessage("success", receipt);
     } catch (error) {
       console.error("导出数据失败:", error);

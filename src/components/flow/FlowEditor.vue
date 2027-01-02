@@ -153,6 +153,10 @@
           :style="{ height: '100%' }"
           @contextmenu="keepContextMenuInCanvas"
         ></div>
+        <CanvasImageProgress
+          v-if="canvasSettingsInToolbar && containerRef"
+          :host="containerRef"
+        />
         <TeamCardActions
           v-if="selectedNode?.properties?.meta?.teamCardId"
           :key="selectedNode.properties.meta.teamCardId"
@@ -227,6 +231,7 @@ import "@logicflow/extension/es/index.css";
 
 import PropertyPanel from "./PropertyPanel.vue";
 import ProblemsDock, { type DockProblem } from "./ProblemsDock.vue";
+import CanvasImageProgress from "./CanvasImageProgress.vue";
 import TeamCardActions from "../templates/TeamCardActions.vue";
 import { useFlowArrangeCommands } from "./composables/useFlowArrangeCommands";
 import { useFlowCanvasInteraction } from "./composables/useFlowCanvasInteraction";

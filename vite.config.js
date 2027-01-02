@@ -1,4 +1,6 @@
 import { fileURLToPath, URL } from 'node:url'
+import { createHash } from 'node:crypto'
+import { artVersion } from './src/utils/artVersion.js'
 import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 
@@ -39,12 +41,49 @@ const localThemes = {
   },
 }
 
+// Only the standalone build has a server for these files. Keep ?inline
+// for the component library and the self-contained original-template builder.
+const digest = bytes => createHash('sha256').update(bytes).digest('hex').slice(0, 20)
+const covers = new Set(['dream-flight', 'snow-letter', 'tide', 'mirror-moon', 'eclipse', 'summit', 'feather'])
+let buildEnv
+const standaloneArt = {
+  name: 'flow-standalone-art',
+  apply: 'build',
+  enforce: 'pre',
+  async load(id) {
+    const art = id.match(/\/src\/configs\/(pvpArt|originals\/art)\/([\w-]+\.(?:webp|png))\?inline$/)
+    if (!art) return
+    const source = await readFile(id.split('?')[0])
+    const version = artVersion(source.toString('base64'))
+    const name = art[1] + '/' + art[2]
+    const hash = digest(source)
+    this.emitFile({ type: 'asset', fileName: `theme-art/v1/${hash}/${name}`, source })
+    let thumb
+    if (art[2].endsWith('.webp') && (art[1] === 'originals/art' || covers.has(art[2].split('.')[0]))) {
+      const { default: sharp } = await import('sharp')
+      const preview = await sharp(source).resize({ width: 240, withoutEnlargement: true }).webp({ quality: 72 }).toBuffer()
+      thumb = digest(preview)
+      this.emitFile({ type: 'asset', fileName: `theme-art/v1/${thumb}/previews/${name}`, source: preview })
+    }
+    return `import { registerArt } from "@/utils/builtinArt"; export default registerArt(...${JSON.stringify([name,hash,version,thumb])})`
+  },
+  configResolved(config) {
+    buildEnv = config.env
+  },
+  transformIndexHtml() {
+    const root = (buildEnv.VITE_ASSET_BASE_URL || 'https://onmyoji-assets.fireschain.org').replace(/\/+$/, '')
+    return [root + '/assets/catalog.json', buildEnv.VITE_FLOW_THEME_URL || root + '/flow/themes/catalog.json']
+      .map(href => ({ tag: 'link', attrs: { rel: 'preload', as: 'fetch', crossorigin: 'anonymous', href }, injectTo: 'head-prepend' }))
+  },
+}
+
 // https://vitejs.dev/config/
 export default defineConfig({
   base: normalizeBase(process.env.VITE_APP_BASE_URL || '/'),
   plugins: [
     vue(),
     localThemes,
+    standaloneArt,
   ],
   resolve: {
     alias: {

@@ -13,6 +13,22 @@ const LEGACY = "filesStore";
 const CURRENT = "filesStore.v3";
 const RECOVERY = "filesStore.v3.pending";
 
+export function needsThemeRestore() {
+  try {
+    const saved = localStorage.getItem(CURRENT) ?? localStorage.getItem(LEGACY);
+    return Boolean(
+      sessionStorage.getItem(RECOVERY) ||
+      saved?.startsWith("idb:") ||
+      /(?:builtin|pvp)-extra-/.test(saved ?? "") ||
+      localStorage
+        .getItem("onmyoji-flow.team-templates.v1")
+        ?.includes("builtin-extra-"),
+    );
+  } catch {
+    return true;
+  }
+}
+
 export function downloadWorkspace(text: string, filename: string) {
   const url = URL.createObjectURL(
     new Blob([text], { type: "application/json;charset=utf-8" }),

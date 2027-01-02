@@ -1,3 +1,4 @@
+import { sameBuiltinArt } from "./portableArt";
 import { resolveAssetUrl } from "./assetUrl";
 import { normalizeNodeStyle } from "@/ts/nodeStyle";
 import type { GraphDocument, GraphEdge, GraphNode } from "@/ts/schema";
@@ -34,6 +35,8 @@ const isRecord = (value: unknown): value is Fields =>
 
 export function sameValue(a: unknown, b: unknown): boolean {
   if (a === b) return true;
+  if (typeof a === "string" && typeof b === "string")
+    return sameBuiltinArt(a, b);
   if (Array.isArray(a) && Array.isArray(b)) {
     return (
       a.length === b.length && a.every((entry, i) => sameValue(entry, b[i]))
@@ -317,7 +320,7 @@ function mergeNode(previous: GraphNode, live: GraphNode, next: GraphNode) {
     const fixed = edited.properties.meta?.fixedCover;
     // Revised studio art may replace the asset for an existing theme id.
     const changed =
-      previous.properties.image?.url !== next.properties.image.url ||
+      !sameValue(previous.properties.image?.url, next.properties.image.url) ||
       (previous.properties.meta?.longSection === "cover" &&
         next.properties.meta?.longSection === "cover" &&
         previous.properties.meta?.pvpArtLayout !==

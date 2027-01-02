@@ -1,3 +1,4 @@
+import { currentArt } from "./builtinArt";
 import { createOriginalTemplates } from "@/configs/originals";
 import type { TeamTemplate, TeamTemplateBundle } from "@/types/teamTemplate";
 import {
@@ -21,7 +22,9 @@ export const readTeamTemplateLibrary = (): TeamTemplateLibrary => {
   if (typeof localStorage === "undefined") return fallback;
   const raw = localStorage.getItem(TEAM_TEMPLATE_STORAGE_KEY);
   if (!raw) return fallback;
-  const data = JSON.parse(raw);
+  const data = JSON.parse(raw, (key, value) =>
+    key === "url" && typeof value === "string" ? currentArt(value) : value,
+  );
   if (data.version !== 1 || !Array.isArray(data.templates))
     throw new Error("本地模板库格式无效，原数据已保留");
   const templates = data.templates.map(validateTeamTemplate);

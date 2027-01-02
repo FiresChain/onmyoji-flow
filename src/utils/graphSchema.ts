@@ -1,3 +1,4 @@
+import { currentArt } from "./builtinArt";
 import { normalizeAssetLibraryId } from "@/utils/assetLibrary";
 
 export const GROUP_META_VERSION = 1;
@@ -200,6 +201,11 @@ export const normalizeGraphRawDataSchema = (
       properties.meta && typeof properties.meta === "object"
         ? { ...properties.meta }
         : undefined;
+    if (typeof properties.image?.url === "string") {
+      const url = currentArt(properties.image.url);
+      if (url !== properties.image.url)
+        properties.image = { ...properties.image, url };
+    }
     const normalizedZIndex =
       normalizeZIndex(node?.zIndex) ??
       normalizeZIndex(meta?.zIndex) ??

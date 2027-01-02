@@ -1,10 +1,9 @@
 import { createApp } from "vue";
-import { loadThemePack } from "./configs/themePack";
+import { prepareEditor } from "./configs/startup";
 import App from "./App.vue";
 import { setAssetBaseUrl } from "./utils/assetUrl";
 import {
   DEFAULT_ASSET_BASE_URL,
-  loadAssetCatalog,
   resolveAssetCatalogUrl,
 } from "./configs/assetCatalog";
 
@@ -26,7 +25,7 @@ import en from "./locales/en.json";
 import { createPinia } from "pinia"; // 导入 Pinia
 import { useFilesStore } from "./ts/useStore";
 
-// Production can override the shared R2 origin, but there is no local catalog fallback.
+// Production can override the shared R2 origin.
 const assetBaseUrl =
   import.meta.env.VITE_ASSET_BASE_URL || DEFAULT_ASSET_BASE_URL;
 setAssetBaseUrl(assetBaseUrl);
@@ -76,17 +75,20 @@ const i18n = createI18n({
   },
 });
 
+const splash = () => document.getElementById("flow-start");
 const startApp = async () => {
+  splash()?.step(72, "正在准备素材目录");
   const catalogUrl = resolveAssetCatalogUrl(assetBaseUrl);
   // Localhost has its own CDN cache variant because the catalog varies by Origin.
-  await Promise.all([
-    loadThemePack(assetBaseUrl),
-    loadAssetCatalog(
-      import.meta.env.DEV ? `${catalogUrl}?dev=${Date.now()}` : catalogUrl,
-    ),
-  ]);
+  await prepareEditor(
+    assetBaseUrl,
+    import.meta.env.DEV ? `${catalogUrl}?dev=${Date.now()}` : catalogUrl,
+  );
 
-  const app = createApp(App);
+  splash()?.step(90, "正在打开工作区");
+  const app = createApp(App, {
+    onWorkspaceReady: () => splash()?.step(100, "工作区已就绪"),
+  });
   for (const [key, component] of Object.entries(ElementPlusIconsVue)) {
     app.component(key, component);
   }
@@ -98,9 +100,7 @@ const startApp = async () => {
 };
 
 void startApp().catch((error) => {
-  console.error(
-    "onmyoji-flow failed to start because its asset catalog could not be loaded",
-    error,
-  );
+  splash()?.fail();
+  console.error("onmyoji-flow failed to start", error);
   throw error;
 });

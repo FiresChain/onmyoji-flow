@@ -208,6 +208,7 @@ function addGuide(draft: GuideDraft, theme: string, original?: string) {
   });
 }
 const pasteChoices = useTeamPasteChoices();
+const emit = defineEmits<{ "workspace-ready": [] }>();
 const initializingWorkspace = ref(true);
 function closePanels() {
   hideProperties();
@@ -624,6 +625,7 @@ onMounted(async () => {
   await filesStore.initializeWithPrompt();
   if (!filesStore.visibleFiles.length) create(false);
   initializingWorkspace.value = false;
+  void nextTick(() => emit("workspace-ready"));
   filesStore.setupAutoSave();
   // LogicFlow cancels these keydowns even when its own clipboard is empty.
   // Only the standalone editor takes over via native copy and paste events.

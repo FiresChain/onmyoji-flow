@@ -40,16 +40,103 @@
         "browserRequirements": "需要启用 JavaScript"
       }
     </script>
+    <script>
+      function flowResourceError(event) {
+        if (event.target?.matches?.('script[type="module"],link[rel="stylesheet"]')) {
+          document.documentElement.dataset.flowError = "true";
+          document.getElementById("flow-start")?.fail?.();
+        }
+      }
+      window.addEventListener("error", flowResourceError, true);
+    </script>
+    <style>
+      #flow-start { position:fixed; inset:0; z-index:9999; display:grid; place-items:center; overflow:auto; background:var(--fc-bg,#f5f7fa); color:var(--fc-ink,#202938); font:14px/1.65 system-ui,sans-serif; }
+      #flow-start>div { width:min(420px,85vw); padding:28px 0; }
+      #flow-start .brand { display:flex; align-items:center; gap:8px; color:var(--fc-accent,#315edb); font-size:12px; letter-spacing:.14em; font-weight:700; }
+      #flow-start h1 { font-size:clamp(23px,5vw,30px); margin:12px 0 6px; }
+      #flow-start p { margin:0 0 28px; color:var(--fc-muted,#606c7d); }
+      #flow-start .row { display:flex; align-items:center; justify-content:space-between; font-variant-numeric:tabular-nums; }
+      #flow-start strong,#flow-start button { color:var(--fc-accent,#315edb); }
+      #flow-start .track { height:6px; background:var(--fc-border,#dfe5ee); margin:10px 0; border-radius:6px; overflow:hidden; }
+      #flow-start i { display:block; width:var(--done,1%); height:100%; border-radius:6px; background:var(--fc-accent,#315edb); transition:width .15s; position:relative; overflow:hidden; }
+      #flow-start i:after { content:""; position:absolute; inset:0; background:linear-gradient(90deg,transparent,#ffffff90,transparent); animation:flow-sweep 1.3s linear infinite; }
+      #flow-start .hint,#flow-start a { font-size:12px; color:var(--fc-muted,#606c7d); }
+      #flow-start .hint { min-height:24px; margin-bottom:20px; }
+      #flow-start button { background:none; border:0; cursor:pointer; padding:2px 0 2px 8px; white-space:nowrap; font:inherit; text-decoration:underline; }
+      #flow-start.ready { pointer-events:none; opacity:0; transition:opacity .12s .06s; }
+      @keyframes flow-sweep { from { transform:translateX(-100%) } to { transform:translateX(100%) } }
+      @media (prefers-reduced-motion:reduce) { #flow-start i:after { animation:none } #flow-start.ready,#flow-start i { transition:none } }
+    </style>
   </head>
   <body>
-    <div id="app">
-      <main style="max-width: 42rem; margin-inline: auto; padding: 1.25rem; font-family: system-ui, sans-serif;">
+    <main id="flow-start">
+      <div>
+        <div class="brand"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h5" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>ONMYOJI FLOW</div>
         <h1>阴阳师攻略编辑器</h1>
         <p>导入阴阳师阵容码或二维码，生成可编辑的阵容图，编排斗技翻牌与御魂配置，导出 PNG 攻略长图。</p>
+        <section hidden>
+          <div class="row"><span role="status">正在加载编辑器</span><strong>1%</strong></div>
+          <div class="track" role="progressbar" aria-label="启动进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="1"><i></i></div>
+          <div class="row hint"><span></span><button type="button" hidden>重新加载</button></div>
+        </section>
         <noscript><p>启用 JavaScript 后即可使用。</p></noscript>
-        <p><a href="https://fireschain.org/tools/">浏览 FiresChain 工具</a></p>
-      </main>
-    </div>
+        <a href="https://fireschain.org/tools/">浏览 FiresChain 工具</a>
+      </div>
+    </main>
+    <div id="app"></div>
+    <script>
+      (() => {
+        const screen = document.getElementById("flow-start");
+        const track = screen.querySelector(".track");
+        const retry = screen.querySelector("button");
+        const hint = screen.querySelector(".hint span");
+        const label = screen.querySelector('[role="status"]');
+        const value = screen.querySelector("strong");
+        screen.querySelector("section").hidden = false;
+        retry.onclick = () => location.reload();
+        let observer;
+        const timer = setInterval(() => {
+          const seconds = Math.floor(performance.now()/1000);
+          hint.textContent = "已用 " + seconds + " 秒" + (seconds >= 8 ? " · 等待时间较长，请检查网络连接" : "");
+          retry.hidden = seconds < 8;
+        }, 1000);
+        function stop() {
+          clearInterval(timer);
+          observer?.disconnect();
+          window.removeEventListener("error", flowResourceError, true);
+        }
+        screen.fail = () => {
+          stop();
+          label.textContent = "编辑器启动失败";
+          hint.textContent = "请检查网络连接后重试";
+          retry.hidden = false;
+          track.hidden = value.hidden = true;
+        };
+        // Milestones, not an estimate based on a timer. Never delay the editor.
+        screen.step = (percent, text) => {
+          if (track.hidden || percent <= Number(track.getAttribute("aria-valuenow"))) return;
+          track.setAttribute("aria-valuenow", String(percent));
+          track.style.setProperty("--done", percent + "%");
+          label.textContent = text;
+          value.textContent = percent + "%";
+          if (percent === 100) {
+            stop();
+            screen.classList.add("ready");
+            setTimeout(() => screen.remove(), 180);
+          }
+        };
+        if (document.documentElement.dataset.flowError) return screen.fail();
+        if (window.PerformanceObserver && PerformanceObserver.supportedEntryTypes?.includes("resource")) {
+          observer = new PerformanceObserver(list => {
+            for (const entry of list.getEntries()) {
+              if (entry.name.endsWith(".css") && entry.initiatorType === "link") screen.step(15,"正在加载编辑器");
+              if (entry.name.endsWith("/assets/catalog.json")) screen.step(30,"正在加载编辑器");
+            }
+          });
+          observer.observe({ type: "resource", buffered: true });
+        }
+      })();
+    </script>
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>

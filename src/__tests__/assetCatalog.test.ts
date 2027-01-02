@@ -121,6 +121,28 @@ describe("assetCatalog", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
+  it("基础模式重试后已打开的素材列表可直接恢复", async () => {
+    const runtime = await loadModule();
+    const { computed } = await import("vue");
+    runtime.enableBasicEditor();
+    const heroes = computed(() =>
+      runtime.getAssetDataSource("shikigami", "zh"),
+    );
+    expect(heroes.value).toEqual([]);
+    expect(runtime.isAssetCatalogLoaded()).toBe(false);
+    expect(() => runtime.restoreCatalog({})).toThrow();
+    vi.stubGlobal("fetch", async () => ({
+      ok: true,
+      json: async () => catalog,
+    }));
+    try {
+      await runtime.loadAssetCatalog();
+      expect(heroes.value[0].name).toBe("不相狐禅");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("rejects incomplete catalogs", async () => {
     vi.stubGlobal(
       "fetch",

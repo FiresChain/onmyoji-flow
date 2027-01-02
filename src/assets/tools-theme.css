@@ -774,3 +774,27 @@ html:root[data-tools-theme="dark"]
   :is(.flow-left, .workspace-tree-menu, .onmyoji-flow-dialog) {
   color-scheme: dark;
 }
+
+.flow-startup-notice {
+  position: fixed;
+  z-index: 3000;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: 90vw;
+  padding: 8px 14px;
+  background: #fffaeb;
+  color: #653e12;
+  border: 1px solid #efcd94;
+  border-radius: 6px;
+  font: 14px/1.5 system-ui, sans-serif;
+}
+.flow-startup-notice button {
+  margin-left: 8px;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  text-decoration: underline;
+  cursor: pointer;
+}
